@@ -1,6 +1,6 @@
 // VE.Bus listener for the ESP32-S3. An RS-485 transceiver on UART1 (RX = GPIO18, 250,000 baud 8N1)
-// hears the bus, and every frame goes out on UART0 (the board's COM socket, 921,600 baud 8N1) as one
-// text line:
+// hears the bus. A bench build with -DVEBUS_FRAME_LOG also writes every frame to UART0 (the board's COM
+// socket, 921,600 baud 8N1) as one text line; a product build must not, as that write can wait:
 //   <t_us> <hex bytes>
 // t_us is the estimated start of the frame's first byte, in microseconds since boot. Frames end at
 // 0xFF, which never occurs inside a frame because 0xFA..0xFF are escaped. Lines starting with '#'
@@ -30,6 +30,11 @@
 // is inverted with it.
 #include <Arduino.h>
 #include <Preferences.h>
+#ifdef BRAIN_ZERO_BLE
+#include <WiFi.h>
+#include <esp_ota_ops.h>
+#include <esp_system.h>
+#endif
 #include <atomic>
 #include <math.h>
 #include <memory>
@@ -39,23 +44,40 @@
 #include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp_rom_sys.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
+#include "freertos/stream_buffer.h"
 #include "controller_time.h"
 #include "diagnostics.h"
+#ifdef BRAIN_ZERO_BLE
+#include "debug_log.h"
+#endif
 #include "ess_policy.h"
 #include "ess_lease.h"
 #include "external_battery.h"
+#ifdef BRAIN_ZERO_BLE
+#include "battery_settings.h"
+#endif
 #include "firmware_ota.h"
+#ifdef BRAIN_ZERO_BLE
+#include "firmware_release_job.h"
+#include "firmware_maintenance.h"
+#endif
 #include "ha_mqtt.h"
 #include "hal/uart_ll.h"
 #include "mqtt_link.h"
 #include "multiplus_ii.h"
 #include "requester.h"
+#ifdef BRAIN_ZERO_BLE
+#include "restart_bluetooth.h"
+#endif
 #include "rvsc.h"
 #include "soc/gpio_struct.h"
+#include "soc_confirm.h"
 #include "upload.h"
 #include "vebus_state.h"
 #include "warning_history.h"
+#include "factory_data.h"
 #include "web.h"
 #include "wifi_recovery.h"
 
@@ -80,7 +102,8 @@ constexpr int64_t QUIET_US = 200;          // before sending; the MK3 waits 67-9
 constexpr int RX_TIMEOUT_BYTES = 2;        // idle time, in byte times, that ends a received chunk
 constexpr size_t MAX_FRAME = 300;          // longer than any frame seen; without an 0xFF, start over
 constexpr int64_t STATS_US = 10000000;
-constexpr unsigned long OUT_BAUD = 921600; // UART0 output; the bus's text needs about a tenth of it
+constexpr unsigned long OUT_BAUD = 921600; // UART0 output
+constexpr size_t BUS_TEXT_BYTES = 4096;    // the bus task's text, waiting for the loop task to write it
 constexpr int64_t POLICY_US = 500000;      // the ESS settings decide twice a second
 constexpr int64_t SOC_FRESH_US = 60000000, POWER_FRESH_US = 5000000, SETPOINT_FRESH_US = 13000000;
 constexpr time_t CLOCK_SET_AFTER = 1767225600;  // 2026-01-01: before this, NTP hasn't set the clock
@@ -102,10 +125,17 @@ constexpr int64_t READ_FRESH_US = 300000000;  // a file is shown against a read 
 ess::Settings ess_settings;  // as saved in flash; changed by the page or UART0 (listener_ess_set)
 ess_lease::Lease transient_charge;
 external_battery::Feed battery_input;
+#ifdef BRAIN_ZERO_BLE
+BatterySettings battery_settings;
+battery_control::Inputs bms_inputs;
+battery_control::Guard bms_guard;
+battery_control::View bms_guard_view;
+#endif
 constexpr char TIME_ZONE_KEY[] = "time-zone";
 const controller_time::Zone *time_zone = nullptr;
 bool manual_time_zone = false;
 ess::Policy policy;
+ess::SocConfirm soc_confirm;
 ess::Inputs ess_inputs;      // the policy's latest inputs and decision, for the page
 ess::Decision decision;
 int64_t policy_sample_at = -1;  // diagnostics: time of the cached policy decision
@@ -121,7 +151,13 @@ uint32_t system_boot_id = 0;
 int64_t system_restart_at = -1;
 bool system_restart_wifi = false;
 bool system_restart_firmware = false;
+#ifdef BRAIN_ZERO_BLE
+bool system_restart_maintenance = false;
+#endif
 bool system_restart_shutdown = false;
+#ifdef BRAIN_ZERO_BLE
+restart_bluetooth::Guard restart_bluetooth_guard;
+#endif
 const char *system_restart_message = "Ready";
 // Protected by state_lock, including its bus-task read. This reservation only
 // defers the automatic read-only charger refresh during release downloads.
@@ -139,29 +175,62 @@ struct Command {
 QueueHandle_t commands;  // from the Arduino loop, which reads UART0, to the bus task
 
 struct {
-    uint32_t frames, bytes, oversize, frame_err, parity_err, fifo_ovf, buf_full, breaks;
+    uint32_t frames, bytes, oversize, frame_err, parity_err, fifo_ovf, buf_full, breaks, rx_lost, log_dropped;
 } stats;
 
 uint8_t frame[MAX_FRAME];
 size_t frame_len = 0;
 int64_t frame_t0 = 0;
+#ifdef VEBUS_STALL_TEST  // bench build only, for the watchdog test: never in a product
+std::atomic<bool> stall_test{false};
+#endif
+bool rx_resync = false;  // bytes were lost: what follows is a fragment up to the next 0xFF
+#ifdef VEBUS_FRAME_LOG
 char line[24 + 3 * MAX_FRAME];
+#endif
 char report[1024];
+TaskHandle_t bus_task_handle = nullptr;
+StreamBufferHandle_t bus_text = nullptr;  // written by the bus task only, read by the loop task only
 
-// Status lines go to UART0 and are copied to the native USB port.
+// Status lines go to UART0 and are copied to the native USB port. Those writes wait while the port's
+// buffer is full, so the bus task never makes them: it leaves whole lines for the loop task, or drops them.
 void write_both(const char *text, size_t n) {
+    if (xTaskGetCurrentTaskHandle() == bus_task_handle) {
+        if (!bus_text || xStreamBufferSpacesAvailable(bus_text) < n || xStreamBufferSend(bus_text, text, n, 0) != n) {
+            stats.log_dropped++;
+        }
+        return;
+    }
+#ifdef BRAIN_ZERO_BLE
+    debug_log::write(debug_log::Target::BOTH, text, n);
+#else
     Serial.write(reinterpret_cast<const uint8_t *>(text), n);
     Serial0.write(reinterpret_cast<const uint8_t *>(text), n);
+#endif
+}
+
+void write_bus_text() {  // loop task
+    if (!bus_text) return;
+    char text[256];
+    for (size_t done = 0; done < BUS_TEXT_BYTES;) {
+        const size_t n = xStreamBufferReceive(bus_text, text, sizeof text, 0);
+        if (!n) break;
+        write_both(text, n);
+        done += n;
+    }
 }
 
 void say(const char *fmt, ...) {
-    char text[400];
+    char text[512];
     va_list args;
     va_start(args, fmt);
     int n = vsnprintf(text, sizeof text, fmt, args);
     va_end(args);
     if (n <= 0) return;
-    if (n >= (int)sizeof text) n = sizeof text - 1;
+    if (n >= (int)sizeof text) {
+        n = sizeof text - 1;
+        text[n - 1] = '\n';
+    }
     write_both(text, n);
 }
 
@@ -169,6 +238,7 @@ void say(const char *fmt, ...) {
 bool take_report() { return requester.take_report(report, sizeof report); }
 
 void emit() {
+#ifdef VEBUS_FRAME_LOG
     uint8_t payload[3];  // inspect only the command prefix; never copy credentials into the log buffer
     size_t pn = vebus::payload_of(frame, frame_len, payload, sizeof payload);
     bool access = pn >= 3 && payload[0] == 0x00 && payload[2] == 0x3A;
@@ -181,7 +251,12 @@ void emit() {
         for (size_t i = 0; i < frame_len; i++) n += snprintf(line + n, sizeof line - n, " %02X", frame[i]);
         line[n++] = '\n';
     }
+#ifdef BRAIN_ZERO_BLE
+    debug_log::write(debug_log::Target::UART_DEBUG, line, n);
+#else
     Serial0.write(reinterpret_cast<const uint8_t *>(line), n);
+#endif
+#endif
     stats.frames++;
     xSemaphoreTake(state_lock, portMAX_DELAY);
     bool counted = false;
@@ -203,6 +278,10 @@ void emit() {
 // Add n received bytes, the last of which finished at t_end; earlier ones are taken as back to back.
 void take(const uint8_t *buf, int n, int64_t t_end) {
     for (int i = 0; i < n; i++) {
+        if (rx_resync) {
+            rx_resync = buf[i] != 0xFF;
+            continue;
+        }
         if (frame_len == MAX_FRAME) {
             stats.oversize++;
             frame_len = 0;
@@ -217,10 +296,25 @@ void take(const uint8_t *buf, int n, int64_t t_end) {
     stats.bytes += n;
 }
 
+// The queue first: cleared after the flush, it could lose the event of bytes that arrived in between,
+// and they would then stay in the buffer.
 void restart_rx() {
-    uart_flush_input(BUS);
     xQueueReset(events);
+    uart_flush_input(BUS);
     frame_len = 0;
+    rx_resync = true;
+    stats.rx_lost++;
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    requester.receive_lost();
+    xSemaphoreGive(state_lock);
+}
+
+// The driver's interrupt, on this core, buffers bytes and then queues their event, which it silently
+// drops when the queue is full. Bytes buffered with no event waiting would never be read.
+bool rx_stranded() {
+    size_t buffered = 0;
+    uart_get_buffered_data_len(BUS, &buffered);
+    return buffered && !uxQueueMessagesWaiting(events);
 }
 
 // ---------------------------------------------------------------- sending
@@ -328,6 +422,38 @@ external_battery::View battery_view(int64_t now) {
     return out;
 }
 
+#ifdef BRAIN_ZERO_BLE
+// Selected BLE measurements are separate from the MQTT external-charger feed.
+// This reads only the small cache copied by the Arduino loop, never BLE locks
+// from the VE.Bus task. Defaults leave the existing controller policy unchanged.
+external_battery::View policy_battery_view(int64_t now) {
+    auto out=battery_view(now);
+    if(battery_settings.control.soc_source==battery_control::SocSource::EXISTING)return out;
+    float soc=0,voltage=0;
+    out.enabled=true;
+    out.soc_valid=battery_control::selected_soc(battery_settings.control,bms_inputs,now,soc);
+    out.voltage_valid=battery_control::selected_voltage(battery_settings.control,bms_inputs,now,voltage);
+    out.connected=out.soc_valid;
+    out.soc=soc;out.voltage=voltage;
+    const unsigned i=unsigned(battery_settings.control.soc_source)-1;
+    out.soc_age_s=out.soc_valid?float(now-bms_inputs.soc_at[i])/1e6f:-1;
+    out.sync_verified=out.soc_valid && fabsf(soc-out.sync_target)<=0.5f && out.sync_age_s>=0 && out.sync_age_s<15 &&
+        decoder.state().soc.t>requester.soc_sync().last_soc &&
+        fresh(decoder.state().soc,now,15000000) && fabsf(decoder.state().soc.v-out.sync_target)<=0.5f;
+    return out;
+}
+
+// Unwind the snapshot frame before web/MQTT handlers use the Arduino task stack.
+__attribute__((noinline)) void sample_bms_cache() {
+    const int64_t now=esp_timer_get_time();
+    battery_ble::View view;battery_ble::view(view,now);
+    if(battery_settings.ble.jk_capacity_ah>0) {view.jk.capacity_ah=battery_settings.ble.jk_capacity_ah;view.jk.valid|=battery_bms::CAPACITY;}
+    const auto bank=battery_bms::aggregate(view.jk,view.pace,battery_settings.ble.pace_capacity_ah);
+    const auto input=battery_control::inputs(view.jk,view.pace,bank,now);
+    xSemaphoreTake(state_lock,portMAX_DELAY);bms_inputs=input;xSemaphoreGive(state_lock);
+}
+
+#endif
 // With state_lock held: decide from the decoded state, hand the result to the requester, and put a
 // line in `line` when what is decided changes in kind (running, state, schedule, flag word).
 bool run_policy(int64_t now, char *line, size_t cap) {
@@ -347,10 +473,18 @@ bool run_policy(int64_t now, char *line, size_t cap) {
     if (in.clock_valid && !(time_zone && controller_time::local(*time_zone, t, in.local))) {
         localtime_r(&t, &in.local);
     }
+    // Not restarted when controls are invalidated, or a transfer to Ignore AC would lose its SOC.
+    if (st.soc.t != vebus::NEVER) soc_confirm.sample(st.soc.v, st.soc.t);
     in.soc_valid = st.soc.t >= control_epoch && fresh(st.soc, now, SOC_FRESH_US);
-    in.soc = st.soc.v;
+    in.soc = soc_confirm.value();
+    in.soc_settled = soc_confirm.settled();
+#ifdef BRAIN_ZERO_BLE
+    const auto battery = policy_battery_view(now);
+    if(battery_settings.control.soc_source!=battery_control::SocSource::EXISTING)in.soc_valid=battery.soc_valid;
+#else
     const auto battery = battery_input.view(now);
-    if (battery.soc_valid) { in.soc_valid = true; in.soc = battery.soc; }
+#endif
+    if (battery.soc_valid) { in.soc_valid = in.soc_settled = true; in.soc = battery.soc; }
     if (battery.enabled || battery_input.synchronization_started()) {
         requester.external_battery(battery.soc_valid, battery.soc,
                                    battery.current_valid ? battery.external_current_a : 0);
@@ -369,7 +503,13 @@ bool run_policy(int64_t now, char *line, size_t cap) {
             ? readback : st.setpoint_w;
         last = setpoint.t >= control_epoch && fresh(setpoint, now, SETPOINT_FRESH_US) ? (int)lroundf(setpoint.v) : 0;
     }
+#ifdef BRAIN_ZERO_BLE
+    ess::Settings effective = transient_charge.effective(ess_settings, now);
+    bms_guard_view=bms_guard.update(battery_settings.control,bms_inputs,now);
+    in.charge_guard_w=bms_guard_view.limited?bms_guard_view.charge_cap_w:-1;
+#else
     const ess::Settings effective = transient_charge.effective(ess_settings, now);
+#endif
     in.charge_window = transient_charge.charge_window(ess_settings, now);
     in.grid_hold = transient_charge.active(now) && effective.max_charge_w == 0;
     ess_inputs = in;
@@ -398,8 +538,13 @@ bool run_policy(int64_t now, char *line, size_t cap) {
     ai.ess_running=ess_settings.enabled;
     ai.mode_on=ac_input.mode_on(st.actual_mode,st.actual_mode_t,now);
     ai.telemetry=st.bus_fresh(now) && fresh(st.acout_w,now,POWER_FRESH_US);
-    ai.soc_valid=battery.soc_valid || fresh(st.soc,now,15000000);
-    ai.soc=battery.soc_valid ? battery.soc : st.soc.v;
+#ifdef BRAIN_ZERO_BLE
+    ai.soc_valid=battery.soc_valid || (battery_settings.control.soc_source==battery_control::SocSource::EXISTING && soc_confirm.settled() && fresh(st.soc,now,15000000));
+#else
+    ai.soc_valid=battery.soc_valid || (soc_confirm.settled() && fresh(st.soc,now,15000000));
+#endif
+    // The lower of the two: reconnecting at the floor waits for nothing, leaving the grid needs both.
+    ai.soc=battery.soc_valid ? battery.soc : fminf(st.soc.v,soc_confirm.value());
     ai.soc_source=battery.soc_valid ? "External battery" : "Inverter";
     ai.voltage_valid=fresh(st.bat_v,now,POWER_FRESH_US);ai.voltage=st.bat_v.v;
     ai.soc_floor=fmaxf(ess_settings.min_soc,decision.active_soc_limit);
@@ -421,7 +566,14 @@ bool run_policy(int64_t now, char *line, size_t cap) {
     int normal = ess_settings.dc_pv_feed_in ? 0 : ess::FLAG_NO_DC_PV_FEED_IN;
     const bool ess_allowed = ess_candidate && hold_voltage_ok;
     const bool write = ess_allowed && (control_epoch < 0 || in.power_valid) && decision.write;
+#ifdef BRAIN_ZERO_BLE
+    // A stale AC-out reading suspends setpoint writes, but must not clear a
+    // battery-protection NO_CHARGE flag. Disabling ESS still restores normal.
+    const bool guard_stop=ess_settings.enabled && in.charge_guard_w>=0 && (decision.flags&ess::FLAG_NO_CHARGE);
+    requester.target(write, decision.setpoint_w, ess_allowed ? ((write||guard_stop) ? decision.flags : normal) : -1);
+#else
     requester.target(write, decision.setpoint_w, ess_allowed ? (write ? decision.flags : normal) : -1);
+#endif
     if (policy.changed()) memory_dirty = true;
     static uint32_t last_kind = 0xFFFFFFFF;
     const ess::Decision &d = decision;
@@ -450,6 +602,11 @@ void save_mqtt(const ha::Settings &s) { prefs.putBytes("mqtt", &s, sizeof s); }
 
 void load_settings() {
     battery_input.enabled(prefs.getBool("extbat", false));
+#ifdef BRAIN_ZERO_BLE
+    BatterySettings bm;
+    if(prefs.getBytesLength("bms")==sizeof bm && prefs.getBytes("bms",&bm,sizeof bm)==sizeof bm &&
+       battery_ble::normalize(bm.ble) && battery_control::valid(bm.control))battery_settings=bm;
+#endif
     acinput::Config ac;
     if(prefs.getBytesLength("acinput")==sizeof ac && prefs.getBytes("acinput",&ac,sizeof ac)==sizeof ac && acinput::valid(ac))ac_input.config=ac;
     pvdisable::Config pv;
@@ -473,6 +630,11 @@ void load_settings() {
         ess_settings.voltage_hold_cv = cv;
         policy.restore_voltage_hold(cv, (hold & VOLTAGE_HOLD_LATCHED) != 0);
     }
+#ifdef BRAIN_ZERO_BLE
+    const uint32_t release = prefs.getUInt("voltrel", 0);
+    if (release <= ess::MAX_HOLD_CV && ess::valid_hold_voltage(uint16_t(release)) &&
+        (!release || release > ess_settings.voltage_hold_cv)) ess_settings.voltage_release_cv = uint16_t(release);
+#endif
     ess_settings.schedule_grid_mask = prefs.getUChar("schedgrid", 0) & ((1u << ess::SCHEDULES) - 1);
     ess::Memory m;
     if (prefs.getBytesLength("memory") == sizeof m && prefs.getBytes("memory", &m, sizeof m) == sizeof m &&
@@ -497,18 +659,28 @@ void print_stats(int64_t now) {
              decision.state, decision.setpoint_w, decision.target_w, decision.flags);
     xSemaphoreGive(state_lock);
     say("# %lld frames=%lu bytes=%lu frame_err=%lu parity_err=%lu fifo_ovf=%lu buf_full=%lu breaks=%lu oversize=%lu "
-        "%s %s %s\n",
+        "rx_lost=%lu log_dropped=%lu %s %s %s\n",
         (long long)now, (unsigned long)stats.frames, (unsigned long)stats.bytes, (unsigned long)stats.frame_err,
         (unsigned long)stats.parity_err, (unsigned long)stats.fifo_ovf, (unsigned long)stats.buf_full,
-        (unsigned long)stats.breaks, (unsigned long)stats.oversize, tx, ess_text, wifi);
+        (unsigned long)stats.breaks, (unsigned long)stats.oversize,
+        (unsigned long)stats.rx_lost, (unsigned long)stats.log_dropped, tx, ess_text, wifi);
 }
 
 void bus_task(void *) {
     static uint8_t buf[256];
     uart_event_t ev;
-    int64_t next_stats = esp_timer_get_time() + STATS_US, next_policy = 0;
+    int64_t next_policy = 0;
     static char ess_line[320];
+    bus_task_handle = xTaskGetCurrentTaskHandle();
+    // The SDK's watchdog restarts the chip after 5 s without a reset from a watched task. It watches
+    // no task on this core unless one subscribes.
+    const bool watched = esp_task_wdt_add(nullptr) == ESP_OK;
+    if (!watched) say("# bus task: watchdog unavailable\n");
     for (;;) {
+        if (watched) esp_task_wdt_reset();
+#ifdef VEBUS_STALL_TEST
+        while (stall_test) vTaskDelay(1000);
+#endif
         if (xQueueReceive(events, &ev, pdMS_TO_TICKS(50))) {
             int64_t now = esp_timer_get_time();
             switch (ev.type) {
@@ -573,11 +745,8 @@ void bus_task(void *) {
         xSemaphoreGive(state_lock);
         if (ess_changed) write_both(ess_line, strlen(ess_line));
         if (any) write_both(report, strlen(report));
+        if (rx_stranded()) restart_rx();
         try_request();
-        if (now >= next_stats) {
-            print_stats(now);
-            next_stats += STATS_US;
-        }
     }
 }
 
@@ -608,9 +777,16 @@ void read_commands() {
             continue;
         }
         if (strcmp(cmd, "web password reset") == 0) {
-            say("# web: %s\n", web::reset_password() ? "password and API token cleared" : "could not clear password");
+            say("# web: %s\n", web::reset_password() ? "password and API token cleared; web, API and MQTT are locked; set one at /setup on the setup network" : "could not clear password");
             continue;
         }
+#ifdef VEBUS_STALL_TEST
+        if (strcmp(cmd, "stall bus task") == 0) {
+            say("# bus task stalled: the watchdog must restart the unit within 6 seconds\n");
+            stall_test = true;
+            continue;
+        }
+#endif
         Command c = {Command::TEST, vebus::Requester::Mode::OFF, 0, 0};
         long s = 0, w = 0;
         bool arm = sscanf(cmd, "ctl arm %ld", &w) == 1;
@@ -620,7 +796,9 @@ void read_commands() {
             v.settings.enabled = arm;
             if (arm) v.settings.grid_setpoint_w = (int)-w;
             char why[120];
-            if (!listener_ess_set(v.settings, why, sizeof why, true)) {
+            const bool saved = listener_ess_set(v.settings, why, sizeof why, true);
+            if (saved) web::settings_changed();
+            if (!saved) {
                 say("# control: refused: %s\n", why);
             } else if (arm) {
                 say("# control: ESS from here, grid setpoint %+ld W (+ = export)\n", w);
@@ -823,6 +1001,20 @@ static bool manual_restart_busy_locked(int64_t now) {
            pv_disable.requested || (requester.pv_wire().supported && requester.pv_wire().actual(now) != 0);
 }
 
+#ifdef BRAIN_ZERO_BLE
+static bool restart_pause_bluetooth() {
+    auto disabled = battery_settings.ble;
+    disabled.enabled = false;
+    return battery_ble::apply(disabled); // Runtime-only pause; saved settings are unchanged.
+}
+static bool restart_restore_bluetooth() {
+    if (!firmware_release_job::worker_idle() || firmware_ota::uploading()) return false;
+    return battery_ble::apply(battery_settings.ble);
+}
+static const restart_bluetooth::Hooks restart_bluetooth_hooks{
+    restart_pause_bluetooth, battery_ble::quiescent, restart_restore_bluetooth};
+
+#endif
 bool listener_restart(char *why, size_t cap) {
     xSemaphoreTake(state_lock, portMAX_DELAY);
     const bool busy = manual_restart_busy_locked(esp_timer_get_time());
@@ -831,6 +1023,12 @@ bool listener_restart(char *why, size_t cap) {
         snprintf(why, cap, "%s", busy ? "Reconnect AC input and wait for inverter operations to finish" : "Controller restart already pending");
         return false;
     }
+#ifdef BRAIN_ZERO_BLE
+    if (restart_bluetooth_guard.restoring() || !firmware_release_job::worker_idle() || firmware_ota::uploading() ||
+        firmware_maintenance::state().active() || firmware_maintenance::state().pending()) {
+        snprintf(why, cap, "Finish the current firmware update first."); return false;
+    }
+#endif
     system_restart_at = esp_timer_get_time() + 1000000; // send the HTTP response first
     system_restart_message = "Controller restart queued";
     return true;
@@ -917,7 +1115,93 @@ void listener_firmware_download_end() {
     xSemaphoreGive(state_lock);
 }
 
+#ifdef BRAIN_ZERO_BLE
+static const char *maintenance_queue(firmware_maintenance::Action action, const firmware_release::Build *build) {
+    if (const char *why = listener_firmware_problem()) return why;
+    const auto ota = firmware_ota::status();
+    const auto *running = esp_ota_get_running_partition();
+    if (!running || ota.trial || ota.staged || ota.queued != firmware_ota::Action::NONE || firmware_ota::uploading())
+        return "Finish the current firmware update before checking GitHub.";
+    if (const char *why = firmware_maintenance::state().prepare(firmware_maintenance::record(), action, build,
+                                                               running->address, diagnostics::RELEASE_VERSION)) return why;
+    system_restart_maintenance = true;
+    system_restart_at = esp_timer_get_time() + 1500000;
+    system_restart_message = "Preparing firmware update.";
+    return nullptr;
+}
+static const char *maintenance_request_problem() {
+    if (restart_bluetooth_guard.restoring()) return "Finish the current firmware update first.";
+    if (!firmware_release_job::worker_idle()) return "A GitHub firmware operation is already in progress.";
+    const auto ota = firmware_ota::status();
+    if (!ota.max_bytes || ota.trial || ota.staged || ota.queued != firmware_ota::Action::NONE || firmware_ota::uploading())
+        return "Finish the current firmware update before checking GitHub.";
+    const auto maintenance = firmware_maintenance::status(millis());
+    if (maintenance.pending || (maintenance.active && strcmp(maintenance.phase, "available")))
+        return "A GitHub firmware operation is already in progress.";
+    return nullptr;
+}
+const char *listener_firmware_release_check() {
+    if (const char *why = maintenance_request_problem()) return why;
+    if (battery_ble::allocated()) return maintenance_queue(firmware_maintenance::Action::CHECK, nullptr);
+    firmware_maintenance::state().activity(millis());
+    return firmware_release_job::check(diagnostics::RELEASE_VERSION, firmware_ota::status().max_bytes);
+}
+const char *listener_firmware_release_stage(const char *tag) {
+    if (const char *why = maintenance_request_problem()) return why;
+    firmware_release::Build build;
+    if (const char *why = firmware_release_job::selection(tag, build)) return why;
+    if (battery_ble::allocated()) return maintenance_queue(firmware_maintenance::Action::STAGE, &build);
+    const char *why = firmware_release_job::stage(tag, listener_firmware_download_begin, listener_firmware_download_end);
+    if (!why) firmware_maintenance::state().activity(millis());
+    return why;
+}
+const char *listener_firmware_maintenance_cancel() {
+    auto &maintenance = firmware_maintenance::state();
+    if (maintenance.pending() && system_restart_maintenance) {
+        system_restart_at = -1; system_restart_maintenance = false;
+        if (system_restart_shutdown) web::cancel_recovery_restart();
+        system_restart_shutdown = false;
+        maintenance.abort_request(firmware_maintenance::record());
+        restart_bluetooth_guard.cancel(restart_bluetooth_hooks);
+        return nullptr;
+    }
+    if (!maintenance.active()) return "No firmware upload is in progress.";
+    maintenance.cancel();
+    return nullptr;
+}
+void listener_firmware_maintenance_discarded() { firmware_maintenance::state().discarded(millis()); }
+static const char *maintenance_check() {
+    const auto ota = firmware_ota::status();
+    if (ota.trial || ota.staged || ota.queued != firmware_ota::Action::NONE || firmware_ota::uploading())
+        return "Finish the current firmware update before checking GitHub.";
+    return firmware_release_job::check(diagnostics::RELEASE_VERSION, ota.max_bytes);
+}
+static const char *maintenance_stage(const firmware_release::Build &build) {
+    return firmware_release_job::resume_stage(build, listener_firmware_download_begin, listener_firmware_download_end);
+}
+static bool maintenance_resume_ble() {
+    return system_restart_at < 0 && battery_ble::apply(battery_settings.ble);
+}
+static void maintenance_poll() {
+    if (!firmware_maintenance::state().active()) return;
+    using Job = firmware_maintenance::Job;
+    const char *phase = firmware_release_job::status().phase;
+    Job job = !strcmp(phase, "checking") ? Job::CHECKING : !strcmp(phase, "available") ? Job::AVAILABLE :
+              !strcmp(phase, "current") ? Job::CURRENT : !strcmp(phase, "downloading") ? Job::DOWNLOADING :
+              !strcmp(phase, "staged") ? Job::STAGED : !strcmp(phase, "error") ? Job::ERROR : Job::IDLE;
+    if (firmware_ota::status().staged) job = Job::STAGED;
+    const firmware_maintenance::Poll input{millis(), WiFi.status() == WL_CONNECTED && time(nullptr) >= 1704067200,
+        firmware_release_job::worker_idle() && !firmware_ota::uploading(), listener_firmware_problem(), job};
+    const firmware_maintenance::Hooks hooks{maintenance_check, maintenance_stage, firmware_release_job::cancel,
+                                           maintenance_resume_ble};
+    firmware_maintenance::state().poll(firmware_maintenance::record(), input, hooks);
+}
+
+#endif
 const char *listener_firmware_restart(firmware_ota::Action action) {
+#ifdef BRAIN_ZERO_BLE
+    if (restart_bluetooth_guard.restoring()) return "Finish the current firmware update first.";
+#endif
     if (!listener_firmware_allowed()) return "Connect mains and wait for inverter operations to finish.";
     if (const char *why = firmware_ota::queue(action)) return why;
     system_restart_firmware = true;
@@ -944,6 +1228,13 @@ bool listener_ess_set(const ess::Settings &s, char *why, size_t cap, bool save_n
             return false;
         }
     }
+#ifdef BRAIN_ZERO_BLE
+    if (s.voltage_release_cv != ess_settings.voltage_release_cv &&
+        prefs.putUInt("voltrel", s.voltage_release_cv) != sizeof(uint32_t)) {
+        snprintf(why, cap, "Battery voltage release storage failed");
+        return false;
+    }
+#endif
     const bool schedule_grid_changed = s.schedule_grid_mask != ess_settings.schedule_grid_mask;
     if (schedule_grid_changed && prefs.putUChar("schedgrid", s.schedule_grid_mask) != sizeof(uint8_t)) {
         snprintf(why, cap, "Schedule grid setting storage failed");
@@ -1005,6 +1296,44 @@ void listener_battery_input(external_battery::View &out) {
     xSemaphoreGive(state_lock);
 }
 
+#ifdef BRAIN_ZERO_BLE
+void listener_selected_battery(external_battery::View &out) {
+    xSemaphoreTake(state_lock,portMAX_DELAY);out=policy_battery_view(esp_timer_get_time());xSemaphoreGive(state_lock);
+}
+void listener_bms_settings(BatterySettings &out) {
+    xSemaphoreTake(state_lock,portMAX_DELAY);out=battery_settings;xSemaphoreGive(state_lock);
+}
+void listener_bms_guard(battery_control::View &out) {
+    xSemaphoreTake(state_lock,portMAX_DELAY);out=bms_guard_view;xSemaphoreGive(state_lock);
+}
+bool listener_bms_set(BatterySettings next,char *why,size_t cap) {
+    if (firmware_maintenance::state().active() || firmware_maintenance::state().pending() ||
+        system_restart_at >= 0 || restart_bluetooth_guard.restoring()) {
+        snprintf(why,cap,"Finish the current firmware update first."); return false;
+    }
+    const char *error=nullptr;
+    if(!battery_ble::normalize(next.ble,&error)) {snprintf(why,cap,"%s",error?error:"Invalid Bluetooth settings");return false;}
+    if(!battery_control::valid(next.control,why,cap))return false;
+    if(!next.ble.enabled && (next.control.charge_guard || next.control.soc_source!=battery_control::SocSource::EXISTING)) {
+        snprintf(why,cap,"Enable Bluetooth before selecting a battery control source");return false;
+    }
+    const auto source=next.control.soc_source;
+    if((source==battery_control::SocSource::JK || source==battery_control::SocSource::BANK || next.control.charge_guard) && !next.ble.jk_address[0]) {
+        snprintf(why,cap,"Configure the JK Bluetooth address first");return false;
+    }
+    if((source==battery_control::SocSource::PACE || source==battery_control::SocSource::BANK || next.control.charge_guard) && !next.ble.pace_address[0]) {
+        snprintf(why,cap,"Configure the PACE bridge Bluetooth address first");return false;
+    }
+    if(prefs.putBytes("bms",&next,sizeof next)!=sizeof next) {snprintf(why,cap,"Could not save battery settings");return false;}
+    xSemaphoreTake(state_lock,portMAX_DELAY);
+    battery_settings=next;bms_inputs={};bms_guard.reset();decide_now=true;
+    xSemaphoreGive(state_lock);
+    if(!battery_ble::apply(next.ble)) {snprintf(why,cap,"Battery settings saved; Bluetooth could not start. Check diagnostics.");return false;}
+    mqtt_link::announce_batteries();
+    return true;
+}
+
+#endif
 bool listener_battery_input_enabled(bool value, char *why, size_t cap) {
     external_battery::View current; listener_battery_input(current);
     if (current.enabled == value) return true;
@@ -1276,7 +1605,11 @@ void listener_diagnostics(diagnostics::Cache &v) {
     v.faults = requester.fault_report();
     if(!v.faults.firmware)v.faults.firmware=requester.ac_input_wire().firmware;
     v.led_code=faults::led_code(decoder.state(),v.now);
+#ifdef BRAIN_ZERO_BLE
+    v.external_battery = policy_battery_view(v.now);
+#else
     v.external_battery = battery_view(v.now);
+#endif
     const auto &soc = decoder.state().soc; const auto &sync = requester.soc_sync();
     v.own_soc_valid = fresh(soc,v.now,SOC_FRESH_US); v.own_soc = soc.v;
     v.sync_target = sync.target_soc; v.sync_sent = sync.soc_sent;
@@ -1305,6 +1638,7 @@ size_t listener_tx_json(char *out, size_t cap) {
 }
 
 void setup() {
+    factory_data::resume_erase();  // before anything opens Preferences
     system_boot_id = esp_random();
     ac_input.revision=system_boot_id;
     pv_disable.revision=system_boot_id;
@@ -1328,10 +1662,19 @@ void setup() {
     }
     setenv("TZ", ess_settings.tz, 1);
     tzset();
-    Serial0.setTxBufferSize(16384);  // frames queue here instead of stalling the bus task
+#ifdef BRAIN_ZERO_BLE
+    Serial0.setTxBufferSize(2048);  // diagnostics drop on backpressure; VE.Bus never waits for this ring
+#else
+    Serial0.setTxBufferSize(16384);
+#endif
     Serial0.begin(OUT_BAUD);
+#ifdef BRAIN_ZERO_BLE
+    Serial.setTxBufferSize(2048);
+    Serial.setTxTimeoutMs(0);  // debug_log also checks connection and free space before writing
+#else
     Serial.setTxBufferSize(16384);
     Serial.setTxTimeoutMs(0);  // never block when nothing reads the USB port
+#endif
     Serial.begin(115200);
 
     uart_config_t cfg = {};
@@ -1363,17 +1706,46 @@ void setup() {
     requester.monitor_alarm_status(true);
     requester.control(VEBUS_CONTROL_AT_BOOT);
     firmware_ota::begin();
+#ifdef BRAIN_ZERO_BLE
+    const auto *running = esp_ota_get_running_partition();
+    firmware_maintenance::state().boot(firmware_maintenance::record(), esp_reset_reason() == ESP_RST_SW,
+                                      running ? running->address : 0, diagnostics::RELEASE_VERSION, millis());
+#endif
     // Wi-Fi runs on core 0, so the bus task goes on core 1 with UART1's interrupt (set up here).
+    bus_text = xStreamBufferCreate(BUS_TEXT_BYTES, 1);
     xTaskCreatePinnedToCore(bus_task, "vebus", 8192, nullptr, 20, nullptr, 1);
     web::begin();
     configTzTime(ess_settings.tz, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
     mqtt_link::begin(mqtt_settings);
+#ifdef BRAIN_ZERO_BLE
+    battery_ble::begin(battery_settings.ble, firmware_maintenance::state().active());
+#endif
 }
 
 void loop() {
+    write_bus_text();
+    // Not in the bus task: describing Wi-Fi waits for the Wi-Fi driver.
+    static int64_t next_stats = STATS_US;
+    const int64_t stats_now = esp_timer_get_time();
+    if (stats_now >= next_stats) {
+        print_stats(stats_now);
+        next_stats = stats_now + STATS_US;
+    }
     read_commands();
     sample_warning_history();
+#ifdef BRAIN_ZERO_BLE
+    battery_ble::loop();
+    static uint32_t last_bms_sample=0;
+    if(millis()-last_bms_sample>=100) {
+        sample_bms_cache();
+        last_bms_sample=millis();
+    }
+#endif
     web::loop();
+#ifdef BRAIN_ZERO_BLE
+    maintenance_poll();
+    restart_bluetooth_guard.retry_restore(restart_bluetooth_hooks);
+#endif
     mqtt_link::loop();
     static uint32_t last_voltage_save = 0;
     if (voltage_hold_dirty && millis() - last_voltage_save >= 1000) {
@@ -1407,16 +1779,32 @@ void loop() {
         xSemaphoreTake(state_lock, portMAX_DELAY);
         const int64_t now = esp_timer_get_time();
         const bool busy = system_restart_wifi ? !wifi_restart_safe_locked(now) :
+#ifdef BRAIN_ZERO_BLE
+                          (system_restart_firmware || system_restart_maintenance) ? !firmware_safe_locked(now) : manual_restart_busy_locked(now);
+#else
                           system_restart_firmware ? !firmware_safe_locked(now) : manual_restart_busy_locked(now);
+#endif
         ess::Settings settings = ess_settings;
         ess::Memory memory = policy.memory;
         xSemaphoreGive(state_lock);
         const char *cancelled = nullptr;
         bool save_pending = voltage_hold_dirty;
+#ifdef BRAIN_ZERO_BLE
+        const auto bluetooth = !busy && !save_pending && !system_restart_wifi
+            ? restart_bluetooth_guard.poll(millis(), battery_ble::allocated(), restart_bluetooth_hooks)
+            : restart_bluetooth::Result::READY;
+#endif
         if (busy || save_pending ||
             (system_restart_shutdown && !web::recovery_restart_ready())) {
             cancelled = system_restart_wifi ? "Wi-Fi restart deferred: grid or controller busy"
                                             : "Restart cancelled: grid, operations or settings storage are not ready";
+#ifdef BRAIN_ZERO_BLE
+        } else if (bluetooth == restart_bluetooth::Result::FAILED) {
+            cancelled = "Restart cancelled: Bluetooth connections did not close.";
+        } else if (bluetooth == restart_bluetooth::Result::WAIT) {
+            // Keep Wi-Fi alive until both peers have acknowledged disconnect.
+            system_restart_at = esp_timer_get_time() + 50000;
+#endif
         } else if (!system_restart_shutdown) {
             // Let the browser receive the response and the AP see the station leave.
             // A plain ESP.restart() can leave an unusable association on this AP.
@@ -1440,7 +1828,14 @@ void loop() {
             system_restart_message = cancelled;
             if (system_restart_shutdown) web::cancel_recovery_restart();
             if (system_restart_firmware) firmware_ota::cancel_restart(cancelled);
+#ifdef BRAIN_ZERO_BLE
+            if (system_restart_maintenance) firmware_maintenance::state().abort_request(firmware_maintenance::record());
+            restart_bluetooth_guard.cancel(restart_bluetooth_hooks);
+#endif
             system_restart_wifi = system_restart_firmware = false;
+#ifdef BRAIN_ZERO_BLE
+            system_restart_maintenance = false;
+#endif
             system_restart_shutdown = false;
         }
     }

@@ -1,10 +1,13 @@
 #include "firmware_release.h"
 #include "firmware_release_parser.h"
 #include "firmware_ota.h"
+#include "certificate_dates.h"
 
 #include <esp_http_client.h>
 #include <esp_timer.h>
 #include <mbedtls/sha256.h>
+#include <mbedtls/ssl.h>
+#include <mbedtls/x509_crt.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -23,6 +26,44 @@ constexpr int NETWORK_TIMEOUT_MS = 6000;
 constexpr int64_t CHECK_TIMEOUT_US = 30 * 1000000LL;
 constexpr int64_t DOWNLOAD_TIMEOUT_US = 120 * 1000000LL;
 constexpr time_t VALID_CLOCK = 1704067200; // 2024-01-01 UTC
+
+int (*bundle_verify)(void *, mbedtls_x509_crt *, int, uint32_t *) = nullptr;
+
+int verify_with_dates(void *context, mbedtls_x509_crt *cert, int depth, uint32_t *flags) {
+    const int result = bundle_verify(context, cert, depth, flags);  // chain, against the built-in bundle
+    const time_t now = time(nullptr);
+    struct tm utc;
+    if (now < VALID_CLOCK || !gmtime_r(&now, &utc)) {
+        *flags |= MBEDTLS_X509_BADCERT_EXPIRED;
+        return result;
+    }
+    const auto &a = cert->valid_from, &b = cert->valid_to;
+    const certificate_dates::Moment from = {a.year, a.mon, a.day, a.hour, a.min, a.sec},
+                                    to = {b.year, b.mon, b.day, b.hour, b.min, b.sec},
+                                    today = {utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday, utc.tm_hour, utc.tm_min, utc.tm_sec};
+    if (!certificate_dates::current(from, to, today)) *flags |= MBEDTLS_X509_BADCERT_EXPIRED;
+    return result;
+}
+
+esp_err_t attach_trust(void *config) {
+    const esp_err_t attached = esp_crt_bundle_attach(config);
+    if (attached != ESP_OK) return attached;
+    auto *tls = static_cast<mbedtls_ssl_config *>(config);
+    if (!tls->f_vrfy) return ESP_FAIL;
+    if (tls->f_vrfy != verify_with_dates) bundle_verify = tls->f_vrfy;
+    mbedtls_ssl_conf_verify(tls, verify_with_dates, tls->p_vrfy);
+    // The SDK would also take TLS 1.0, RSA key exchange and 192-bit curves (CCK-1 needs 112 bits).
+    mbedtls_ssl_conf_min_version(tls, MBEDTLS_SSL_MAJOR_VERSION_3, MBEDTLS_SSL_MINOR_VERSION_3);
+    static const mbedtls_ecp_group_id CURVES[] = {MBEDTLS_ECP_DP_SECP256R1, MBEDTLS_ECP_DP_SECP384R1,
+                                                 MBEDTLS_ECP_DP_NONE};
+    mbedtls_ssl_conf_curves(tls, CURVES);
+    static const int SUITES[] = {MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+                                 MBEDTLS_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+                                 MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+                                 MBEDTLS_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, 0};
+    mbedtls_ssl_conf_ciphersuites(tls, SUITES);
+    return ESP_OK;
+}
 
 esp_err_t receive_header(esp_http_client_event_t *event) {
     if (event->event_id != HTTP_EVENT_ON_HEADER || !event->header_key || !event->header_value) return ESP_OK;
@@ -44,7 +85,7 @@ public:
         config.max_authorization_retries = -1;
         config.event_handler = receive_header;
         config.user_data = &encoded;
-        config.crt_bundle_attach = esp_crt_bundle_attach;
+        config.crt_bundle_attach = attach_trust;
         client = esp_http_client_init(&config);
         if (!client ||
             esp_http_client_set_header(client, "Accept-Encoding", "identity") != ESP_OK ||

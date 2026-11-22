@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "assets/brand"
 OUTPUT = ROOT / "firmware/vebus_listener/src/language_assets.h"
+OUTPUT_BLE = OUTPUT.with_name("language_assets_ble.h")  # only the listener_ble build includes it
 
 
 def read_json(name):
@@ -23,11 +24,25 @@ def placeholders(text):
     return Counter(re.findall(r"\{\w+\}", text))
 
 
-def build():
+def catalogue(bluetooth=False):
+    merged = read_json("ui-translations.json")
+    if bluetooth:
+        extra = read_json("ui-translations-ble.json")
+        if set(extra["english"]) & set(merged["english"]):
+            raise ValueError("A Bluetooth message is already in the product's catalogue")
+        if set(extra["translations"]) != set(merged["translations"]):
+            raise ValueError("The Bluetooth catalogue must cover every offered language")
+        merged["english"] = sorted(merged["english"] + extra["english"])
+        for code, messages in extra["translations"].items():
+            merged["translations"][code].update(messages)
+    return merged
+
+
+def build(bluetooth=False):
     languages = read_json("venus-language-terms.json")["languages"]
-    catalogue = read_json("ui-translations.json")
-    keys = catalogue["english"]
-    translations = catalogue["translations"]
+    messages_of = catalogue(bluetooth)
+    keys = messages_of["english"]
+    translations = messages_of["translations"]
     patterns = read_json("ui-message-patterns.json")
     if keys != sorted(set(keys)):
         raise ValueError("English console messages must be sorted and unique")
@@ -77,10 +92,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Verify that the generated header is current.")
     args = parser.parse_args()
-    content, languages, keys = build()
-    if args.check:
-        if OUTPUT.read_text(encoding="utf-8") != content:
-            raise SystemExit("Regenerate language_assets.h with tools/brand/embed_languages.py")
-    else:
-        OUTPUT.write_text(content, encoding="utf-8", newline="\n")
-    print(f"Verified {keys} console messages across {languages} languages")
+    for output, bluetooth in ((OUTPUT, False), (OUTPUT_BLE, True)):
+        content, languages, keys = build(bluetooth)
+        if args.check:
+            if output.read_text(encoding="utf-8") != content:
+                raise SystemExit(f"Regenerate {output.name} with tools/brand/embed_languages.py")
+        else:
+            output.write_text(content, encoding="utf-8", newline="\n")
+        variant = " (Bluetooth build)" if bluetooth else ""
+        print(f"Verified {keys} console messages across {languages} languages{variant}")

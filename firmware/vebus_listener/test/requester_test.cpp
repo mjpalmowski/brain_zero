@@ -106,6 +106,22 @@ static void verify_firmware(Requester &r, int64_t sync) {
     CHECK(!r.firmware_gate(sync + 17000));
 }
 
+static void test_receive_lost() {
+    Requester r;
+    r.control(true);
+    const int64_t t = 900000000;
+    hear_sync(r, t - 4000000);
+    hear_cycle(r, t);
+    uint8_t f[48];
+    size_t n = 0;
+    int64_t earliest = 0, latest = 0;
+    CHECK(r.due(t + 700, f, sizeof f, &n, &earliest, &latest));
+    r.receive_lost();
+    CHECK(!r.due(t + 800, f, sizeof f, &n, &earliest, &latest));
+    hear_sync(r, t + CYCLE);
+    CHECK(r.due(t + CYCLE + 700, f, sizeof f, &n, &earliest, &latest));
+}
+
 // The settings the made-up Multi does not have, and a GetSettingInfo it leaves unanswered a few times.
 static bool unsupported_setting(int id) { return id == 13 || id == 14 || (id >= 76 && id <= 80); }
 static int drop_info_for = -1, drops_left = 0;
@@ -1533,6 +1549,7 @@ int main() {
     test_legacy_459_ess();
     test_read_only_assistant_discovery();
     test_settings_inspection();
+    test_receive_lost();
     printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

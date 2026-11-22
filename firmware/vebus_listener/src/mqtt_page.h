@@ -98,7 +98,7 @@ E("base").value=s.base;E("discovery").checked=!!s.discovery;E("prefix").value=s.
 E("external_input").checked=!!j.battery_input?.enabled}
 function live(st){
  $("controller-id").textContent=st.victron_gx?.installation_id||"–";
-$("now").textContent=tr({connected:"Connected",connecting:"Connecting…","not connected":"Not connected",off:"MQTT is off","no broker set":"No broker set"}[st.state]||st.state);
+$("now").textContent=tr({connected:"Connected",connecting:"Connecting…","not connected":"Not connected",off:"MQTT is off","no broker set":"No broker set","broker login missing":"Enter the broker user name and password."}[st.state]||st.state);
 $("now").className="v"+(st.state=="connected"?" good":st.state=="off"?"":" warn");
 $("connection-error").textContent=st.state=="off"?"":connectionError(st.error||"")}
 async function load(full){const r=await fetch("/api/mqtt",{cache:"no-store"});if(!r.ok)throw Error("MQTT settings unavailable");

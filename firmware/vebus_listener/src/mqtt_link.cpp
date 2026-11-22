@@ -3,6 +3,9 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <atomic>
+#ifdef BRAIN_ZERO_BLE
+#include <new>
+#endif
 
 #include "esp_mac.h"
 #include "esp_timer.h"
@@ -11,6 +14,11 @@
 #include "victron_telemetry.h"
 #include "vebus_state.h"
 #include "web.h"
+#include "local_network.h"
+#ifdef BRAIN_ZERO_BLE
+#include "battery_mqtt.h"
+#include "mqtt_rpc_gate.h"
+#endif
 
 void listener_state(vebus::State &out);  // main.cpp
 void listener_ess(web::EssView &out);    // main.cpp
@@ -35,9 +43,20 @@ std::atomic<bool> up{false}, announce{false};
 char status_topic[64], state_topic[64], command_filter[64], ha_status_topic[48];
 char rpc_request_topic[48];
 char battery_input_topic[80];
+#ifdef BRAIN_ZERO_BLE
+char bms_state_topic[80];
+uint32_t bms_last_ms=0,bms_batch_ms=0;
+unsigned bms_cursor=3;
+#endif
 char recent_write_ids[16][33];
 unsigned next_write_id = 0;
 uint32_t last_rpc_ms = 0;
+#ifdef BRAIN_ZERO_BLE
+// One Home Assistant request may wait for the outbox to drain; see mqtt_rpc_gate.h. It lives on
+// the heap only while it waits: static RAM has a fixed budget (ram_budget.ld).
+Message *rpc_pending = nullptr;
+uint32_t rpc_answered = 0, rpc_deferred = 0, rpc_stale = 0, rpc_busy = 0, rpc_reply_failed = 0;
+#endif
 uint32_t published = 0, commands = 0, refused = 0;
 uint32_t last_state_ms = 0, state_attempt_ms = 0;
 bool state_now = false;
@@ -101,7 +120,11 @@ void gx_publish() {
     // Refresh each small batch, including after backpressure or reconnection.
     listener_state(gx_snapshot.bus);
     external_battery::View battery;
+#ifdef BRAIN_ZERO_BLE
+    listener_selected_battery(battery);
+#else
     listener_battery_input(battery);
+#endif
     gx_snapshot.external_soc_valid=battery.soc_valid;
     gx_snapshot.external_voltage_valid=battery.voltage_valid;
     gx_snapshot.external_soc=battery.soc;
@@ -125,6 +148,8 @@ void gx_publish() {
         if (end) gx_cursor = -1; else ++gx_cursor;
     }
 }
+
+bool broker_login() { return cfg.user[0] && cfg.password[0]; }
 
 void set_error(const char *text) {
     portENTER_CRITICAL(&error_lock);
@@ -203,8 +228,8 @@ void start() {
     c.host = cfg.host;
     c.port = cfg.port;
     c.client_id = ids.node;
-    c.username = cfg.user[0] ? cfg.user : nullptr;
-    c.password = cfg.password[0] ? cfg.password : nullptr;
+    c.username = cfg.user;
+    c.password = cfg.password;
     c.lwt_topic = status_topic;  // Home Assistant shows every entity unavailable when we drop off
     c.lwt_msg = "offline";
     c.lwt_qos = 1;
@@ -244,34 +269,93 @@ void stop() {
     set_error("");
 }
 
+// No client, and nothing received earlier is acted on.
+void lock() {
+    stop();
+    xQueueReset(inbox);
+#ifdef BRAIN_ZERO_BLE
+    delete rpc_pending;
+    rpc_pending = nullptr;
+#endif
+    wifi_ready_at = 0;
+}
+
 // Send retained discovery gradually so reconnecting does not allocate every
 // entity's message at once. With discovery off, send the same tombstones.
 void publish_discovery(uint32_t now) {
     if (discovery_cursor < 0 || now - discovery_at < DISCOVERY_GAP_MS) return;
     discovery_at = now;
     static char topic[160], payload[1024];
+#ifdef BRAIN_ZERO_BLE
+    const int base_count=ha::entity_count();
+    bool ready;
+    if(discovery_cursor<base_count)ready=ha::discovery(discovery_cursor,cfg,ids,!cfg.discovery,topic,sizeof topic,payload,sizeof payload);
+    else {
+        BatterySettings b;listener_bms_settings(b);
+        ready=battery_mqtt::discovery(discovery_cursor-base_count,cfg,ids,!cfg.discovery || !b.ble.enabled,
+                                      topic,sizeof topic,payload,sizeof payload);
+    }
+    if (ready) {
+#else
     if (ha::discovery(discovery_cursor, cfg, ids, !cfg.discovery, topic, sizeof topic, payload, sizeof payload)) {
+#endif
         if (esp_mqtt_client_enqueue(client, topic, payload, strlen(payload), 1, 1, true) < 0) return;
         ++published;
     }
+#ifdef BRAIN_ZERO_BLE
+    if (++discovery_cursor >= base_count+battery_mqtt::entity_count()) discovery_cursor = -1;
+#else
     if (++discovery_cursor >= ha::entity_count()) discovery_cursor = -1;
+#endif
 }
 
 bool publish_state() {
     static vebus::State st;
     static web::EssView v;
+#ifndef BRAIN_ZERO_BLE
     static char json[2048];
+#endif
     listener_state(st);
     listener_ess(v);
     ha::Extra x;
     x.rssi = WiFi.RSSI();
     x.uptime_s = millis() / 1000;
+#ifdef BRAIN_ZERO_BLE
+    size_t capacity;char *const state_scratch=web::loop_scratch(capacity);
+    size_t n = ha::state_json(st, v, esp_timer_get_time(), x, state_scratch, capacity);
+    if (!n || esp_mqtt_client_enqueue(client, state_topic, state_scratch, n, 0, 0, true) < 0) return false;
+#else
     size_t n = ha::state_json(st, v, esp_timer_get_time(), x, json, sizeof json);
     if (!n || esp_mqtt_client_enqueue(client, state_topic, json, n, 0, 0, true) < 0) return false;
+#endif
     ++published;
     return true;
 }
 
+#ifdef BRAIN_ZERO_BLE
+// Release the measurement stack frame before MQTT allocates/copies its outbox.
+__attribute__((noinline)) size_t bms_payload(const BatterySettings &settings,unsigned peer,char *out,size_t capacity) {
+    battery_ble::View view;battery_ble::view(view,esp_timer_get_time());
+    if(peer==0)return battery_mqtt::state_json(view.jk,out,capacity);
+    if(peer==1)return battery_mqtt::state_json(view.pace,out,capacity);
+    if(settings.ble.jk_capacity_ah>0) {view.jk.capacity_ah=settings.ble.jk_capacity_ah;view.jk.valid|=battery_bms::CAPACITY;}
+    const auto bank=battery_bms::aggregate(view.jk,view.pace,settings.ble.pace_capacity_ah);
+    return battery_mqtt::state_json(bank,out,capacity);
+}
+
+void publish_bms(uint32_t ms) {
+    if(bms_cursor>=3 && ms-bms_last_ms>=uint32_t(cfg.interval_s)*1000u) {bms_cursor=0;bms_last_ms=ms;}
+    if(bms_cursor>=3 || ms-bms_batch_ms<120)return;
+    bms_batch_ms=ms;
+    BatterySettings settings;listener_bms_settings(settings);
+    if(!settings.ble.enabled) {bms_cursor=3;return;}
+    size_t capacity;char *const state_scratch=web::loop_scratch(capacity);
+    const size_t n=bms_payload(settings,bms_cursor,state_scratch,capacity);
+    snprintf(bms_state_topic,sizeof bms_state_topic,"%s/bms/%s",cfg.base,battery_mqtt::peer_name(bms_cursor));
+    if(n && esp_mqtt_client_enqueue(client,bms_state_topic,state_scratch,n,1,0,true)>=0) {++bms_cursor;++published;}
+}
+
+#endif
 bool request_id(const char *id) {
     return id && strlen(id) == 32 && strspn(id, "0123456789abcdef") == 32;
 }
@@ -287,12 +371,19 @@ bool valid_fields(const cJSON *fields) {
     return true;
 }
 
+#ifdef BRAIN_ZERO_BLE
+// Called only once mqtt_rpc::gate() says ANSWER.
+#endif
 void controller_rpc(const Message &m) {
+#ifdef BRAIN_ZERO_BLE
+    last_rpc_ms = millis();
+#else
     const uint32_t now_ms = millis();
     if (m.retained || !up || !client || now_ms - last_rpc_ms < 100 ||
         esp_timer_get_time() - m.received_at > 3000000 ||
         esp_mqtt_client_get_outbox_size(client) >= OUTBOX_LIMIT) return;
     last_rpc_ms = now_ms;
+#endif
     cJSON *root = cJSON_ParseWithLengthOpts(m.payload, strlen(m.payload) + 1, nullptr, 1);
     const auto *id = cJSON_GetObjectItemCaseSensitive(root, "id");
     if (!cJSON_IsString(id) || !request_id(id->valuestring)) {
@@ -330,10 +421,47 @@ void controller_rpc(const Message &m) {
     snprintf(topic, sizeof topic, "brain_zero/%s/reply/%s", gx_id.installation, id->valuestring);
     cJSON_Delete(root);
     // QoS 1 acknowledges the response to the controller and gives it a distinct outbox ID.
+#ifdef BRAIN_ZERO_BLE
+    if (esp_mqtt_client_enqueue(client, topic, response, strlen(response), 1, 0, true) < 0) ++rpc_reply_failed;
+    else ++rpc_answered;
+#else
     esp_mqtt_client_enqueue(client, topic, response, strlen(response), 1, 0, true);
+#endif
     if (write) state_now = true;
 }
 
+#ifdef BRAIN_ZERO_BLE
+// True once the request is answered or dropped; false while it must wait.
+bool serve_rpc(const Message &m) {
+    const bool connected = up && client;
+    switch (mqtt_rpc::gate(m.retained, connected, millis() - last_rpc_ms, esp_timer_get_time() - m.received_at,
+                           connected ? esp_mqtt_client_get_outbox_size(client) : 0, OUTBOX_LIMIT)) {
+    case mqtt_rpc::Gate::ANSWER: controller_rpc(m); return true;
+    case mqtt_rpc::Gate::WAIT: return false;
+    case mqtt_rpc::Gate::DROP_STALE: ++rpc_stale; return true;
+    case mqtt_rpc::Gate::IGNORE: return true;
+    }
+    return true;
+}
+
+void receive_rpc(const Message &m) {
+    // Home Assistant sends its next request only after a reply or its own timeout, by which time a
+    // waiting one is stale. A second client's overlapping request is refused, and counted.
+    if (rpc_pending) {
+        if (!serve_rpc(*rpc_pending)) {
+            ++rpc_busy;
+            return;
+        }
+        delete rpc_pending;
+        rpc_pending = nullptr;
+    }
+    if (serve_rpc(m)) return;
+    rpc_pending = new (std::nothrow) Message(m);
+    if (rpc_pending) ++rpc_deferred;
+    else ++rpc_busy;
+}
+
+#endif
 void handle(const Message &m) {
     if (!strcmp(m.topic, battery_input_topic)) {
         const char *why;
@@ -341,7 +469,11 @@ void handle(const Message &m) {
         return;
     }
     if (!strcmp(m.topic, rpc_request_topic)) {
+#ifdef BRAIN_ZERO_BLE
+        receive_rpc(m);
+#else
         controller_rpc(m);
+#endif
         return;
     }
     gx::Request request;
@@ -359,22 +491,26 @@ void handle(const Message &m) {
     char key[32], why[120] = "";
     if (!ha::command_key(cfg, m.topic, strlen(m.topic), key, sizeof key)) return;
     commands++;
+    // Every command, not only the inverter's: a kept or delayed one would replay an old setting on reconnect.
+    if (m.retained || esp_timer_get_time() - m.received_at > 3000000) {
+        snprintf(why, sizeof why, "Retained or expired inverter commands are refused; publish a fresh command");
+        refused++;
+        snprintf(last_command, sizeof last_command, "%s = %s: %s", key, m.payload, why);
+        state_now = true;
+        return;
+    }
     static web::EssView v;
     listener_ess(v);
     ess::Settings s = v.settings;
     // Saved to flash within a minute rather than at once: automations may send setpoints often.
     bool ok;
     if (inverter::command_key(key)) {
-        if (m.retained || esp_timer_get_time() - m.received_at > 3000000) {
-            snprintf(why, sizeof why, "Retained or expired inverter commands are refused; publish a fresh command");
-            ok = false;
-        } else {
-            ok = listener_inverter_command(key, m.payload, why, sizeof why);
-        }
+        ok = listener_inverter_command(key, m.payload, why, sizeof why);
     } else {
         ok = ha::apply_command(key, m.payload, s, why, sizeof why) && listener_ess_set(s, why, sizeof why, false);
     }
     if (!ok) refused++;
+    else web::settings_changed();
     snprintf(last_command, sizeof last_command, "%s = %s: %s", key, m.payload, ok ? (inverter::command_key(key) ? "queued" : "done") : why);
     state_now = true;  // Home Assistant sees the result at once, and a refused value springs back
 }
@@ -419,6 +555,10 @@ void apply(const ha::Settings &s) {
 
 void loop() {
     if (!inbox) return;
+    if (!web::password_set() || !broker_login() || !local_network::broker(cfg.host)) {
+        lock();
+        return;
+    }
     listener_battery_input_connection(up.load());
     const uint32_t ms = millis();
     if (!client && cfg.enabled && cfg.host[0]) {
@@ -428,6 +568,16 @@ void loop() {
     }
     Message m;
     for (int budget = 0; budget < 8 && xQueueReceive(inbox, &m, 0); ++budget) handle(m);
+#ifdef BRAIN_ZERO_BLE
+    if (rpc_pending) {
+        if (serve_rpc(*rpc_pending)) {
+            delete rpc_pending;
+            rpc_pending = nullptr;
+        } else if (client && up) {
+            return;  // hold background publishing so the outbox drains for the reply
+        }
+    }
+#endif
     if (!client || !up) return;
     if (announce.exchange(false)) {
         discovery_cursor = 0;
@@ -435,6 +585,9 @@ void loop() {
         snprintf(ids.url, sizeof ids.url, "http://%s/", WiFi.localIP().toString().c_str());
         state_now = true;
         gx_last_ms = ms - 5000;
+#ifdef BRAIN_ZERO_BLE
+        bms_last_ms=ms-uint32_t(cfg.interval_s)*1000u;
+#endif
     }
     if (esp_mqtt_client_get_outbox_size(client) >= OUTBOX_LIMIT) return;
     if ((state_now || ms - last_state_ms >= cfg.interval_s * 1000u) && ms - state_attempt_ms >= GX_GAP_MS) {
@@ -443,19 +596,30 @@ void loop() {
     }
     publish_discovery(ms);
     if (esp_mqtt_client_get_outbox_size(client) >= OUTBOX_LIMIT) return;
+#ifdef BRAIN_ZERO_BLE
+    publish_bms(ms);
+    if (esp_mqtt_client_get_outbox_size(client) >= OUTBOX_LIMIT) return;
+#endif
     gx_publish();
 }
 
 const char *battery_topic() { return battery_input_topic; }
+#ifdef BRAIN_ZERO_BLE
+void announce_batteries() { announce=true; }
+#endif
 
 size_t status_json(char *out, size_t cap) {
     char error[112];
     portENTER_CRITICAL(&error_lock);
     memcpy(error, last_error, sizeof error);
     portEXIT_CRITICAL(&error_lock);
-    const char *state = !cfg.enabled ? "off" : !cfg.host[0] ? "no broker set" : up ? "connected"
-                                                               : error[0]          ? "not connected"
-                                                                                   : "connecting";
+    const char *state = !cfg.enabled     ? "off"
+                        : !cfg.host[0]   ? "no broker set"
+                        : !local_network::broker(cfg.host) ? "Use a broker on your local network."
+                        : !broker_login() ? "broker login missing"
+                        : up             ? "connected"
+                        : error[0]       ? "not connected"
+                                         : "connecting";
     int k = snprintf(out, cap,
                      "{\"state\":\"%s\",\"broker\":\"%s:%u\",\"node\":\"%s\",\"state_topic\":\"%s/state\","
                      "\"status_topic\":\"%s/status\",\"command_topic\":\"%s/<key>/set\",\"published\":%lu,"
@@ -477,6 +641,17 @@ size_t status_json(char *out, size_t cap) {
         if (extra < 0 || size_t(extra) >= cap - n) return 0;
         n += extra;
     }
+#ifdef BRAIN_ZERO_BLE
+    if (n < cap) {
+        int extra = snprintf(out + n, cap - n,
+            ",\"rpc\":{\"answered\":%lu,\"deferred\":%lu,\"dropped_stale\":%lu,\"refused_busy\":%lu,"
+            "\"reply_failed\":%lu,\"waiting\":%s}",
+            (unsigned long)rpc_answered, (unsigned long)rpc_deferred, (unsigned long)rpc_stale,
+            (unsigned long)rpc_busy, (unsigned long)rpc_reply_failed, rpc_pending ? "true" : "false");
+        if (extra < 0 || size_t(extra) >= cap - n) return 0;
+        n += extra;
+    }
+#endif
     if (n + 1 < cap) out[n++] = '}';
     out[n < cap ? n : cap - 1] = 0;
     return n;

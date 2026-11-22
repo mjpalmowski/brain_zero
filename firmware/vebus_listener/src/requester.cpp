@@ -1935,6 +1935,10 @@ const uint8_t *Requester::sent_frame(size_t *n, int64_t *t_start) const {
     return frame_;
 }
 
+void Requester::receive_lost() {
+    clean_ = false;  // the latest frame number may be among what was lost
+}
+
 bool Requester::due(int64_t now, uint8_t *frame, size_t cap, size_t *n, int64_t *earliest_start,
                     int64_t *latest_start) {
     if (phase_ != IDLE) return false;

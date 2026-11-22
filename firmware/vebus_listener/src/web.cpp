@@ -1,4 +1,9 @@
 #include "web.h"
+#include "factory_data.h"
+#include "security_log.h"
+#include "local_network.h"
+#include "radio_guard.h"
+#include <mdns_patched.h>
 
 #include <Arduino.h>
 #include <ESPmDNS.h>
@@ -17,10 +22,16 @@
 #include "dashboard.h"
 #include "compatibility_profile.h"
 #include "console_auth.h"
+#ifdef BRAIN_ZERO_BLE
+#include "crash_dump.h"
+#endif
 #include "controller_time.h"
 #include "device_page.h"
 #include "device_settings.h"
 #include "diagnostics.h"
+#ifdef BRAIN_ZERO_BLE
+#include "debug_log.h"
+#endif
 #include "diagnostics_page.h"
 #include "esp_system.h"
 #include "esp_attr.h"
@@ -32,10 +43,17 @@
 #include "firmware_ota.h"
 #include "firmware_page.h"
 #include "firmware_release_job.h"
+#ifdef BRAIN_ZERO_BLE
+#include "firmware_maintenance.h"
+#endif
 #include "ha_mqtt.h"
 #include "mcp_server.h"
 #include "mqtt_link.h"
 #include "mqtt_page.h"
+#ifdef BRAIN_ZERO_BLE
+#include "battery_page.h"
+#include "battery_mqtt.h"
+#endif
 #include "multi_page.h"
 #include "inverter_page.h"
 #include "requester.h"
@@ -133,20 +151,26 @@ EssView view;  // handlers run on the Arduino loop task only
 
 void start_station() {
     WiFi.setHostname(HOSTNAME);
-    WiFi.mode(WIFI_STA);
+    // Starting the radio applies the limits (radio_guard.cpp). No joining unless they hold.
+    if (!WiFi.mode(WIFI_STA) || !radio_guard::holds()) {
+        WiFi.mode(WIFI_OFF);
+        return;
+    }
+#ifdef BRAIN_ZERO_BLE
+    // IDF 4.4 requires modem sleep for the shared Wi-Fi/BLE radio. Keep the
+    // Arduino cached mode consistent so driver recovery cannot disable it.
+    WiFi.setSleep(battery_ble::radio_requires_sleep()?WIFI_PS_MIN_MODEM:WIFI_PS_NONE);
+#else
     WiFi.setSleep(false);
+#endif
     WiFi.setAutoReconnect(true);
-#ifdef WIFI_TX_POWER_QDBM
-    const esp_err_t result = esp_wifi_set_max_tx_power(WIFI_TX_POWER_QDBM);
-    if (result != ESP_OK) Serial0.printf("# wifi: setting transmit limit failed (%s)\n", esp_err_to_name(result));
-#endif
-#ifdef WIFI_CHANNEL_WIDTH_20
-    const esp_err_t width_result = esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20);
-    if (width_result != ESP_OK) Serial0.printf("# wifi: setting channel width failed (%s)\n", esp_err_to_name(width_result));
-#endif
 #ifdef WIFI_LEGACY_BG
     const esp_err_t protocol_result = esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G);
+#ifdef BRAIN_ZERO_BLE
+    if (protocol_result != ESP_OK) debug_log::printf(debug_log::Target::UART_DEBUG,"# wifi: setting legacy protocol failed (%s)\n", esp_err_to_name(protocol_result));
+#else
     if (protocol_result != ESP_OK) Serial0.printf("# wifi: setting legacy protocol failed (%s)\n", esp_err_to_name(protocol_result));
+#endif
 #endif
     const auto &join = network_trial.testing() ? candidate : network;
     WiFi.begin(join.ssid, join.password);
@@ -161,7 +185,11 @@ void refresh_mdns(const IPAddress &ip, uint32_t now) {
         MDNS.addService("http", "tcp", 80);
         // Android devices without .local DNS can use DNS-SD to find the default address.
         if (mdns_service_add(HOSTNAME, "_brain-zero", "_tcp", 80, nullptr, 0) != ESP_OK) {
+#ifdef BRAIN_ZERO_BLE
+            debug_log::printf(debug_log::Target::UART_DEBUG,"# wifi: mobile discovery service unavailable\r\n");
+#else
             Serial0.println("# wifi: mobile discovery service unavailable");
+#endif
         }
     }
 
@@ -176,7 +204,11 @@ void refresh_mdns(const IPAddress &ip, uint32_t now) {
     if (mdns_delegate_hostname_add(LEGACY_HOSTNAME, &legacy) == ESP_OK) {
         mdns_alias_ip = ip;
     } else {
+#ifdef BRAIN_ZERO_BLE
+        debug_log::printf(debug_log::Target::UART_DEBUG,"# wifi: old hostname alias unavailable\r\n");
+#else
         Serial0.println("# wifi: old hostname alias unavailable");
+#endif
     }
 }
 
@@ -200,7 +232,11 @@ void cycle_station(uint32_t now, const char *reason) {
     if (cycle != Cycle::IDLE) return;
     ++wifi_cycles;
     wifi_policy.cycled(now);
+#ifdef BRAIN_ZERO_BLE
+    debug_log::printf(debug_log::Target::UART_DEBUG,"# wifi: rejoining (%s), cycles=%lu, last_disconnect=%u, ap=%s, channel=%d\n",
+#else
     Serial0.printf("# wifi: rejoining (%s), cycles=%lu, last_disconnect=%u, ap=%s, channel=%d\n",
+#endif
                    reason, (unsigned long)wifi_cycles, disconnect_reason.load(),
                    WiFi.BSSIDstr().c_str(), WiFi.channel());
     pause_station(now);
@@ -307,10 +343,19 @@ void status_json(const EssView &v, Out &o) {
 void settings_json(const ess::Settings &s, Out &o) {
     o.add("{\"run\":%d,\"mode\":%d,\"min_soc\":%.1f,\"grid_setpoint\":%d,\"max_charge\":%d,\"max_discharge\":%d,"
           "\"max_feed_in\":%d,\"max_import\":%d,\"always_peak_shave\":%d,\"dc_pv_feed_in\":%d,\"ext_no_charge\":%d,"
+#ifdef BRAIN_ZERO_BLE
+          "\"ext_no_feed_in\":%d,\"safety_max\":%d,\"voltage_hold_cv\":%u,\"voltage_release_cv\":%u,\"tz\":\"%s\","
+          "\"schedules\":[",
+#else
           "\"ext_no_feed_in\":%d,\"safety_max\":%d,\"voltage_hold_cv\":%u,\"tz\":\"%s\",\"schedules\":[",
+#endif
           s.enabled, (int)s.mode, s.min_soc, s.grid_setpoint_w, s.max_charge_w, s.max_discharge_w, s.max_feed_in_w,
           s.max_import_w, s.always_peak_shave, s.dc_pv_feed_in, s.ext_no_charge, s.ext_no_feed_in, s.safety_max_w,
+#ifdef BRAIN_ZERO_BLE
+          unsigned(s.voltage_hold_cv), unsigned(s.voltage_release_cv), s.tz);
+#else
           unsigned(s.voltage_hold_cv), s.tz);
+#endif
     for (int i = 0; i < ess::SCHEDULES; i++) {
         const ess::Schedule &w = s.schedule[i];
         o.add("%s{\"on\":%d,\"day\":%u,\"start\":%ld,\"duration\":%ld,\"soc\":%u,\"discharge\":%d}", i ? "," : "",
@@ -470,6 +515,11 @@ bool settings_from_form(ControlExchange &input, ess::Settings &s, char *why, siz
     f.get("safety_max", &s.safety_max_w, 0, ess::HARD_MAX_W);
     long voltage_hold;
     if (f.get_long("voltage_hold_cv", &voltage_hold, 0, ess::MAX_HOLD_CV)) s.voltage_hold_cv = uint16_t(voltage_hold);
+#ifdef BRAIN_ZERO_BLE
+    long voltage_release;
+    if (f.get_long("voltage_release_cv", &voltage_release, 0, ess::MAX_HOLD_CV))
+        s.voltage_release_cv = uint16_t(voltage_release);
+#endif
     if (input.hasArg("tz")) {
         String tz = input.arg("tz");
         tz.trim();
@@ -680,7 +730,10 @@ String request_host() {
     return host;
 }
 
-bool firmware_host() { return local_host(request_host()); }
+// The console's name or address, asked for from this network.
+bool firmware_host() {
+    return local_network::private_ip(uint32_t(server.client().remoteIP())) && local_host(request_host());
+}
 
 void console_error(int code, const char *error) {
     char json[240];
@@ -703,19 +756,37 @@ bool same_origin() {
     return server.header("Sec-Fetch-Site") != "cross-site" &&
         (!origin.length() || (local_host(host) && origin.equalsIgnoreCase("http://" + host)));
 }
+// To /setup or /login, and back to this page afterwards (after an update, to Keep on /firmware).
+void redirect_for_access(const char *to) {
+    String target(to);
+    if (server.uri() != "/") target += String("?next=") + server.uri();
+    redirect(target.c_str());
+}
+constexpr char SET_PASSWORD_FIRST[] = "Set a Remote Console password first.";
+// The guard of every private route and upload. It must never allow a request while no password is
+// set: EN 18031 gives no presumption of conformity if the user may do without one (EU 2025/138).
 bool console_allowed(bool machine, bool report = true) {
     const bool api = server.uri().startsWith("/api/") || server.uri() == "/mcp";
-    const bool host = firmware_host();
-    if ((server.method() != HTTP_GET && !same_origin()) || ((!machine || console_auth::enabled()) && !host)) {
-        if (report) console_error(403, "Open the controller using its local address.");
+    if (!firmware_host() || (server.method() != HTTP_GET && !same_origin())) {
+        if (report) {
+            security_log::soon(security_log::Event::ACCESS_REFUSED);
+            console_error(403, "Open the controller using its local address.");
+        }
         return false;
     }
-    if (!console_auth::enabled()) return true;
+    if (!console_auth::enabled()) {
+        if (report) {
+            if (api) console_error(401, SET_PASSWORD_FIRST);
+            else redirect_for_access("/setup");
+        }
+        return false;
+    }
     const auto access = console_auth::access(server.header("Cookie"), server.header("Authorization"), millis());
     if (access == console_auth::Access::SESSION || (machine && api && access == console_auth::Access::API)) return true;
     if (report) {
+        if (server.header("Authorization").length()) security_log::soon(security_log::Event::ACCESS_REFUSED);
         if (api) console_error(401, "Sign in to the Remote Console.");
-        else redirect("/login");
+        else redirect_for_access("/login");
     }
     return false;
 }
@@ -729,18 +800,24 @@ void private_route(const char *path, HTTPMethod method, WebServer::THandlerFunct
 }
 void handle_login() {
     if (!firmware_host() || !same_origin()) { console_error(403, "Open the controller using its local address."); return; }
-    if (console_auth::enabled()) {
-        const uint32_t now = millis();
-        if (console_auth::throttled(now)) { console_error(429, "Try again shortly."); return; }
-        if (!console_auth::check_password(server.arg("password"), now)) {
-            console_error(401, "Incorrect password"); return;
-        }
-        server.sendHeader("Set-Cookie", console_auth::sign_in(millis()));
+    if (!console_auth::enabled()) { console_error(409, SET_PASSWORD_FIRST); return; }
+    const uint32_t now = millis();
+    if (console_auth::throttled(now)) {
+        security_log::soon(security_log::Event::ACCESS_REFUSED);
+        console_error(429, "Try again shortly."); return;
     }
+    if (!console_auth::check_password(server.arg("password"), now)) {
+        security_log::add(security_log::Event::SIGN_IN_FAILED);
+        console_error(401, "Incorrect password"); return;
+    }
+    security_log::add(security_log::Event::SIGNED_IN);
+    server.sendHeader("Set-Cookie", console_auth::sign_in(millis()));
     console_ok();
 }
 void handle_logout() {
     if (!same_origin()) { console_error(403, "Open the controller using its local address."); return; }
+    if (console_auth::access(server.header("Cookie"), "", millis()) == console_auth::Access::SESSION)
+        security_log::add(security_log::Event::SIGNED_OUT);
     console_auth::sign_out(server.header("Cookie"), millis());
     server.sendHeader("Set-Cookie", "bz_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
     console_ok();
@@ -749,28 +826,56 @@ bool admin_password() {
     if (!firmware_host()) { console_error(403, "Open the controller using its local address."); return false; }
     if (console_auth::throttled(millis())) { console_error(429, "Try again shortly."); return false; }
     if (console_auth::check_password(server.arg("current"), millis())) return true;
+    security_log::add(security_log::Event::SIGN_IN_FAILED);
     console_error(403, "Incorrect password");
     return false;
 }
+void save_console_password(security_log::Event event) {
+    const String password = server.arg("password");
+    if (password.length() < 12 || password.length() > 64 || strlen(password.c_str()) != password.length()) {
+        console_error(400, "Use a password of 12–64 bytes."); return;
+    }
+    if (!console_auth::set_password(password)) { console_error(500, "Could not save settings."); return; }
+    security_log::add(event);
+    server.sendHeader("Set-Cookie", console_auth::sign_in(millis()));
+    console_ok();
+}
+// The only write that works without a password, and only until the first one is stored.
+void handle_setup() {
+    if (!firmware_host() || !same_origin()) { console_error(403, "Open the controller using its local address."); return; }
+    if (console_auth::enabled()) { console_error(409, "Sign in to the Remote Console."); return; }
+    save_console_password(security_log::Event::PASSWORD_SET);
+}
+// A password can be changed, never removed. Only web::reset_password(), on the serial console, clears it.
 void handle_console_password() {
     if (!admin_password()) return;
-    if (server.arg("disable") == "1") {
-        if (!console_auth::reset()) { console_error(500, "Could not save settings."); return; }
-        server.sendHeader("Set-Cookie", "bz_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
-    } else {
-        const String password = server.arg("password");
-        if (password.length() < 12 || password.length() > 64) {
-            console_error(400, "Use a password of 12–64 bytes."); return;
-        }
-        if (!console_auth::set_password(password)) { console_error(500, "Could not save settings."); return; }
-        server.sendHeader("Set-Cookie", console_auth::sign_in(millis()));
+    save_console_password(security_log::Event::PASSWORD_CHANGED);
+}
+// DLM-1. It needs the password and an explicit confirmation, and completes after any interruption.
+void handle_erase() {
+    if (!admin_password()) return;
+    if (server.arg("confirm") != "ERASE") { console_error(400, "Send confirm=ERASE"); return; }
+    if (firmware_ota::status().trial) {
+        // the older image that a restart would bring back could not finish the erase
+        console_error(409, "Keep or roll back the current trial before uploading another build."); return;
     }
+    char why[120];
+    if (!listener_restart(why, sizeof why)) { console_error(409, why); return; }
+    if (!factory_data::request_erase()) { console_error(500, "Could not save settings."); return; }
+    server.sendHeader("Set-Cookie", "bz_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
     console_ok();
+}
+void handle_security_log() {
+    security_log::text(control_body, CONTROL_BODY_BYTES);
+    server.sendHeader("Cache-Control", "no-store");
+    server.sendHeader("X-Content-Type-Options", "nosniff");
+    server.send_P(200, "text/plain; charset=utf-8", control_body);
 }
 void handle_console_token() {
     if (!admin_password()) return;
     char token[65];
     if (!console_auth::rotate_token(token)) { console_error(500, "Could not save settings."); return; }
+    security_log::add(security_log::Event::TOKEN_CREATED);
     char json[100];
     snprintf(json, sizeof json, "{\"ok\":true,\"token\":\"%s\"}", token);
     server.sendHeader("Cache-Control", "no-store");
@@ -833,6 +938,7 @@ void handle_network_keep() {
     network = candidate;
     candidate = {};
     network_trial.confirm();
+    security_log::add(security_log::Event::WIFI_CHANGED);
     network_notice = "Wi-Fi settings saved.";
     console_ok();
 }
@@ -872,6 +978,15 @@ const char *firmware_access() {
     return nullptr;
 }
 
+#ifdef BRAIN_ZERO_BLE
+void maintenance_json(Out &o) {
+    const auto m=firmware_maintenance::status(millis());
+    o.add("{\"phase\":");o.str(m.phase);
+    o.add(",\"pending\":%s,\"active\":%s,\"remaining_s\":%u,\"message\":",tf(m.pending),tf(m.active),unsigned(m.remaining_s));
+    o.str(m.message);o.add("}");
+}
+
+#endif
 void firmware_reply(int code, const char *why = nullptr) {
     char json[768];
     Out o(json, sizeof json);
@@ -895,6 +1010,9 @@ void firmware_reply(int code, const char *why = nullptr) {
               tf(listener_firmware_allowed()), tf(s.staged), tf(s.trial), tf(pending), tf(firmware_release_job::busy()));
         o.str(s.token);
         o.add(",\"message\":"); o.str(s.message);
+#ifdef BRAIN_ZERO_BLE
+        o.add(",\"bluetooth_allocated\":%s,\"maintenance\":",tf(battery_ble::allocated()));maintenance_json(o);
+#endif
     }
     o.add("}");
     server.sendHeader("Cache-Control", "no-store");
@@ -904,38 +1022,73 @@ void firmware_reply(int code, const char *why = nullptr) {
 void firmware_release_reply(int code, const char *error = nullptr) {
     if (error) { console_error(code, error); return; }
     const auto s = firmware_release_job::status();
+#ifdef BRAIN_ZERO_BLE
+    char json[768];
+#else
     char json[512];
+#endif
     Out o(json, sizeof json);
     o.add("{\"ok\":true,\"status\":\"%s\",\"size\":%lu,\"received\":%u,\"preview\":%s,\"channel\":\"%s\",\"tag\":",
           s.phase, (unsigned long)s.build.size, unsigned(s.received), tf(s.build.preview),
           "public");
     o.str(s.build.tag);
     o.add(",\"can_stage\":%s,\"blocked_by\":", tf(s.can_stage)); o.str(s.blocked_by);
+#ifdef BRAIN_ZERO_BLE
+    o.add(",\"message\":"); o.str(s.message);
+    o.add(",\"maintenance\":");maintenance_json(o);o.add("}");
+#else
     o.add(",\"message\":"); o.str(s.message); o.add("}");
+#endif
     server.sendHeader("Cache-Control", "no-store");
     server.send(code, "application/json", json);
 }
 
+#ifdef BRAIN_ZERO_BLE
+// Public releases have no Bluetooth and share the one update channel: never offer them to this build.
+constexpr char BLE_UPLOAD_ONLY[] = "Bluetooth builds update by file upload only.";
+#endif
 void firmware_release_check() {
     const char *why = firmware_access();
+#ifdef BRAIN_ZERO_BLE
+    if (!why) why = BLE_UPLOAD_ONLY;
+#endif
     if (!why && firmware_release_job::busy()) why = OTA_BUSY;
     if (!why) {
         const auto s = firmware_ota::status();
         if (!s.max_bytes || s.trial || s.staged || s.queued != firmware_ota::Action::NONE)
             why = "Finish the current firmware update before checking GitHub.";
+#ifdef BRAIN_ZERO_BLE
+        else why = listener_firmware_release_check();
+#else
         else why = firmware_release_job::check(diagnostics::RELEASE_VERSION, s.max_bytes);
+#endif
     }
     firmware_release_reply(why ? 409 : 202, why);
 }
 
 void firmware_release_stage() {
     const char *why = firmware_access();
+#ifdef BRAIN_ZERO_BLE
+    if (!why) why = BLE_UPLOAD_ONLY;
+#endif
     if (!why && firmware_release_job::busy()) why = OTA_BUSY;
+#ifdef BRAIN_ZERO_BLE
+    if (!why) why = listener_firmware_release_stage(server.arg("tag").c_str());
+#else
     if (!why) why = firmware_release_job::stage(server.arg("tag").c_str(),
                                                listener_firmware_download_begin, listener_firmware_download_end);
+#endif
     firmware_release_reply(why ? 409 : 202, why);
 }
 
+#ifdef BRAIN_ZERO_BLE
+void firmware_release_cancel() {
+    const char *why=firmware_access();
+    if(!why)why=listener_firmware_maintenance_cancel();
+    firmware_release_reply(why?409:202,why);
+}
+
+#endif
 size_t firmware_size() {
     const String size = server.header(OTA_SIZE);
     if (!size.length() || size.length() > 7) return 0;
@@ -971,6 +1124,9 @@ void firmware_upload_chunk() {
         }
         request.error = firmware_ota::start(firmware_size());
         request.owns = !request.error;
+#ifdef BRAIN_ZERO_BLE
+        if(request.owns)firmware_maintenance::state().activity(millis());
+#endif
     } else if (up.status == UPLOAD_FILE_WRITE && request.owns && !request.error) {
         request.error = firmware_ota::write(up.buf, up.currentSize);
     } else if (up.status == UPLOAD_FILE_END) {
@@ -982,7 +1138,14 @@ void finish_firmware_upload() {
     auto &request = firmware_upload;
     const char *why = request.error;
     if (!why) why = request.owns && request.complete ? firmware_ota::finish() : "No complete application file received.";
+#ifdef BRAIN_ZERO_BLE
+    if (why && request.owns) {
+        firmware_ota::discard(why);
+        listener_firmware_maintenance_discarded();
+    }
+#else
     if (why && request.owns) firmware_ota::discard(why);
+#endif
     request = {};
     firmware_reply(why ? 400 : 200, why);
 }
@@ -991,6 +1154,7 @@ void firmware_action(firmware_ota::Action action) {
     const char *why = firmware_access();
     if (!why && firmware_release_job::busy()) why = OTA_BUSY;
     if (!why) why = listener_firmware_restart(action);
+    if (!why) security_log::add(security_log::Event::UPDATE_STARTED);
     firmware_reply(why ? 409 : 202, why);
 }
 
@@ -1021,11 +1185,11 @@ void send_state(ControlExchange &io, bool diagnostic) {
     const bool width_known = esp_wifi_get_bandwidth(WIFI_IF_STA, &width) == ESP_OK;
     e.add(",\"wifi_recovery\":{\"gateway_verified\":%s,\"gateway_misses\":%u,\"radio_cycles\":%u,"
           "\"disconnect_reason\":%u,\"disconnects\":%u,\"restart_used\":%s,"
-          "\"bssid\":\"%s\",\"channel\":%u,\"ap_security\":%d,\"tx_power_qdbm\":%d,\"width_mhz\":%u}",
+          "\"bssid\":\"%s\",\"channel\":%u,\"ap_security\":%d,\"tx_power_qdbm\":%d,\"width_mhz\":%u,\"link_mhz\":%u}",
           tf(wifi_policy.confirmed()), wifi_policy.misses(), unsigned(wifi_cycles), disconnect_reason.load(),
           disconnect_count.load(), tf(wifi_restart_cookie == WIFI_RESTART_USED),
           associated ? WiFi.BSSIDstr().c_str() : "", unsigned(ap.primary), associated ? int(ap.authmode) : -1,
-          int(tx_power), width_known ? (width == WIFI_BW_HT20 ? 20u : 40u) : 0u);
+          int(tx_power), width_known ? (width == WIFI_BW_HT20 ? 20u : 40u) : 0u, radio_guard::link_mhz());
     listener_ac_input_json(json_fragment, sizeof json_fragment);
     e.add(",\"ac_input\":%s", json_fragment);
     listener_pv_json(json_fragment, sizeof json_fragment);
@@ -1427,6 +1591,7 @@ void handle_upload_post() {
 void handle_upload_write() {
     char why[160];
     bool ok = listener_upload_start(why, sizeof why, false);
+    if (ok) security_log::add(security_log::Event::SETTINGS_FILE);
     send_upload(ok ? 200 : 409, ok ? nullptr : why);
 }
 
@@ -1451,6 +1616,60 @@ void handle_upload_clear() {
 // ---------------------------------------------------------------- MQTT
 
 void handle_mqtt_page() { server.send_P(200, "text/html", MQTT_HTML); }
+#ifdef BRAIN_ZERO_BLE
+void handle_battery_page() { server.send_P(200,"text/html",BATTERY_HTML); }
+
+void bms_link_json(Out &o,const battery_ble::LinkView &s) {
+    o.add("{\"state\":");o.str(battery_ble::state_name(s.state));
+    o.add(",\"hci_connected\":%s",tf(s.hci_connected));
+    o.add(",\"configured\":%s,\"connected\":%s,\"attempts\":%u,\"connections\":%u,\"notifications\":%u,\"dropped\":%u,\"retry_ms\":%u,\"last_error\":%d,\"rssi\":%d,\"stack_min_free\":%u,\"notification_age_s\":%.3f,\"accepted\":%u,\"refused\":%u,\"checksum_errors\":%u}",
+          tf(s.configured),tf(s.connected),s.attempts,s.connections,s.notifications,s.dropped,s.retry_ms,s.last_error,s.rssi,s.stack_min_free,s.notification_age_s,s.decoder.accepted,s.decoder.refused,s.decoder.checksum_errors);
+}
+void handle_bms_get(ControlExchange &io) {
+    BatterySettings cfg;listener_bms_settings(cfg);
+    struct Snapshot {battery_ble::View ble;battery_bms::Snapshot bank;};
+    std::unique_ptr<Snapshot> snapshot(new(std::nothrow) Snapshot);
+    if(!snapshot){io.send(503,"application/json","{\"error\":\"Not enough memory for a settings snapshot\"}");return;}
+    auto &v=snapshot->ble;battery_ble::view(v,esp_timer_get_time());
+    const float measured_capacity=v.jk.capacity_ah;const auto measured_valid=v.jk.valid;
+    if(cfg.ble.jk_capacity_ah>0){v.jk.capacity_ah=cfg.ble.jk_capacity_ah;v.jk.valid|=battery_bms::CAPACITY;}
+    snapshot->bank=battery_bms::aggregate(v.jk,v.pace,cfg.ble.pace_capacity_ah);
+    v.jk.capacity_ah=measured_capacity;v.jk.valid=measured_valid;
+    const auto &bank=snapshot->bank;
+    battery_control::View guard;listener_bms_guard(guard);
+    Out o(control_body,CONTROL_BODY_BYTES);
+    o.add("{\"settings\":{\"enabled\":%s,\"jk_address\":",tf(cfg.ble.enabled));o.str(cfg.ble.jk_address);
+    o.add(",\"pace_address\":");o.str(cfg.ble.pace_address);
+    o.add(",\"jk_capacity_ah\":%.2f,\"pace_capacity_ah\":%.2f,\"soc_source\":%u,\"charge_guard\":%s,\"max_soc\":%u,\"max_cell_mv\":%u,\"max_delta_mv\":%u,\"limited_charge_w\":%u}",
+          cfg.ble.jk_capacity_ah,cfg.ble.pace_capacity_ah,unsigned(cfg.control.soc_source),tf(cfg.control.charge_guard),cfg.control.max_soc,cfg.control.max_cell_mv,cfg.control.max_delta_mv,cfg.control.limited_charge_w);
+    const battery_bms::Snapshot *packs[]={&v.jk,&v.pace,&bank};
+    for(unsigned i=0;i<3;++i){o.add(",\"%s\":",battery_mqtt::peer_name(i));if(battery_mqtt::state_json(*packs[i],json_fragment,sizeof json_fragment))o.add("%s",json_fragment);else{o.cut=true;o.add("{}");}}
+    o.add(",\"guard\":{\"enabled\":%s,\"limited\":%s,\"data_valid\":%s,\"charge_cap_w\":%d,\"reason\":",tf(guard.enabled),tf(guard.limited),tf(guard.data_valid),guard.charge_cap_w);o.str(guard.reason);o.add("},\"links\":{\"jk\":");bms_link_json(o,v.jk_link);o.add(",\"pace\":");bms_link_json(o,v.pace_link);
+    o.add("},\"memory\":{\"ble_initialized\":%s,\"starting\":%s,\"deferred\":%s,\"heap_total\":%u,\"heap_used\":%u,\"heap_free\":%u,\"min_heap\":%u,\"largest_free_block\":%u}}",
+          tf(v.initialized),tf(v.starting),tf(v.deferred),v.internal_heap_total,v.internal_heap_used,v.free_heap,v.min_free_heap,v.largest_free_block);
+    io.sendHeader("Cache-Control","no-store");io.send(o.cut?500:200,"application/json",o.cut?"{\"error\":\"Battery snapshot overflow\"}":control_body);
+}
+void handle_bms_post(ControlExchange &io) {
+    const auto update=firmware_maintenance::status(millis());
+    if(update.active||update.pending){io.send(409,"application/json","{\"error\":\"Finish the current firmware update first.\"}");return;}
+    static const char *allowed[]={"enabled","jk_address","pace_address","jk_capacity_ah","pace_capacity_ah","soc_source","charge_guard","max_soc","max_cell_mv","max_delta_mv","limited_charge_w"};
+    bool unknown=io.args()==0 || io.args()>int(sizeof allowed/sizeof allowed[0]);
+    for(int n=0;n<io.args();++n){const String key=io.argName(n);bool found=false;for(const auto *name:allowed)if(key==name)found=true;for(int j=0;j<n;++j)if(key==io.argName(j))found=false;if(!found)unknown=true;}
+    BatterySettings cfg;listener_bms_settings(cfg);Fields f(io);char why[160]="";
+    f.get("enabled",&cfg.ble.enabled);f.get_text("jk_address",cfg.ble.jk_address,sizeof cfg.ble.jk_address);f.get_text("pace_address",cfg.ble.pace_address,sizeof cfg.ble.pace_address);
+    f.get("jk_capacity_ah",&cfg.ble.jk_capacity_ah,0,10000);f.get("pace_capacity_ah",&cfg.ble.pace_capacity_ah,0,10000);
+    long value;if(f.get_long("soc_source",&value,0,3))cfg.control.soc_source=battery_control::SocSource(value);
+    f.get("charge_guard",&cfg.control.charge_guard);
+    if(f.get_long("max_soc",&value,0,100))cfg.control.max_soc=uint8_t(value);
+    if(f.get_long("max_cell_mv",&value,0,4500))cfg.control.max_cell_mv=uint16_t(value);
+    if(f.get_long("max_delta_mv",&value,0,1000))cfg.control.max_delta_mv=uint16_t(value);
+    if(f.get_long("limited_charge_w",&value,0,5000))cfg.control.limited_charge_w=uint16_t(value);
+    if(unknown || f.bad[0])snprintf(why,sizeof why,"Invalid battery setting");
+    else if(cfg.control.soc_source==battery_control::SocSource::BANK && cfg.ble.pace_capacity_ah<=0)snprintf(why,sizeof why,"Set the PACE capacity before selecting combined SOC");
+    else if(listener_bms_set(cfg,why,sizeof why)){handle_bms_get(io);return;}
+    Out o(control_body,CONTROL_BODY_BYTES);o.add("{\"error\":");o.str(why);o.add("}");io.send(400,"application/json",control_body);
+}
+#endif
 
 void battery_input_json(Out &o) {
     external_battery::View v; listener_battery_input(v);
@@ -1555,12 +1774,20 @@ void handle_mqtt_post() {
         ok = false;
     } else if (!ha::validate(m,why,sizeof why)) {
         ok=false;
+    } else if (m.enabled && !local_network::broker(m.host)) {
+        snprintf(why, sizeof why, "Use a broker on your local network.");
+        ok=false;
+    } else if (m.enabled && (!m.user[0] || !m.password[0])) {
+        // Not in ha::validate: that also checks settings read from flash, and would discard them.
+        snprintf(why, sizeof why, "Enter the broker user name and password.");
+        ok=false;
     } else if (server.hasArg("external_input") && !listener_battery_input_enabled(external_input,why,sizeof why)) {
         ok=false;
     } else {
         ok = listener_mqtt_set(m, why, sizeof why);
     }
     if (ok) {
+        security_log::add(security_log::Event::MQTT_CHANGED);
         snprintf(reply, sizeof reply, "{\"ok\":true,\"message\":\"saved; %s\"}",
                  m.enabled ? "connecting to the broker" : "MQTT is off");
     } else {
@@ -1585,6 +1812,9 @@ const ControlRoute CONTROL_ROUTES[] = {
     {"ess", handle_ess_get, handle_ess_post},
     {"ess/lease", handle_ess_lease_get, handle_ess_lease_post},
     {"battery-input", handle_battery_input_get, handle_battery_input_post},
+#ifdef BRAIN_ZERO_BLE
+    {"bms", handle_bms_get, handle_bms_post},
+#endif
     {"inverter", handle_inverter_get, handle_inverter_post},
     {"charger", handle_charger_get, handle_charger_post},
     {"charger/read", nullptr, handle_charger_read},
@@ -1598,12 +1828,17 @@ const ControlRoute CONTROL_ROUTES[] = {
 };
 }
 
+#ifdef BRAIN_ZERO_BLE
+char *loop_scratch(size_t &capacity) { capacity=sizeof json_fragment;return json_fragment; }
+
+#endif
 const char *controller_request(const char *name, bool write, const cJSON *fields) {
     ControlExchange io(fields, control_body, CONTROL_BODY_BYTES);
     io.send(404, "application/json", "{\"error\":\"Unsupported controller operation\"}");
     for (const auto &route : CONTROL_ROUTES) {
         if (strcmp(route.name, name)) continue;
         const auto handle = write ? route.write : route.read;
+        if (handle && write) security_log::soon(security_log::Event::SETTINGS_CHANGED);
         if (handle) handle(io);
         break;
     }
@@ -1623,12 +1858,19 @@ bool local_host(const String &host) {
 void begin() {
     ui_prefs.begin("brain-ui", false);
     console_auth::begin(ui_prefs);
+    security_log::begin();
     language = ui_prefs.getString("language", "en");
     if (!ui_language(language.c_str())) language = "en";
     device_settings::Network saved;
-    if (ui_prefs.getBytesLength("wifi") == sizeof saved &&
+    device_settings::Network setup;
+    const bool programmed = factory_data::setup_network(setup);
+    if (programmed && !console_auth::enabled()) {
+        network = setup;  // AUM-5-2: the password is chosen on the owner's setup network, nowhere else
+    } else if (ui_prefs.getBytesLength("wifi") == sizeof saved &&
         ui_prefs.getBytes("wifi", &saved, sizeof saved) == sizeof saved && device_settings::valid(saved)) {
         network = saved;
+    } else if (programmed) {
+        network = setup;
     } else {
         snprintf(network.ssid, sizeof network.ssid, "%s", WIFI_SSID);
         snprintf(network.password, sizeof network.password, "%s", WIFI_PASSWORD);
@@ -1650,7 +1892,11 @@ void begin() {
             if (lost.reason != WIFI_REASON_ASSOC_LEAVE) {
                 disconnect_reason.store(lost.reason);
                 ++disconnect_count;
+#ifdef BRAIN_ZERO_BLE
+                debug_log::printf(debug_log::Target::UART_DEBUG,"# wifi: disconnected reason=%u ap=%02X:%02X:%02X:%02X:%02X:%02X\n",
+#else
                 Serial0.printf("# wifi: disconnected reason=%u ap=%02X:%02X:%02X:%02X:%02X:%02X\n",
+#endif
                                unsigned(lost.reason), lost.bssid[0], lost.bssid[1], lost.bssid[2],
                                lost.bssid[3], lost.bssid[4], lost.bssid[5]);
             }
@@ -1663,11 +1909,15 @@ void begin() {
             esp_wifi_get_protocol(WIFI_IF_STA, &protocols);
             wifi_bandwidth_t width = WIFI_BW_HT20;
             const bool width_known = esp_wifi_get_bandwidth(WIFI_IF_STA, &width) == ESP_OK;
-            Serial0.printf("# wifi: associated ap=%02X:%02X:%02X:%02X:%02X:%02X channel=%u auth=%u tx_qdbm=%d width=%u protocols=0x%02X\n",
+#ifdef BRAIN_ZERO_BLE
+            debug_log::printf(debug_log::Target::UART_DEBUG,"# wifi: associated ap=%02X:%02X:%02X:%02X:%02X:%02X channel=%u auth=%u tx_qdbm=%d width=%u link=%u protocols=0x%02X\n",
+#else
+            Serial0.printf("# wifi: associated ap=%02X:%02X:%02X:%02X:%02X:%02X channel=%u auth=%u tx_qdbm=%d width=%u link=%u protocols=0x%02X\n",
+#endif
                            joined.bssid[0], joined.bssid[1], joined.bssid[2], joined.bssid[3],
                            joined.bssid[4], joined.bssid[5], unsigned(joined.channel),
                            unsigned(joined.authmode), int(tx_power), width_known ? (width == WIFI_BW_HT20 ? 20u : 40u) : 0u,
-                           unsigned(protocols));
+                           radio_guard::link_mhz(), unsigned(protocols));
         } else if (event == ARDUINO_EVENT_WIFI_STA_LOST_IP || event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
             ++wifi_epoch;
         }
@@ -1695,7 +1945,8 @@ void begin() {
     });
     server.on("/ui/translate.js", HTTP_GET, [] { server.send_P(200, "application/javascript", UI_TRANSLATE_JS); });
     server.on("/login", HTTP_GET, [] {
-        if (!console_auth::enabled() || console_auth::access(server.header("Cookie"), "", millis()) == console_auth::Access::SESSION) {
+        if (!console_auth::enabled()) { redirect("/setup"); return; }
+        if (console_auth::access(server.header("Cookie"), "", millis()) == console_auth::Access::SESSION) {
             redirect("/"); return;
         }
         server.sendHeader("Cache-Control", "no-store");
@@ -1703,6 +1954,13 @@ void begin() {
         server.send_P(200, "text/html", LOGIN_HTML);
     });
     server.on("/login", HTTP_POST, handle_login);
+    server.on("/setup", HTTP_GET, [] {
+        if (console_auth::enabled()) { redirect("/login"); return; }
+        server.sendHeader("Cache-Control", "no-store");
+        server.sendHeader("X-Frame-Options", "DENY");
+        server.send_P(200, "text/html", SETUP_HTML);
+    });
+    server.on("/setup", HTTP_POST, handle_setup);
     server.on("/logout", HTTP_POST, handle_logout);
     private_route("/settings", HTTP_GET, [] {
         server.sendHeader("Cache-Control", "no-store");
@@ -1710,19 +1968,28 @@ void begin() {
         server.send_P(200, "text/html", DEVICE_HTML);
     });
     private_route("/api/device", HTTP_GET, handle_device);
-    private_route("/api/device/language", HTTP_POST, handle_language);
+    private_route("/api/device/language", HTTP_POST, [] { settings_changed(); handle_language(); });
     private_route("/api/device/timezones", HTTP_GET, [] {
         server.send_P(200, "application/json", controller_time::names_json());
     });
-    private_route("/api/device/timezone", HTTP_POST, handle_time_zone);
+    private_route("/api/device/timezone", HTTP_POST, [] { settings_changed(); handle_time_zone(); });
     private_route("/api/device/password", HTTP_POST, handle_console_password);
     private_route("/api/device/token", HTTP_POST, handle_console_token);
     private_route("/api/device/wifi", HTTP_POST, handle_network_test);
+    private_route("/api/device/log", HTTP_GET, handle_security_log);
+    private_route("/api/device/erase", HTTP_POST, handle_erase);
     private_route("/api/device/wifi/keep", HTTP_POST, handle_network_keep);
     private_route("/api/device/wifi/revert", HTTP_POST, handle_network_revert);
     private_route("/", HTTP_GET, handle_root);
     private_route("/diagnostics",HTTP_GET,[]{server.send_P(200,"text/html",DIAGNOSTICS_HTML);});
     private_route("/api/diagnostics",HTTP_GET,handle_diagnostics_get);
+#ifdef BRAIN_ZERO_BLE
+    private_route("/api/diagnostics/crash",HTTP_GET,[]{
+        if(!same_origin()){console_error(403,"Open the controller using its local address.");return;}
+        if(const char *why=firmware_access()){console_error(403,why);return;}
+        crash_dump::download(server);
+    });
+#endif
     private_route("/api/diagnostics/fault-report/read",HTTP_POST,handle_fault_report_read);
     private_route("/ess", HTTP_GET, handle_ess_page);
     private_route("/inverter", HTTP_GET, handle_inverter_page);
@@ -1744,13 +2011,19 @@ void begin() {
     });
     private_route("/api/firmware/release/check", HTTP_POST, firmware_release_check);
     private_route("/api/firmware/release/stage", HTTP_POST, firmware_release_stage);
+#ifdef BRAIN_ZERO_BLE
+    private_route("/api/firmware/release/cancel",HTTP_POST,firmware_release_cancel);
+#endif
     private_route("/api/firmware/upload", HTTP_POST, finish_firmware_upload, firmware_upload_chunk);
     private_route("/api/firmware/install", HTTP_POST, [] { firmware_action(firmware_ota::Action::INSTALL); });
     private_route("/api/firmware/rollback", HTTP_POST, [] { firmware_action(firmware_ota::Action::ROLLBACK); });
     private_route("/api/firmware/keep", HTTP_POST, [] {
         const char *why = firmware_access();
         if (!why && firmware_release_job::busy()) why = OTA_BUSY;
-        if (!why) why = firmware_ota::keep();
+        if (!why) {
+            why = firmware_ota::keep();
+            if (!why) security_log::add(security_log::Event::UPDATE_KEPT);
+        }
         firmware_reply(why ? 409 : 200, why);
     });
     private_route("/api/firmware/discard", HTTP_POST, [] {
@@ -1762,6 +2035,9 @@ void begin() {
             else {
                 firmware_ota::discard("Staged image discarded. Current firmware will continue to run.");
                 firmware_release_job::discarded();
+#ifdef BRAIN_ZERO_BLE
+                listener_firmware_maintenance_discarded();
+#endif
             }
         }
         firmware_reply(why ? 409 : 200, why);
@@ -1769,6 +2045,9 @@ void begin() {
     private_route("/api/warning-history", HTTP_GET, handle_warning_history_get);
     private_route("/mqtt", HTTP_GET, [] { redirect("/settings/mqtt"); });
     private_route("/settings/mqtt", HTTP_GET, handle_mqtt_page);
+#ifdef BRAIN_ZERO_BLE
+    private_route("/settings/battery", HTTP_GET, handle_battery_page);
+#endif
     private_route("/multi", HTTP_GET, handle_multi_page);
     private_route("/api/settings", HTTP_GET, handle_settings_get);
     private_route("/api/settings.rvsc", HTTP_GET, handle_settings_file);
@@ -1790,19 +2069,24 @@ void begin() {
             read(io);
         });
         if (write) private_route(path.c_str(), HTTP_POST, [write] {
+            security_log::soon(security_log::Event::SETTINGS_CHANGED);
             ControlExchange io(server);
             write(io);
         });
     }
+#ifdef BRAIN_ZERO_MCP  // an optional service, so GEC-3 would need a switch for it: not in product builds
     mcp::register_route(server, mcp_snapshot, control_body, 4096, [] { return console_allowed(true); });
+#endif
     server.onNotFound([] { server.send(404, "text/plain", "not found"); });
     const char *headers[] = {OTA_TOKEN, OTA_SIZE, "Host", "Origin", "Content-Type", "Cookie", "Sec-Fetch-Site",
                              "MCP-Protocol-Version", "Mcp-Method", "Mcp-Name"};
     server.collectHeaders(headers, sizeof headers / sizeof headers[0]);
+    server.onUploadRequest([] { return console_allowed(false, false); });  // before the body is read
     start_station();
 }
 
 void loop() {
+    security_log::poll(millis());
     firmware_release_job::poll(listener_firmware_problem);
     if (!enabled) return;
     const uint32_t now = millis();
@@ -1874,8 +2158,10 @@ void reconnect() {
 
 bool reset_wifi() {
     device_settings::Network fallback;
-    snprintf(fallback.ssid, sizeof fallback.ssid, "%s", WIFI_SSID);
-    snprintf(fallback.password, sizeof fallback.password, "%s", WIFI_PASSWORD);
+    if (!factory_data::setup_network(fallback)) {
+        snprintf(fallback.ssid, sizeof fallback.ssid, "%s", WIFI_SSID);
+        snprintf(fallback.password, sizeof fallback.password, "%s", WIFI_PASSWORD);
+    }
     if (!enabled || restart_shutdown || !device_settings::valid(fallback) ||
         (ui_prefs.isKey("wifi") && !ui_prefs.remove("wifi"))) return false;
     network = fallback;
@@ -1884,7 +2170,19 @@ bool reset_wifi() {
     return true;
 }
 
-bool reset_password() { return console_auth::reset(); }
+bool reset_password() {
+    if (!console_auth::reset()) return false;
+    security_log::add(security_log::Event::PASSWORD_RESET);
+    device_settings::Network setup;
+    if (enabled && !restart_shutdown && factory_data::setup_network(setup)) {
+        network = setup;  // never unclaimed on the everyday network
+        candidate = {};
+        network_trial.cancel(millis());
+    }
+    return true;
+}
+void settings_changed() { security_log::soon(security_log::Event::SETTINGS_CHANGED); }
+bool password_set() { return console_auth::enabled(); }
 
 void mark_recovery_restart() {
     wifi_restart_cookie = WIFI_RESTART_USED;
@@ -1892,7 +2190,11 @@ void mark_recovery_restart() {
 
 void begin_restart_shutdown() {
     restart_shutdown = true;
+#ifdef BRAIN_ZERO_BLE
+    debug_log::printf(debug_log::Target::UART_DEBUG,"# wifi: leaving access point before controller restart\r\n");
+#else
     Serial0.println("# wifi: leaving access point before controller restart");
+#endif
     pause_station(millis());
 }
 

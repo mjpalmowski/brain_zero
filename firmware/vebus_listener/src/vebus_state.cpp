@@ -12,6 +12,7 @@ namespace {
 
 constexpr uint8_t EOF_BYTE = 0xFF, SYNC = 0xFD, DATA = 0xFE, SYNC_MARK = 0x55;
 constexpr uint8_t RAM_SOC = 13;
+constexpr uint16_t SOC_RAW_MAX = 200;  // 100 %, in steps of 0.5 %
 
 unsigned u16(const uint8_t *p, size_t i) { return p[i] | p[i + 1] << 8; }
 int s16(const uint8_t *p, size_t i) { return (int16_t)u16(p, i); }
@@ -207,7 +208,7 @@ void Decoder::multi(const uint8_t *p, size_t n, int64_t t) {
                 uint8_t var = j ? r.a1 : r.a0;
                 size_t at = 3 + 2 * j;
                 if (at + 1 >= n) break;
-                if (var == RAM_SOC) set(s_.soc, u16(p, at) * 0.5f, t);
+                if (var == RAM_SOC && u16(p, at) <= SOC_RAW_MAX) set(s_.soc, u16(p, at) * 0.5f, t);
                 if (ess_setpoint_ram_ && var == ess_setpoint_ram_ + 1) set(s_.flags, u16(p, at), t);
                 if (ess_setpoint_ram_ && var == ess_setpoint_ram_) set(s_.setpoint_readback_w, s16(p, at), t);
             }
@@ -287,7 +288,7 @@ void Decoder::multi(const uint8_t *p, size_t n, int64_t t) {
         if (n > 11 && (p[7] & 0xF0) == 0x30) s_.temp_raw = p[11];
         break;
     case 0x70:  // battery frame; on this Multi bytes 6-7 carry the SOC in 0.5 % (layout varies)
-        if (n >= 8 && p[4] == 0xBC && p[5] == 0x02) set(s_.soc, u16(p, 6) * 0.5f, t);
+        if (n >= 8 && p[4] == 0xBC && p[5] == 0x02 && u16(p, 6) <= SOC_RAW_MAX) set(s_.soc, u16(p, 6) * 0.5f, t);
         break;
     case 0xE4:  // every cycle: AC frequency in mHz, DC voltage in 1/50 V (low 12 bits)
         if (n < 14) break;

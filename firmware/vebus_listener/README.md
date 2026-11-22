@@ -33,6 +33,88 @@ They can be compiled with a C++11 compiler, including `src/requester.cpp`,
 
 For a custom first-boot image, copy `include/wifi_secrets.example.h` to `include/wifi_secrets.h` in this folder and set the Wi-Fi credentials locally before building. Keep that file and images built with those credentials private.
 
+## Remote Console password
+
+A password of 12–64 bytes is mandatory. Until one is set:
+
+- pages lead to `/setup`, and every private API route and upload answers 401;
+- MQTT does not connect, and messages it received earlier are discarded;
+- the controller keeps running its saved ESS settings. Inputs that arrive over MQTT or HTTP, such
+  as external battery data and leases, stop and age out under their normal checks.
+
+The password can be changed under **Settings → Remote Console**, which needs the current one. No
+page, API or MQTT command can remove it. MQTT also needs a broker user name and password.
+
+HTTP API clients need a token from **Settings → Remote Console → HTTP API token**, sent as
+`Authorization: Bearer <token>`, and must address the controller as `brain-zero.local` or by its IP
+address. A token cannot change the password, manage firmware or upload inverter settings.
+
+For a forgotten password, connect to the serial console and send `web password reset`. This also
+clears the API token and returns the controller to `/setup`, locked. A unit programmed with a setup
+network moves back to that network first. On any other unit the first person on the local network
+to open `/setup` sets the new password, so set it straight away.
+
+**Updating from firmware where the password was optional:** set a password on the old firmware
+before you install the update. It is kept, so MQTT carries on, as does any API token made afterwards.
+Without one, MQTT and the API stop at the restart until you set a password. Then return to
+**System → Firmware update** to keep the build. Rolling back to older firmware keeps the password
+but restores that firmware's option to disable it.
+
+`test/web_auth_check.py` tests every registered route and the MQTT link against these rules. Run it
+after any change to routes, sign-in or MQTT:
+
+```sh
+python firmware/vebus_listener/test/web_auth_check.py
+```
+
+## Bus disturbance and bench builds
+
+- After lost receive bytes the bus task empties the driver's buffer, skips the fragment and sends
+  nothing until the next sync. `rx_lost` in the status line counts this.
+- A state of charge above 100 % is ignored. A change counts once two readings agree on it
+  (`soc_confirm.h`).
+- The bus task is under the SDK's 5-second task watchdog, which restarts the unit.
+- The bus task does not write to a serial port. Its status text is dropped when the loop task falls
+  behind, counted as `log_dropped`.
+- **Product builds have no frame log.** For `tools/vebus_timing` captures build with
+  `-DVEBUS_FRAME_LOG`. To test the watchdog build with `-DVEBUS_STALL_TEST` and send `stall bus task`
+  on UART0. Never ship either build.
+
+```sh
+PLATFORMIO_BUILD_FLAGS="-DVEBUS_STALL_TEST" PLATFORMIO_BUILD_DIR=.pio/stall-test \
+  pio run -d firmware/vebus_listener -e listener
+```
+
+## Setup network, erase and security log
+
+- A product unit is programmed with its own setup network and key (`factory_data.h`). While it has
+  no password it joins only that network: the owner makes a hotspot with the label's name and key,
+  sets the password, then chooses the home network in Settings.
+- **Settings → Erase all data** needs the password. It wipes NVS and the core dump, completes after
+  a power cut and returns to the setup network.
+- **Settings → Security log** shows the newest 48 security events.
+- Product builds have no `/mcp` service. Define `BRAIN_ZERO_MCP` to build it.
+
+## Local network, radio and patched libraries
+
+- The console answers only clients with a private IPv4 address (10/8, 172.16/12, 192.168/16 or
+  169.254/16). Access through a port forward, or from a VPN that keeps its own addresses such as
+  100.64/10, is refused.
+- MQTT needs a broker on the local network: a private IP address, a single-label name, or a name
+  ending in `.local`, `.lan`, `.home.arpa`, `.internal` or `.fritz.box`.
+- Wi-Fi is station only and limited to 20 MHz channels at 2412–2472 MHz (channels 1–13, EU rules)
+  and 15 dBm conducted, 18.3 dBm EIRP with the module's 3.26 dBi antenna. `WIFI_TX_POWER_QDBM` can
+  lower the power but not raise it, and no build option allows 40 MHz. This stays inside the module's
+  certificate (19.9 dBm EIRP). `src/radio_guard.cpp` applies it at every start of the radio and
+  refuses the start if a limit does not hold. Keep `-Wl,--wrap=esp_wifi_start` in `platformio.ini`.
+  `/api/state` shows `width_mhz` (set) and `link_mhz` (negotiated with the access point).
+- `lib/WebServer` and `lib/mdns_patched` replace vulnerable SDK copies. See the `PATCHES.md` in
+  each. Run this after any change to them, to the radio or to the network rules:
+
+```sh
+python firmware/vebus_listener/test/security_check.py
+```
+
 ## Settings downloads for unqualified inverters
 
 **System → Inverter settings → Download settings** performs a full read-only
@@ -60,7 +142,7 @@ block the backup even when the inverter is not qualified for writes.
 
 1. Open the controller’s local console and select **System → Firmware update**.
 2. Select **Check for updates**. If a newer Rev C build is available, select **Download and verify**.
-3. Once the image is staged, select **Install and restart**. After the restart, check the dashboard and select **Keep this build** when you are satisfied.
+3. Once the image is staged, select **Install and restart**. After the restart, sign in again, check the dashboard and select **Keep this build** when you are satisfied.
 
 The controller checks GitHub Releases for the version and checksum, then downloads the matching image over HTTPS from brain-zero.com. It verifies the SHA-256 before staging the image in the inactive slot. The update preserves saved settings and requires internet access, a synced clock, and a compatible ESP32-S3 partition layout.
 
@@ -88,6 +170,27 @@ python tools/publish_firmware.py firmware-YYYYMMDD.N --notes release-notes.md --
 ```
 
 The helper accepts only the public `listener/firmware.bin`, rejects private site builds and secret headers, and checks the OTA image and hosted copy. It creates a draft with one asset, verifies GitHub's size and SHA-256, then publishes. Omit `--preview` for a stable release. Source archives and notices are linked in the description rather than attached. GitHub also generates its own source-code archive links.
+
+## Bluetooth build (compile-time switch)
+
+Bluetooth is off by default. The product is Wi-Fi only and compiles neither the Bluetooth modules nor NimBLE.
+
+```sh
+pio run -d firmware/vebus_listener                   # the product, Wi-Fi only
+pio run -d firmware/vebus_listener -e listener_ble   # with Bluetooth batteries
+python firmware/vebus_listener/test/ble_variant_check.py   # tests of the Bluetooth build
+```
+
+`listener_ble` defines `BRAIN_ZERO_BLE`. It adds [Bluetooth batteries](../../docs/bms-bluetooth.md) and the changes
+made on that line: surplus charging, the release voltage and waiting Home Assistant MQTT requests. It keeps the
+product's password, radio and bus protections.
+
+- It is not for sale and the product's declaration does not cover it. At the default setting the module sends
+  Bluetooth at 9 dBm, about 12.3 dBm EIRP, above the 10 dBm EIRP on the module's certificate.
+- Its build name ends in `-ble`, and the release helper refuses to publish it.
+- It updates by file upload only. Public releases have no Bluetooth and share the one update channel.
+- `assets/brand/ui-translations-ble.json` holds the messages only it has.
+- The ESPHome CAN bridge and the Pi probe tools remain on the `codex/bms-ble` branch.
 
 ## Third-party notices
 

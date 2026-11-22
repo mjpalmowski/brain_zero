@@ -7,8 +7,13 @@
 #include "external_battery.h"
 
 namespace diagnostics {
-constexpr const char *BUILD = "github-ota-20261112.6";
-constexpr uint32_t RELEASE_VERSION = 2026111206;
+#ifdef BRAIN_ZERO_BLE
+#define BRAIN_ZERO_VARIANT "-ble"  // not for sale; tools/publish_firmware.py refuses it
+#else
+#define BRAIN_ZERO_VARIANT ""
+#endif
+constexpr const char *BUILD = "github-ota-20261122.5" BRAIN_ZERO_VARIANT;
+constexpr uint32_t RELEASE_VERSION = 2026112205;
 struct Cache {
     int64_t now = 0, policy_at = -1;
     charger::View charger;

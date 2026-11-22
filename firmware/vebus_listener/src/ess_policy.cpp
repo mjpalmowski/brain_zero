@@ -1,5 +1,8 @@
 #include "ess_policy.h"
 
+#ifdef BRAIN_ZERO_BLE
+#include <limits.h>
+#endif
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -271,7 +274,7 @@ void Policy::step_states(const Settings &s, const Inputs &in) {
         }
     }
     // Up to five steps at once, as Venus: a restart at a very low SOC goes straight to recharging.
-    if (in.soc_valid) {
+    if (in.soc_valid && in.soc_settled) {
         for (int i = 0; i < 5; i++) {
             uint8_t next = next_state(s, in, st);
             if (next == st) break;
@@ -287,15 +290,44 @@ void Policy::restore_voltage_hold(uint16_t cv, bool latched) {
     voltage_threshold_cv_ = cv;
     voltage_latched_ = cv != 0 && latched;
     low_since_ = last_low_sample_ = -1;
+#ifdef BRAIN_ZERO_BLE
+    high_since_ = last_high_sample_ = -1;
+#endif
 }
 
 void Policy::update_voltage_hold(const Settings &s, const Inputs &in, bool charge_window) {
     if (voltage_threshold_cv_ != s.voltage_hold_cv) restore_voltage_hold(s.voltage_hold_cv, false);
     if (s.enabled && charge_window) voltage_latched_ = false;
+#ifdef BRAIN_ZERO_BLE
+    const bool sample = in.voltage_at >= 0 && in.now >= in.voltage_at && in.now - in.voltage_at < HOLD_SAMPLE_MAX_US &&
+                        in.bat_v > 0;
+    if (voltage_latched_) {
+        // Release early once the battery stays above the release voltage, if one is set.
+        const bool high = s.enabled && s.voltage_release_cv > voltage_threshold_cv_ && sample &&
+                          in.bat_v > s.voltage_release_cv / 100.0f;
+        if (!high) {
+            high_since_ = last_high_sample_ = -1;
+            return;
+        }
+        if (last_high_sample_ < 0 || in.voltage_at < last_high_sample_ ||
+            in.voltage_at - last_high_sample_ >= HOLD_SAMPLE_MAX_US) high_since_ = in.voltage_at;
+        last_high_sample_ = in.voltage_at;
+        if (in.voltage_at - high_since_ >= RELEASE_DELAY_US) {
+            voltage_latched_ = false;
+            low_since_ = last_low_sample_ = -1;
+            high_since_ = last_high_sample_ = -1;
+        }
+        return;
+    }
+    high_since_ = last_high_sample_ = -1;
+    const bool low = s.enabled && voltage_threshold_cv_ && !charge_window && sample &&
+                     in.bat_v <= voltage_threshold_cv_ / 100.0f;
+#else
     if (voltage_latched_) return;
     const bool low = s.enabled && voltage_threshold_cv_ && !charge_window &&
                      in.voltage_at >= 0 && in.now >= in.voltage_at && in.now - in.voltage_at < HOLD_SAMPLE_MAX_US &&
                      in.bat_v > 0 && in.bat_v <= voltage_threshold_cv_ / 100.0f;
+#endif
     if (!low) {
         low_since_ = last_low_sample_ = -1;
         return;
@@ -320,16 +352,33 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
         grid_hold_day_ = start_day;
     }
     if (!s.enabled || window < 0 || !s.grid_after_target(window)) schedule_grid_hold_ = false;
-    else if (in.soc_valid && in.soc >= s.schedule[window].soc) schedule_grid_hold_ = true;
+    else if (in.soc_valid && in.soc_settled && in.soc >= s.schedule[window].soc) schedule_grid_hold_ = true;
     d.grid_hold = s.enabled && (in.grid_hold || schedule_grid_hold_);
     const bool charge_window = in.charge_window || (window >= 0 && s.max_charge_w != 0);
     update_voltage_hold(s, in, charge_window);
     d.charge_inhibited = s.enabled && s.voltage_hold_cv && !charge_window;
     d.voltage_hold = d.charge_inhibited && voltage_latched_;
     const bool hold = d.grid_hold || d.voltage_hold;
+#ifdef BRAIN_ZERO_BLE
+    // Leave room for the power limits in the integer setpoint arithmetic.
+    const bool power_known = in.power_valid && isfinite(in.acout_w) &&
+                             double(in.acout_w) > double(INT_MIN) + HARD_MAX_W &&
+                             double(in.acout_w) <= double(INT_MAX) - HARD_MAX_W;
+    const int out = power_known ? (int)lroundf(in.acout_w) : 0;  // AC-out, + = drawn by the loads
+    // No charging from the grid outside the charge windows, nor once a window's target holds the
+    // grid. Surplus on AC-out may still charge the battery: the setpoint never imports more than
+    // the loads draw. Without an AC-out reading the two cannot be told apart, so then the
+    // no-charge flag stops all charging, as before.
+    const bool no_grid_charge = d.charge_inhibited || schedule_grid_hold_;
+    const int grid_charge_floor = -max_of(out, 0);  // on the bus: import at most the loads
+#endif
     uint16_t flags = s.dc_pv_feed_in ? 0 : FLAG_NO_DC_PV_FEED_IN;
+#ifdef BRAIN_ZERO_BLE
+    if (no_grid_charge && !power_known) flags |= FLAG_NO_CHARGE;
+#else
     if (d.charge_inhibited || schedule_grid_hold_) flags |= FLAG_NO_CHARGE;
     const int out = in.power_valid ? (int)lroundf(in.acout_w) : 0;  // AC-out, + = drawn by the loads
+#endif
     char grid[24];
     grid_words(s.grid_setpoint_w, grid, sizeof grid);
     int sp = -s.grid_setpoint_w;  // on the bus, + = export
@@ -375,6 +424,11 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
                 break;
             default: break;
             }
+            if (!in.soc_settled && !no_discharge && d.active_soc_limit > 0 && in.soc <= d.active_soc_limit &&
+                in.soc < 100) {
+                no_discharge = true;  // the safe side while waiting for the next reading
+                snprintf(d.why, sizeof d.why, "SOC %.1f %% at the limit, being confirmed: no discharge", in.soc);
+            }
         }
 
         // Scheduled charging: not while keeping the batteries charged, nor without a clock or an SOC.
@@ -382,12 +436,14 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
         if (w >= 0) {
             const Schedule &sc = s.schedule[w];
             auto reached = [&](float soc) { return sc.soc < 100 && soc >= sc.soc; };  // 100 % never counts
+            bool force = force_charge_;
             if (reached(in.soc)) {
-                force_charge_ = false;
+                force = false;
             } else if (s.grid_after_target(w) || !(hysteresis_ && reached(in.soc + SCHEDULE_HYSTERESIS))) {
-                force_charge_ = true;  // within 5 % below the target it stays as it was
+                force = true;  // within 5 % below the target it stays as it was
             }
-            if (force_charge_) {
+            if (in.soc_settled) force_charge_ = force;
+            if (force) {
                 charge_w = max_of(charge_w, max_charge);
                 snprintf(d.why, sizeof d.why, "scheduled charge %d: to %u %%", w + 1, sc.soc);
             } else if (!(in.soc - sc.soc > 1 && sc.allow_discharge)) {
@@ -400,7 +456,7 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
         } else {
             force_charge_ = false;
         }
-        hysteresis_ = true;
+        if (in.soc_settled || !in.soc_valid) hysteresis_ = true;
 
         if (hold) {
             charge_w = 0;
@@ -420,7 +476,13 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
         // The limits that raise the setpoint first, then those that lower it, which win: the feed-in
         // limit over the charge limit, the inverter limit over the import limit.
         if (charge_w >= 0) {
+#ifdef BRAIN_ZERO_BLE
+            // In a hold the grid supplies the loads and the battery is not discharged, but surplus
+            // on AC-out still charges it rather than being exported.
+            sp = -charge_w - (hold ? max_of(out, 0) : out);
+#else
             sp = -charge_w - out;
+#endif
             d.charging = !hold;
         }
         if (s.max_charge_w >= 0 && -s.max_charge_w - out > sp) {
@@ -454,10 +516,19 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
                 flags |= FLAG_NO_FEED_IN;
             }
         }
+#ifdef BRAIN_ZERO_BLE
+        if (!power_known && (charge_w >= 0 || s.max_charge_w >= 0 || discharge_w > 0)) {
+#else
         if (!in.power_valid && (charge_w >= 0 || s.max_charge_w >= 0 || discharge_w > 0)) {
+#endif
             append(d.why, sizeof d.why, ", no AC-out reading");
         }
     }
+#ifdef BRAIN_ZERO_BLE
+    // A grid setpoint, an external setpoint or a limit that imports more than the loads draw would
+    // charge the battery from the grid. The floor is at most 0 W, so it never exceeds a feed-in limit.
+    if (no_grid_charge && power_known && sp < grid_charge_floor) sp = grid_charge_floor;
+#endif
     if (bound_by) append(d.why, sizeof d.why, ", held by %s", bound_by);
 
     // The safety cap. Cutting an import would let the battery cover more of the loads than intended,
@@ -470,6 +541,46 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
         append(d.why, sizeof d.why, ", capped at %d W", cap);
     }
     d.setpoint_w = clamp(last_w + clamp(d.target_w - last_w, -RAMP_W, RAMP_W), -cap, cap);
+#ifdef BRAIN_ZERO_BLE
+    // Like the no-charge flag it replaces, stopping grid charging does not wait for the ramp.
+    if (no_grid_charge && power_known) {
+        const int floor_w = clamp(grid_charge_floor, -cap, cap);
+        d.target_w = max_of(d.target_w, floor_w);
+        d.setpoint_w = max_of(d.setpoint_w, floor_w);
+    }
+
+    // Battery protection is the final authority, including in external control.
+    // It also constrains the ramp: tightening a limit must not leave an old,
+    // stronger charge request active while the ordinary ramp catches up.
+    if (in.charge_guard_w != -1) {
+        bool inhibit = in.charge_guard_w <= 0 || in.charge_guard_w > HARD_MAX_W || !power_known;
+        bool limited = inhibit;
+        if (!inhibit) {
+            // Use the measured fractional AC-out value, rounding towards less
+            // charging. On the bus, charge W = -(setpoint W + AC-out W).
+            const double lower_w = ceil(-double(in.charge_guard_w) - double(in.acout_w));
+            // Respect the safety cap and any normal-mode export limit. If the
+            // constraints cannot coexist, the no-charge flag is authoritative.
+            const int upper_w = s.mode != Mode::EXTERNAL_CONTROL && s.max_feed_in_w >= 0
+                                    ? (s.max_feed_in_w < cap ? s.max_feed_in_w : cap) : cap;
+            if (lower_w > upper_w) {
+                inhibit = limited = true;
+            } else if (lower_w > -cap) {
+                const int minimum_w = int(lower_w);
+                limited = d.target_w < minimum_w || d.setpoint_w < minimum_w;
+                d.target_w = max_of(d.target_w, minimum_w);
+                d.setpoint_w = max_of(d.setpoint_w, minimum_w);
+            }
+        }
+        if (inhibit) {
+            flags |= FLAG_NO_CHARGE;
+            d.charging = false;
+            d.charge_inhibited = true;
+        }
+        if (limited) snprintf(d.why, sizeof d.why, "%s", power_known ? "Battery charge limit reached"
+                                                                   : "Battery data unavailable: charging paused");
+    }
+#endif
     d.flags = flags;
     return d;
 }
@@ -492,6 +603,11 @@ bool validate(const Settings &s, char *why, size_t cap) {
         bad = "the safety cap must be 0-5000 W";
     } else if (!valid_hold_voltage(s.voltage_hold_cv)) {
         bad = "the battery voltage threshold must be 8.00-80.00 V, or disabled";
+#ifdef BRAIN_ZERO_BLE
+    } else if (s.voltage_release_cv &&
+               (!valid_hold_voltage(s.voltage_release_cv) || s.voltage_release_cv <= s.voltage_hold_cv)) {
+        bad = "the release voltage must be above the threshold and at most 80.00 V, or disabled";
+#endif
     } else if (s.tz[0] == 0 || memchr(s.tz, 0, sizeof s.tz) == nullptr) {
         bad = "the time zone must be a POSIX TZ string of up to 47 characters";
     }

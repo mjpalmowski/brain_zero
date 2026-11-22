@@ -303,6 +303,7 @@ class Requester {
     // sent_frame() then gives that frame, for the decoder.
     bool heard(const uint8_t *raw, size_t n, int64_t t0, bool *counted = nullptr);
     const uint8_t *sent_frame(size_t *n, int64_t *t_start) const;
+    void receive_lost();  // received bytes were lost: send nothing until the next sync
     // True if a request may go out: `frame` then holds it. It should start at *earliest_start and must
     // start by *latest_start.
     bool due(int64_t now, uint8_t *frame, size_t cap, size_t *n, int64_t *earliest_start, int64_t *latest_start);

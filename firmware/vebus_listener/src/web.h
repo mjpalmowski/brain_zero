@@ -5,6 +5,7 @@
 //                    POST /api/ess, form fields as in settings_from_form() in web.cpp
 //   /inverter        Venus's operating controls: GET /api/inverter, POST with exactly one control
 //                    Stored charger parameters: GET/POST /api/charger, POST /api/charger/read
+//   /setup           the first Remote Console password; nothing private answers until it is set
 //   /settings        Wi-Fi, Remote Console access, and language
 //   /settings/mqtt   the MQTT broker and Home Assistant discovery, GET and POST /api/mqtt
 //   /multi           the Multi's settings: POST /api/settings/read reads them, with ?inspect=1
@@ -13,7 +14,8 @@
 //                    /api/upload (the file), GET /api/upload (what it would change, the job's progress),
 //                    POST /api/upload/write, /api/upload/cancel and /api/upload/clear.
 // The ESS settings decide what the controller writes (ess_policy.h, requester.h), and only while no
-// other master is on the bus. Web and API access can be protected with the Remote Console password.
+// other master is on the bus. The Remote Console
+// password is mandatory: web and API access need it, and MQTT runs only once it is set.
 #pragma once
 
 #include <stddef.h>
@@ -23,6 +25,9 @@
 #include "ess_lease.h"
 #include "external_battery.h"
 #include "inverter_controls.h"
+#ifdef BRAIN_ZERO_BLE
+#include "battery_settings.h"
+#endif
 
 class String;
 struct cJSON;
@@ -92,10 +97,18 @@ void loop();                           // often, from the Arduino loop: serves r
 // Broker requests use the same controls as HTTP and return a shared reply buffer.
 // Call only from the Arduino loop and consume the reply before the next web or MQTT call.
 const char *controller_request(const char *name, bool write, const cJSON *fields);
+#ifdef BRAIN_ZERO_BLE
+// Shared serializer workspace, only from the Arduino loop after a synchronous
+// HTTP/RPC handler has returned. The caller must not retain it or call back into
+// web handlers while using it. MQTT enqueue copies the payload before reuse.
+char *loop_scratch(size_t &capacity);
+#endif
 bool local_host(const String &host);    // permitted controller names and station IP, without port
 void reconnect();                      // cycle the station from the Arduino loop, leaving VE.Bus running
 bool reset_wifi();                     // physical serial console: restore the provisioned Wi-Fi network
-bool reset_password();                 // physical serial console: remove the Remote Console password and API token
+bool reset_password();                 // physical serial console: clear password and API token, back to /setup
+void settings_changed();              // for the security log, from MQTT
+bool password_set();                   // false: web, API and MQTT are locked
 void mark_recovery_restart();           // retain the one-restart limit through a controller restart
 void begin_restart_shutdown();         // leave the AP before a scheduled restart
 bool recovery_restart_ready();         // the Wi-Fi radio has been off for the full hold period
@@ -107,6 +120,12 @@ size_t describe(char *out, size_t cap);  // "wifi=..." for the status line
 bool listener_ess_set(const ess::Settings &settings, char *why, size_t cap, bool save_now,
                       bool legacy_zone = false);
 void listener_battery_input(external_battery::View &out);
+#ifdef BRAIN_ZERO_BLE
+void listener_selected_battery(external_battery::View &out);
+void listener_bms_settings(BatterySettings &out);
+void listener_bms_guard(battery_control::View &out);
+bool listener_bms_set(BatterySettings settings,char *why,size_t cap);
+#endif
 bool listener_battery_input_enabled(bool value, char *why, size_t cap);
 void listener_battery_input_connection(bool connected);
 bool listener_battery_input_message(const char *payload, size_t size, bool retained,
@@ -114,3 +133,9 @@ bool listener_battery_input_message(const char *payload, size_t size, bool retai
 void listener_ess_lease(ess_lease::View &out);
 const char *listener_ess_lease_set(const char *id, uint32_t ttl_s, int charge_w);
 const char *listener_ess_lease_clear(const char *id);
+#ifdef BRAIN_ZERO_BLE
+const char *listener_firmware_release_check();
+const char *listener_firmware_release_stage(const char *tag);
+const char *listener_firmware_maintenance_cancel();
+void listener_firmware_maintenance_discarded();
+#endif

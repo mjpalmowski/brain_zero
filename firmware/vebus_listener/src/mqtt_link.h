@@ -2,7 +2,8 @@
 // own so a slow or missing broker never holds up the pages. Once connected it announces the listener
 // to Home Assistant (ha_mqtt.h), publishes the state every few seconds, and hands Home Assistant's
 // commands to the ESS settings as the page does. The settings live in flash (main.cpp) and are set on
-// the MQTT page (web.h).
+// the MQTT page (web.h). The link runs only with a Remote Console password and a broker login:
+// its commands would otherwise be a way round the password.
 #pragma once
 
 #include <stddef.h>
@@ -17,5 +18,8 @@ void loop();                                // often, from the Arduino loop
 size_t status_json(char *out, size_t cap);  // {"state":"connected",...} for the pages
 // Optional measurements use this fixed, per-controller base-topic suffix.
 const char *battery_topic();
+#ifdef BRAIN_ZERO_BLE
+void announce_batteries();
+#endif
 
 }  // namespace mqtt_link

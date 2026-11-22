@@ -10,6 +10,8 @@ The [brain_zero firmware source](firmware/vebus_listener) lives in this reposito
 
 All brain_zero devices use the same firmware. Optional external-battery SOC and voltage, plus external charging-current measurements, can be supplied over MQTT and configured at runtime. [Home Assistant](home-assistant/custom_components/brain_zero) owns installation-specific overnight and free-power plans and coordinates external chargers. Its optional adapter imports existing plans and preserves entity IDs when migrating from earlier firmware.
 
+The first visit to `http://brain-zero.local` asks you to set a Remote Console password. Until you do, the dashboard, controls, API and MQTT stay locked. The password can be changed but not switched off. See [Remote Console password](firmware/vebus_listener#remote-console-password).
+
 The screenshots show the local web interface with example data. Select a screenshot to open it full size.
 
 **Dashboard** · Battery state of charge and live AC and DC measurements.

@@ -1,7 +1,11 @@
 #pragma once
 #include <pgmspace.h>
 #include "site_nav.h"
+#ifdef BRAIN_ZERO_BLE
+#include "language_assets_ble.h"
+#else
 #include "language_assets.h"
+#endif
 
 #define DEVICE_HEAD R"HTML(<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">)HTML" R"HTML(<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'">)HTML" R"HTML(<link rel="stylesheet" href="/brand/brand.css"><link rel="icon" href="/brand/brain-zero-icon.svg">)HTML" R"HTML(<link rel="stylesheet" href="/ui/settings.css">)HTML"
 
@@ -37,21 +41,28 @@ R"HTML(
 <div class="actions"><button id="wifi-keep">Keep network</button><button id="wifi-revert">Restore previous network</button></div>
 </div>
 <output id="wifi-message" role="status"></output>
-<h3>MQTT</h3><p><a href="/settings/mqtt">MQTT and Home Assistant</a></p></section>
-
-<section><h2>Remote Console</h2><p id="password-state" role="status"></p>
+)HTML"
+#ifdef BRAIN_ZERO_BLE
+R"HTML(<h3>MQTT</h3><p><a href="/settings/mqtt">MQTT and Home Assistant</a></p><h3>Batteries</h3><p><a href="/settings/battery">Bluetooth batteries and charge limits</a></p></section>
+)HTML"
+#else
+R"HTML(<h3>MQTT</h3><p><a href="/settings/mqtt">MQTT and Home Assistant</a></p></section>
+)HTML"
+#endif
+R"HTML(
+<section><h2>Remote Console</h2>
 <form id="password" autocomplete="off">
-<label id="current-label">Current password<input name="current" type="password" maxlength="64" autocomplete="current-password"></label>
+<label>Current password<input name="current" type="password" maxlength="64" autocomplete="current-password" required></label>
 <label>New password<input name="password" type="password" minlength="12" maxlength="64" autocomplete="new-password" required></label>
 <label>Confirm password<input name="confirm" type="password" minlength="12" maxlength="64" autocomplete="new-password" required></label>
 <small>Use 12–64 bytes. MQTT has its own broker credentials.</small>
-<div class="actions"><button>Change password</button><button type="button" id="password-disable" hidden>Disable password</button><button type="button" id="logout" hidden>Sign out</button></div>
+<div class="actions"><button>Change password</button><button type="button" id="logout">Sign out</button></div>
 </form>
 <output id="password-message" role="status"></output>
 <details class="advanced"><summary>HTTP API token</summary>
 <p class="note">For trusted clients of the HTTP API. It is shown once. A new token replaces the previous one.</p>
 <form id="token" autocomplete="off">
-<label id="token-current-label">Current password<input name="current" type="password" maxlength="64" autocomplete="current-password"></label>
+<label>Current password<input name="current" type="password" maxlength="64" autocomplete="current-password" required></label>
 <button>Generate API token</button></form>
 <output id="token-value" aria-label="API token" hidden></output><output id="token-message" role="status"></output>
 </details>
@@ -66,6 +77,14 @@ R"HTML(</select></label><button>Save</button></form><output id="language-message
 <small id="timezone-current" dir="ltr" data-no-translate hidden></small>
 <button disabled>Save</button>
 </form><output id="timezone-message" role="status"></output>
+<p class="advanced"><a href="/api/device/log">Security log</a></p>
+<details class="advanced"><summary>Erase all data</summary>
+<p id="erase-warning" class="note">Erases passwords, Wi-Fi, settings and history. The controller then waits for the setup network on its label.</p>
+<form id="erase" autocomplete="off">
+<label>Current password<input name="current" type="password" maxlength="64" autocomplete="current-password" required></label>
+<button>Erase all data</button></form>
+<output id="erase-message" role="status"></output>
+</details>
 </section></main>
 <script>
 'use strict';
@@ -81,7 +100,7 @@ function browserTimeZone(){
 }
 async function api(path,data){
   const r=await fetch('/api/device'+path,data?{method:'POST',body:new URLSearchParams(data),signal:AbortSignal.timeout(10000)}:{cache:'no-store',signal:AbortSignal.timeout(4000)});
-  if(r.status===401){location.replace('/login');throw Error('Sign in');}
+  if(r.status===401)throw Error('Sign in');
   const j=await r.json();
   if(!r.ok||j.ok===false)throw Error(j.error||'Request failed');
   return j;
@@ -94,9 +113,6 @@ function paint(j){
   $('wifi-keep').disabled=!j.wifi.confirmable;
   $('wifi-seconds').textContent=window.bzFormat?.('{seconds} s',{seconds:j.wifi.seconds})??j.wifi.seconds+' s';
   if(j.wifi.notice)write('wifi',j.wifi.notice);
-  $('current-label').hidden=$('token-current-label').hidden=$('password-disable').hidden=$('logout').hidden=!j.password_enabled;
-  fields('password').current.required=fields('token').current.required=j.password_enabled;
-  $('password-state').textContent=tr(j.password_enabled?'Password enabled':'Password disabled');
   savedTimeZone={mode:j.time_zone_mode,name:j.time_zone||''};
   paintTimeZone();
   if(!loaded){
@@ -159,18 +175,17 @@ form('password',async f=>{
   await api('/password',{current:f.current.value,password:f.password.value});
   $('password').reset();write('password','Password saved');await refresh();
 });
-$('password-disable').onclick=async()=>{
-  if(!confirm(tr('Disable password protection?')))return;
-  try{await api('/password',{current:fields('password').current.value,disable:1});$('password').reset();
-    $('token-value').hidden=true;$('token-value').textContent='';write('password','Password disabled');await refresh()}
-  catch(e){write('password',e.message)}
-};
 $('logout').onclick=async()=>{await fetch('/logout',{method:'POST',body:new URLSearchParams()});location.replace('/login')};
 form('token',async f=>{
   $('token-value').hidden=true;$('token-value').textContent='';
   const j=await api('/token',{current:f.current.value});
   f.current.value='';$('token-value').textContent=j.token;$('token-value').hidden=false;
   write('token','Copy this token now');
+});
+form('erase',async f=>{
+  if(!confirm($('erase-warning').textContent))return;
+  await api('/erase',{current:f.current.value,confirm:'ERASE'});
+  f.current.value='';write('erase','Erase started. Reconnect through the setup network on the label.');
 });
 form('language',async f=>{await api('/language',{code:f.code.value});location.reload()});
 fields('timezone').zone.addEventListener('change',()=>{
@@ -199,19 +214,44 @@ form('timezone',async f=>{
 refresh();setInterval(refresh,2000);
 </script></body></html>)HTML";
 
+// Shared by /login and /setup. 409 means the other page applies now; the reload leads there.
+#define CREDENTIAL_SCRIPT \
+    "<script>document.querySelector('form').addEventListener('submit',async e=>{" \
+    "e.preventDefault();const f=e.target,b=f.querySelector('button'),o=f.querySelector('output');" \
+    "const say=s=>{o.textContent=window.bzText?.(s)||s};" \
+    "const password=f.elements.password,again=f.elements.confirm;" \
+    "if(again&&again.value!==password.value){say('Passwords do not match');again.focus();return}" \
+    "o.textContent='';b.disabled=true;" \
+    "try{const r=await fetch(f.getAttribute('action')," \
+    "{method:'POST',body:new URLSearchParams({password:password.value})});" \
+    "if(r.status===409){location.reload();return}" \
+    "const j=await r.json();if(!j.ok)throw Error(j.error);" \
+    "const next=new URLSearchParams(location.search).get('next')||'';" \
+    "location.replace(next.match('^/[a-z][a-z/-]*$')?next:'/')}" \
+    "catch(error){say(error.message);password.value='';if(again)again.value='';password.focus()}" \
+    "finally{b.disabled=false}});</script>"
+
+static const char SETUP_HTML[] PROGMEM =
+DEVICE_HEAD R"HTML(<title>Remote Console · brain_zero</title></head><body>)HTML"
+BRAIN_ZERO_LOCALE_SCRIPT
+R"HTML(<main><h1>brain_zero</h1><section><h2>Remote Console</h2>
+<p>Controls and MQTT stay locked until you set a password.</p>
+<p class="note">This connection is not encrypted. Use it only on a private network whose users you trust.</p>
+<form id="setup" method="post" action="/setup">
+<label>New password<input type="password" name="password" minlength="12" maxlength="64" autocomplete="new-password" required autofocus></label>
+<label>Confirm password<input type="password" name="confirm" minlength="12" maxlength="64" autocomplete="new-password" required></label>
+<small>Use a password of 12–64 bytes.</small>
+<button>Save</button><output id="setup-message" role="alert"></output></form>
+</section></main>)HTML"
+CREDENTIAL_SCRIPT "</body></html>";
+
 static const char LOGIN_HTML[] PROGMEM =
 DEVICE_HEAD R"HTML(<title>Remote Console · brain_zero</title></head><body>)HTML"
 BRAIN_ZERO_LOCALE_SCRIPT
 R"HTML(<main><h1>brain_zero</h1><section><h2>Remote Console</h2>
+<p class="note">This connection is not encrypted. Use it only on a private network whose users you trust.</p>
 <form id="login" method="post" action="/login">
 <label>Password<input type="password" name="password" maxlength="64" autocomplete="current-password" required autofocus></label>
 <button>Sign in</button><output id="login-message" role="alert"></output></form>
-</section></main><script>
-document.getElementById('login').addEventListener('submit',async e=>{
- e.preventDefault();const f=e.target,b=f.querySelector('button'),o=document.getElementById('login-message');b.disabled=true;
- try{const r=await fetch('/login',{method:'POST',body:new URLSearchParams(new FormData(f))});
- const j=await r.json();if(!j.ok)throw Error(j.error);location.replace('/');}
- catch(e){o.textContent=window.bzText?.(e.message)||e.message;f.elements.password.value='';f.elements.password.focus()}
- finally{b.disabled=false}
-});
-</script></body></html>)HTML";
+</section></main>)HTML"
+CREDENTIAL_SCRIPT "</body></html>";

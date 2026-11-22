@@ -57,6 +57,9 @@ Status status() {
 bool authorized(const char *token) {
     return nonce[0] && token && strcmp(token, nonce) == 0;
 }
+#ifdef BRAIN_ZERO_BLE
+bool uploading() { return receiving; }
+#endif
 
 const char *start(size_t bytes) {
     if (!target) return "No spare OTA slot is available.";

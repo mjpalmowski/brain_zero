@@ -91,8 +91,7 @@ bool throttled(uint32_t now) {
     return failures && now - last_failure < (failures >= 5 ? 30000u : 1000u);
 }
 bool check_password(const String &password, uint32_t now) {
-    if (!enabled()) return true;
-    if (throttled(now)) return false;
+    if (!enabled() || throttled(now)) return false;
     uint8_t hash[32];
     if (password_hash(password, record.salt, hash) && equal(hash, record.password, sizeof hash)) {
         failures = 0;
@@ -104,7 +103,8 @@ bool check_password(const String &password, uint32_t now) {
     return false;
 }
 bool set_password(const String &password) {
-    Record next = record;
+    // A token stored while there was no password (older firmware allowed that) must not survive setup.
+    Record next = enabled() ? record : Record{};
     esp_fill_random(next.salt, sizeof next.salt);
     if (!password_hash(password, next.salt, next.password) || !save(next)) return false;
     clear_sessions();
@@ -118,12 +118,14 @@ bool reset() {
     return true;
 }
 bool rotate_token(char (&token)[65]) {
+    if (!enabled()) return false;
     Record next = record;
     random_token(token);
     return mbedtls_md(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),
         reinterpret_cast<const uint8_t *>(token), 64, next.api_token) == 0 && save(next);
 }
 Access access(const String &cookie, const String &authorization, uint32_t now) {
+    if (!enabled()) return Access::NONE;
     if (find(cookie, now)) return Access::SESSION;
     if (has_token() && authorization.startsWith("Bearer ") && authorization.length() == 71) {
         uint8_t hash[32];

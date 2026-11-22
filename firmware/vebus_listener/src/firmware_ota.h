@@ -7,7 +7,8 @@ constexpr size_t PREFIX_BYTES = 36; // image header, first segment header, appli
 
 inline bool app_prefix(const uint8_t *p) {
     // ESP32-S3 chip ID 9 and ESP-IDF application descriptor 0xabcd5432.
-    return p[0] == 0xe9 && p[1] >= 1 && p[1] <= 16 && p[12] == 9 && p[13] == 0 &&
+    // p[23]: the image carries its SHA-256. Without it the bootloader's check is only a checksum (SUM-2).
+    return p[0] == 0xe9 && p[1] >= 1 && p[1] <= 16 && p[12] == 9 && p[13] == 0 && p[23] == 1 &&
            p[32] == 0x32 && p[33] == 0x54 && p[34] == 0xcd && p[35] == 0xab;
 }
 
@@ -23,6 +24,9 @@ struct Status {
 void begin();
 Status status();
 bool authorized(const char *token);
+#ifdef BRAIN_ZERO_BLE
+bool uploading();
+#endif
 const char *start(size_t bytes);
 const char *write(const uint8_t *data, size_t bytes);
 const char *finish();

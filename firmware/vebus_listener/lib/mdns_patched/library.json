@@ -1,0 +1,8 @@
+{
+  "name": "mdns_patched",
+  "version": "4.4.6-bz1",
+  "license": "Apache-2.0",
+  "build": {
+    "libArchive": false
+  }
+}

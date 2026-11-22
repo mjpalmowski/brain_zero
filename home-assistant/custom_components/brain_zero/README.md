@@ -8,6 +8,8 @@ and carries its own approved brain_zero artwork.
 ## Installation
 
 Connect brain_zero and Home Assistant's MQTT integration to the same broker.
+brain_zero connects to MQTT only after its Remote Console password is set, and
+only with a broker user name and password.
 Copy this directory to `/config/custom_components/brain_zero` and restart Home
 Assistant. For a new entry, add **brain_zero** under **Settings → Devices &
 services** and enter the **Controller ID** shown on the board's MQTT page. The
