@@ -136,6 +136,6 @@ class Decoder {
 
 // The state as one JSON object. Readings become [value, age in s], or null if never seen.
 // `extra` (may be null) is appended as further members, e.g. "\"rssi\":-60".
-size_t to_json(const State &s, int64_t now, const char *extra, char *out, size_t cap);
+size_t to_json(const State &s, int64_t now, const char *extra, char *out, size_t cap, bool overview = false);
 
 }  // namespace vebus

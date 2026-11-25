@@ -410,64 +410,66 @@ void ac_monitor_json(Json &j, const AcMonitor &m, int64_t now) {
 
 }  // namespace
 
-size_t to_json(const State &s, int64_t now, const char *extra, char *out, size_t cap) {
+size_t to_json(const State &s, int64_t now, const char *extra, char *out, size_t cap, bool overview) {
     if (cap == 0) return 0;
     out[0] = 0;
     Json j(out, cap);
     j.raw("{");
-    j.num("now_s", now / 1e6, 1);
-    j.count("frames", s.frames);
-    j.count("bad", s.bad);
-    j.count("gaps", s.gaps);
-    j.count("multi_frames", s.multi_frames);
-    j.count("master_frames", s.master_frames);
-    j.count("own_frames", s.own_frames);
     j.age("multi_age_s", s.last_multi, now);
-    j.age("master_age_s", s.last_master, now);
-    j.num("sync_ms", s.sync_ms, 3);
     j.reading("inverter_w", s.inverter_w, now, 0);
     j.reading("acout_w", s.acout_w, now, 0);
     j.reading("acin_w", s.acin_w, now, 0);
     j.reading("bat_v", s.bat_v, now, 2);
     j.reading("bat_a", s.bat_a, now, 1);
-    j.reading("charge_a", s.charge_a, now, 1);
-    j.reading("discharge_a", s.discharge_a, now, 1);
     j.reading("dc_info_v", s.dc_info_v, now, 2);
     j.reading("soc", s.soc, now, 1);
     j.reading("mains_v", s.mains_v, now, 2);
-    j.reading("mains_a", s.mains_a, now, 2);
     j.reading("inverter_v", s.inverter_v, now, 2);
-    j.reading("inverter_a", s.inverter_a, now, 2);
     j.reading("ac_hz", s.ac_hz, now, 3);
     j.integer("device_state", s.device_state);
     j.age("device_state_age_s", s.device_state_t, now);
-    j.integer("led_on", s.led_on);
-    j.integer("led_blink", s.led_blink);
-    j.age("led_age_s", s.led_t, now);
     j.reading("limit_a", s.limit_a, now, 1);
     j.reading("limit_max_a", s.limit_max_a, now, 1);
-    j.reading("limit_min_a", s.limit_min_a, now, 1);
-    j.integer("ac_input_config", s.ac_input_config);
-    j.integer("switch_register", s.switch_register);
     j.integer("actual_mode", s.actual_mode);
     j.age("actual_mode_age_s", s.actual_mode_t, now);
-    j.integer("charge_state", s.charge_state);
-    j.age("charge_state_age_s", s.charge_state_t, now);
-    j.integer("temp_raw", s.temp_raw);
-    j.integer("ess_live", -1);  // legacy field: operating state is unconfirmed, never inferred from sync bits
-    j.integer("ess_no_feed_in", s.discharge_disabled(now));
     j.integer("setpoint_fresh", s.setpoint_fresh(now));
-    j.reading("accepted_setpoint_w", s.accepted_setpoint_w, now, 0);
-    j.age("setpoint_ack_age_s", s.setpoint_ack_t, now);
-    j.reading("sync_status", s.sync_status, now, 0);
-    j.reading("setpoint_w", s.setpoint_w, now, 0);
-    j.count("setpoint_writes", s.setpoint_writes);
-    j.count("setpoint_acks", s.setpoint_acks);
-    j.reading("flags", s.flags, now, 0);
-    j.integer("mode_cmd", s.mode_cmd);
-    j.age("mode_age_s", s.mode_t, now);
-    j.reading("limit_cmd_a", s.limit_cmd_a, now, 1);
-    ac_monitor_json(j, s.ac_monitor, now);
+    if (!overview) {
+        j.num("now_s", now / 1e6, 1);
+        j.count("frames", s.frames);
+        j.count("bad", s.bad);
+        j.count("gaps", s.gaps);
+        j.count("multi_frames", s.multi_frames);
+        j.count("master_frames", s.master_frames);
+        j.count("own_frames", s.own_frames);
+        j.age("master_age_s", s.last_master, now);
+        j.num("sync_ms", s.sync_ms, 3);
+        j.reading("charge_a", s.charge_a, now, 1);
+        j.reading("discharge_a", s.discharge_a, now, 1);
+        j.reading("mains_a", s.mains_a, now, 2);
+        j.reading("inverter_a", s.inverter_a, now, 2);
+        j.integer("led_on", s.led_on);
+        j.integer("led_blink", s.led_blink);
+        j.age("led_age_s", s.led_t, now);
+        j.reading("limit_min_a", s.limit_min_a, now, 1);
+        j.integer("ac_input_config", s.ac_input_config);
+        j.integer("switch_register", s.switch_register);
+        j.integer("charge_state", s.charge_state);
+        j.age("charge_state_age_s", s.charge_state_t, now);
+        j.integer("temp_raw", s.temp_raw);
+        j.integer("ess_live", -1);  // legacy field: operating state is unconfirmed, never inferred from sync bits
+        j.integer("ess_no_feed_in", s.discharge_disabled(now));
+        j.reading("accepted_setpoint_w", s.accepted_setpoint_w, now, 0);
+        j.age("setpoint_ack_age_s", s.setpoint_ack_t, now);
+        j.reading("sync_status", s.sync_status, now, 0);
+        j.reading("setpoint_w", s.setpoint_w, now, 0);
+        j.count("setpoint_writes", s.setpoint_writes);
+        j.count("setpoint_acks", s.setpoint_acks);
+        j.reading("flags", s.flags, now, 0);
+        j.integer("mode_cmd", s.mode_cmd);
+        j.age("mode_age_s", s.mode_t, now);
+        j.reading("limit_cmd_a", s.limit_cmd_a, now, 1);
+        ac_monitor_json(j, s.ac_monitor, now);
+    }
     const bool identity_known = s.bus_fresh(now) && s.inverter_firmware_at != NEVER && now >= s.inverter_firmware_at;
     j.integer("inverter_firmware", identity_known ? int(s.inverter_firmware) : -1);
     const auto *model = identity_known ? multiplus_ii::find(s.inverter_firmware) : nullptr;

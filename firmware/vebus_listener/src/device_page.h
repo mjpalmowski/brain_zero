@@ -18,7 +18,7 @@ form{display:grid;gap:8px}form label{display:grid;gap:3px}input,select,button{fo
 input:not([type=checkbox]),select{width:min(100%,360px)}button{cursor:pointer;width:max-content;max-width:100%}button:disabled{opacity:.55;cursor:default}
 a{color:var(--a)}p{margin:6px 0 12px}.note,small{color:var(--muted)}.actions{display:flex;gap:8px;flex-wrap:wrap}.info{overflow-wrap:anywhere}
 dl{display:grid;grid-template-columns:minmax(105px,auto) 1fr;gap:3px 10px;margin:8px 0 14px}dd{margin:0;overflow-wrap:anywhere}
-.advanced{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}.advanced summary{cursor:pointer;font-weight:600}
+.advanced{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}.advanced summary{cursor:pointer;font-weight:600;padding-block:5px}.advanced[open]>summary{margin-bottom:8px}
 [hidden]{display:none!important}output{display:block;margin-top:6px;overflow-wrap:anywhere}#token-value{font:14px monospace;direction:ltr;user-select:all}
 form label.bz-password-toggle{display:inline-flex;align-items:center;gap:.45em;width:max-content;min-height:28px}
 )CSS";
@@ -29,14 +29,15 @@ BRAIN_ZERO_NAV
 R"HTML(
 <main><h1>Settings</h1>
 <section><h2>Connectivity</h2><h3>Wi-Fi</h3>
-<dl><dt>Wi-Fi network</dt><dd id="wifi-current" dir="auto" data-no-translate>–</dd><dt>IP address</dt><dd id="ip" dir="ltr" data-no-translate>–</dd></dl>
+<dl><dt>Wi-Fi network</dt><dd dir="auto" data-no-translate><span id="wifi-current">–</span> <a id="unit-link" dir="ltr" hidden></a></dd><dt>IP address</dt><dd dir="ltr" data-no-translate><a id="ip">–</a></dd></dl>
+<details class="advanced"><summary>Wi-Fi network (SSID)</summary>
 <form id="wifi" autocomplete="off">
 <label>Wi-Fi network (SSID)<input name="ssid" maxlength="32" required spellcheck="false" dir="auto"></label>
 <label>Wi-Fi password<input name="password" type="password" maxlength="64" autocomplete="new-password"></label>
 <small>Leave the password blank to keep it for the current network. Reopen <a href="http://brain-zero.local/settings">brain-zero.local</a> after switching Wi-Fi.</small>
 <button id="wifi-test">Test connection</button>
 <button type="button" id="wifi-keep" disabled>Save</button>
-</form>
+</form></details>
 <div id="wifi-trial" hidden>
 <p>Keep this network within 90 seconds, or the previous network will be restored.</p>
 <p id="wifi-seconds" role="status"></p>
@@ -54,14 +55,16 @@ R"HTML(<h3>MQTT</h3><p><a href="/settings/mqtt">MQTT and Home Assistant</a></p><
 #endif
 R"HTML(
 <section><h2>Remote Console</h2>
+<details class="advanced"><summary>Change password</summary>
 <form id="password" autocomplete="off">
 <label>Current password<input name="current" type="password" maxlength="64" autocomplete="current-password" required></label>
 <label>New password<input name="password" type="password" minlength="12" maxlength="64" autocomplete="new-password" required></label>
 <label>Confirm password<input name="confirm" type="password" minlength="12" maxlength="64" autocomplete="new-password" required></label>
 <small>Use 12–64 bytes. MQTT has its own broker credentials.</small>
-<div class="actions"><button>Change password</button><button type="button" id="logout">Sign out</button></div>
+<div class="actions"><button>Change password</button></div>
 </form>
-<output id="password-message" role="status"></output>
+<output id="password-message" role="status"></output></details>
+<button type="button" id="logout">Sign out</button>
 <details class="advanced"><summary>HTTP API token</summary>
 <p class="note">For trusted clients of the HTTP API. It is shown once. A new token replaces the previous one.</p>
 <form id="token" autocomplete="off">
@@ -75,11 +78,12 @@ R"HTML(
 <form id="language"><label>Language<select name="code">)HTML"
 BRAIN_ZERO_LANGUAGE_OPTIONS
 R"HTML(</select></label><button>Save</button></form><output id="language-message" role="status"></output>
-<form id="timezone" class="advanced">
+<details id="timezone-panel" class="advanced"><summary>Time zone</summary>
+<form id="timezone">
 <label>Time zone<select name="zone" disabled><option value="">Automatic</option><option id="timezone-saved" value="@saved" disabled hidden>Saved time zone</option></select></label>
 <small id="timezone-current" dir="ltr" data-no-translate hidden></small>
 <button disabled>Save</button>
-</form><output id="timezone-message" role="status"></output>
+</form><output id="timezone-message" role="status"></output></details>
 <p class="advanced"><a href="/api/device/log">Security log</a></p>
 <details class="advanced"><summary>Erase all data</summary>
 <p id="erase-warning" class="note">Erases passwords, Wi-Fi, settings and history. The controller then waits for the setup network on its label.</p>
@@ -110,9 +114,14 @@ async function api(path,data){
 }
 function paint(j){
   $('wifi-current').textContent=j.wifi.connected?j.wifi.ssid:tr('Not connected');
-  $('ip').textContent=j.wifi.ip||'–';
+  const unitLink=$('unit-link'), ip=$('ip');
+  unitLink.hidden=!/^brain-zero-[a-f0-9]{6}$/.test(j.wifi.host || '');
+  if(!unitLink.hidden){unitLink.textContent=j.wifi.host+'.local';unitLink.href='http://'+unitLink.textContent+'/'}
+  ip.textContent=j.wifi.ip||'–';
+  if(j.wifi.connected && /^\d{1,3}(?:\.\d{1,3}){3}$/.test(j.wifi.ip)) ip.href='http://'+j.wifi.ip+'/';
+  else ip.removeAttribute('href');
   fields('wifi').ssid.disabled=fields('wifi').password.disabled=$('wifi-test').disabled=j.wifi.testing;
-  if(j.wifi.confirmable)fields('wifi').ssid.value=j.wifi.ssid;
+  if(j.wifi.confirmable){fields('wifi').ssid.value=j.wifi.ssid;fields('wifi').closest('details').open=true;}
   $('wifi-trial').hidden=!j.wifi.testing;
   $('wifi-keep').disabled=!j.wifi.can_save;
   $('wifi-forget').hidden=!j.wifi.can_forget;
@@ -124,7 +133,7 @@ function paint(j){
   if(!loaded){
     fields('language').code.value=j.language;
     fields('wifi').ssid.value=j.wifi.ssid;
-    if(j.time_zone_mode)loadTimeZones();
+    if(j.time_zone_mode && $('timezone-panel').open)loadTimeZones();
     if(j.time_zone_mode==='auto'&&!j.time_zone){
       const zone=browserTimeZone();
       if(zone)api('/timezone',{zone}).catch(()=>{});
@@ -144,7 +153,13 @@ function paintTimeZone(){
   current.hidden=select.value!==''||savedTimeZone.mode!=='auto'||!savedTimeZone.name;
   current.textContent=savedTimeZone.name;
 }
+let loadingZones=false;
+$('timezone-panel').addEventListener('toggle',()=>{
+  if($('timezone-panel').open && loaded)loadTimeZones();
+});
 async function loadTimeZones(){
+  if(loadingZones || timeZonesReady)return;
+  loadingZones=true;
   try{
     const zones=await api('/timezones');
     if(!Array.isArray(zones))throw Error('Request failed');
@@ -161,7 +176,7 @@ async function loadTimeZones(){
     paintTimeZone();
     select.disabled=false;
     $('timezone').querySelector('button').disabled=select.value==='@saved';
-  }catch(e){write('timezone',e.message)}
+  }catch(e){write('timezone',e.message)}finally{loadingZones=false}
 }
 async function refresh(){if(reading||document.hidden)return;reading=true;
   try{paint(await api(''))}catch{if(!loaded)write('wifi','Controller unavailable.')}

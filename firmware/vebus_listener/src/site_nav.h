@@ -1,7 +1,7 @@
 #pragma once
 
 #define BRAIN_ZERO_LOCALE_SCRIPT \
-    "<script src='/ui/language.js' defer></script><script src='/ui/translate.js' defer></script>"
+    "<script src='/ui/language.js' defer></script>"
 
 // Shared page fragment. Native disclosure controls work without JavaScript;
 // the script marks the current route and handles dismissal. It also reloads the page when the

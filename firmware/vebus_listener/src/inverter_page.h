@@ -17,25 +17,25 @@ R"HTML(
 <form id="mode-form"><div class="row"><label for="mode">Operating mode<br><output id="reported-mode">Unknown</output></label><select id="mode"><option value="On">On</option><option value="Charger only">Charger only</option><option value="Inverter only">Inverter only</option><option value="Off">Off</option></select><button id="mode-send">Apply mode</button></div></form>
 <form id="current-form"><div class="row"><label for="current">AC input current limit<br><output id="reported-current">Unknown</output></label><input id="current" type="number" min="0" max="50" step="0.1" required><span>A</span><button id="current-send">Apply limit</button></div><p id="range" class="muted"></p></form>
 <p id="feedback" role="status" aria-live="polite" hidden></p></section>
-<section><h2>Ignore AC input</h2><p class="muted">Timed battery operation with ESS active. Charging windows, low battery and stale data reconnect automatically. A higher ESS reserve takes precedence.</p><p id="ac-status" role="status">Waiting for readback…</p><div class="row"><button id="ac-ignore" type="button" disabled>Ignore AC input</button><button id="ac-reconnect" type="button" disabled>Reconnect grid</button></div>
-<form id="ac-settings"><div class="row"><label>Reconnect SOC (%)<input id="ac-soc" type="number" min="0" max="95" step="1" required></label><label>Backup voltage (V)<input id="ac-voltage" type="number" min="48" max="56" step="0.1" required></label><label>Maximum duration (min)<input id="ac-minutes" type="number" min="1" max="240" step="1" required></label><button id="ac-save">Save protection</button></div></form><p id="ac-feedback" role="status"></p></section>
+<section><details id="ac-panel"><summary>Ignore AC input <small id="ac-status" class="muted" role="status">Waiting for readback…</small></summary><p class="muted">Timed battery operation with ESS active. Charging windows, low battery and stale data reconnect automatically. A higher ESS reserve takes precedence.</p><div class="row"><button id="ac-ignore" type="button" disabled>Ignore AC input</button><button id="ac-reconnect" type="button" disabled>Reconnect grid</button></div>
+<form id="ac-settings"><div class="row"><label>Reconnect SOC (%)<input id="ac-soc" type="number" min="0" max="95" step="1" required></label><label>Backup voltage (V)<input id="ac-voltage" type="number" min="48" max="56" step="0.1" required></label><label>Maximum duration (min)<input id="ac-minutes" type="number" min="1" max="240" step="1" required></label><button id="ac-save">Save protection</button></div></form><p id="ac-feedback" role="status"></p></details></section>
 <section><h2>Charger</h2><p>Reported charge stage: <output id="charge">Unknown</output></p>
-<h3>Stored charger settings <output id="charger-profile" class="muted" hidden></output></h3>
+<details id="charger-panel"><summary>Stored charger settings <output id="charger-profile" class="muted" hidden></output></summary>
 <p class="muted">These values are saved in the inverter. Actual charging can be limited by ESS, a BMS, temperature or the AC supply. Readback confirms the stored settings, not the instantaneous battery voltage or current.</p>
 <form id="charger-form">
 <div class="row"><label for="charge_current">Charge current<br><output id="read-charge_current">Unknown</output></label><input id="charge_current" type="number" step="1" disabled required><span>A DC</span><span id="range-charge_current" class="muted"></span></div>
 <div class="row"><label for="absorption_voltage">Absorption voltage<br><output id="read-absorption_voltage">Unknown</output></label><input id="absorption_voltage" type="number" step="0.01" disabled required><span>V</span><span id="range-absorption_voltage" class="muted"></span></div>
 <div class="row"><label for="float_voltage">Float voltage<br><output id="read-float_voltage">Unknown</output></label><input id="float_voltage" type="number" step="0.01" disabled required><span>V</span><span id="range-float_voltage" class="muted"></span></div>
 <div class="row"><button id="charger-save" disabled>Save charger settings</button><button id="charger-read" type="button">Read from inverter</button></div>
-</form><p id="charger-feedback" role="status" aria-live="polite">Reading charger settings…</p><p id="charger-availability" class="muted"></p>
+</form><p id="charger-feedback" role="status" aria-live="polite">Reading charger settings…</p><p id="charger-availability" class="muted"></p></details>
 <hr style="border:0;border-top:1px solid var(--line);margin:24px 0"><details><summary>Equalization</summary>
 <div class="row"><button id="equalize" type="button">Start equalization</button><button id="stop_equalize_absorption" type="button">Interrupt → absorption</button><button id="stop_equalize_float" type="button">Interrupt → float</button></div>
 <p class="muted">Equalization is available when the charger is ready and outside bulk. Use it only when the battery manufacturer permits equalization. In an ESS system, solar chargers can add excessive current at the raised voltage.</p><p id="equalize-feedback" role="status" aria-live="polite" hidden></p></details></section>
-<section><h2>PowerAssist settings</h2><p class="muted">Stored inverter settings. Reads are explicit; saving changes only the supported PowerAssist flag or boost factor and checks inverter readback.</p>
+<section><details id="assist-panel"><summary>PowerAssist settings</summary><p class="muted">Stored inverter settings. Reads are explicit; saving changes only the supported PowerAssist flag or boost factor and checks inverter readback.</p>
 <form id="assist-form"><div class="row"><label><input id="power-assist" type="checkbox" style="width:18px" disabled>PowerAssist enabled<br><output id="assist-enabled-read">Unknown</output></label></div>
 <div class="row"><label for="assist-boost">Assist current boost factor<br><output id="assist-boost-read">Unknown</output></label><input id="assist-boost" type="number" min="0.25" max="3.5" step="0.0625" disabled required></div>
-<div class="row"><button id="assist-save" disabled>Save PowerAssist settings</button><button id="assist-read" type="button">Read from inverter</button></div></form><p id="assist-feedback" role="status" aria-live="polite">Read the settings to edit them.</p></section>
-<section><h2>Temporarily disable AC PV</h2><p class="muted">Confirmed Ignore AC operation only. Raises AC-out to about 53 Hz, affecting every connected appliance. Restores automatically on timeout, reconnection, charging or a protection event. Readback confirms the inverter flag; solar restart may take longer.</p><p id="pv-status" role="status">Waiting for readback…</p><div class="row"><button id="pv-disable" disabled>Disable AC PV</button><button id="pv-restore" disabled>Restore PV now</button></div><form id="pv-settings"><div class="row"><label>Restore after (seconds)<input id="pv-seconds" type="number" min="10" max="300" step="1" required></label><button id="pv-save" disabled>Save duration</button></div></form><p id="pv-feedback" role="status"></p></section>
+<div class="row"><button id="assist-save" disabled>Save PowerAssist settings</button><button id="assist-read" type="button">Read from inverter</button></div></form><p id="assist-feedback" role="status" aria-live="polite">Read the settings to edit them.</p></details></section>
+<section><details id="pv-panel"><summary>Temporarily disable AC PV <small id="pv-status" class="muted" role="status">Waiting for readback…</small></summary><p class="muted">Confirmed Ignore AC operation only. Raises AC-out to about 53 Hz, affecting every connected appliance. Restores automatically on timeout, reconnection, charging or a protection event. Readback confirms the inverter flag; solar restart may take longer.</p><div class="row"><button id="pv-disable" disabled>Disable AC PV</button><button id="pv-restore" disabled>Restore PV now</button></div><form id="pv-settings"><div class="row"><label>Restore after (seconds)<input id="pv-seconds" type="number" min="10" max="300" step="1" required></label><button id="pv-save" disabled>Save duration</button></div></form><p id="pv-feedback" role="status"></p></details></section>
 <section><details><summary>VE.Bus maintenance</summary><div class="row"><button id="redetect_vebus" type="button">Redetect VE.Bus system</button><button id="restart_vebus" type="button">Restart VE.Bus system</button><button id="restart-controller" type="button">Restart brain_zero controller</button></div><p class="muted">Restarting VE.Bus interrupts the inverter's AC output. Restarting brain_zero briefly pauses local control. Redetection runs device discovery again.</p><p id="maintenance-feedback" role="status" aria-live="polite" hidden></p><p id="restart-feedback" role="status" aria-live="polite" hidden></p></details></section>
 <footer>For VE.Bus health, fault reports and detailed readback, open <a href="/diagnostics">Diagnostics</a>.</footer>
 </main><script>
@@ -116,7 +116,26 @@ async function pvPost(settings,fields){if(pvBusy||!pvData)return;pvBusy=true;pvD
 $('pv-disable').onclick=()=>{if(confirm(fmt('Raise AC-out to about 53 Hz for up to {seconds} seconds? This stops compatible solar and affects connected appliances.',{seconds:pvData.settings.seconds})))pvPost(false,{disable:1})};
 $('pv-restore').onclick=()=>pvPost(false,{disable:0});$('pv-settings').onsubmit=e=>{e.preventDefault();pvPost(true,{seconds:$('pv-seconds').value})};
 document.addEventListener('DOMContentLoaded',()=>{
-assistCached().then(assistDisplay).catch(e=>$('assist-feedback').textContent=t(e.message));
-refresh();pollCharger();setInterval(()=>{if(!busy)refresh();pollCharger()},1000);
+const chargerPanel=$('charger-panel'),assistPanel=$('assist-panel');
+let timer,chargerDue=0;
+function syncAssist(){
+    if(!document.hidden && assistPanel.open && !assistBusy)
+        assistCached().then(assistDisplay).catch(e=>$('assist-feedback').textContent=t(e.message));
+}
+function pollVisible(){
+    clearTimeout(timer);
+    if(document.hidden)return;
+    if(!busy)refresh();
+    if(chargerAwaiting || (chargerPanel.open && (Date.now()>=chargerDue ||
+            ['reading','writing','verifying'].includes(chargerState?.state)))){
+        chargerDue=Date.now()+15000;
+        pollCharger();
+    }
+    timer=setTimeout(pollVisible,1000);
+}
+chargerPanel.addEventListener('toggle',()=>{if(chargerPanel.open&&!document.hidden){chargerDue=Date.now()+15000;pollCharger()}});
+assistPanel.addEventListener('toggle',syncAssist);
+document.addEventListener('visibilitychange',()=>{chargerDue=0;syncAssist();pollVisible()});
+pollVisible();
 },{once:true});
 </script></body></html>)HTML";

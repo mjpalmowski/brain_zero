@@ -1,5 +1,8 @@
 """Embed complete, offline console translations in program flash."""
 import argparse
+import gzip
+import hashlib
+from io import BytesIO
 import json
 import re
 from collections import Counter
@@ -56,6 +59,14 @@ def build(bluetooth=False):
         "// See assets/brand/VENUS-TRANSLATIONS-LICENSE.txt.\n"
         "#pragma once\n#include <pgmspace.h>\n#include <string.h>\n",
     ]
+    localizer = (ASSETS / "ui-localize.js").read_text(encoding="utf-8")
+    localizer = localizer.replace("/*BRAIN_ZERO_MESSAGE_KEYS*/[]", compact(keys))
+    localizer = localizer.replace("/*BRAIN_ZERO_BACKEND_PATTERNS*/[]", compact(patterns))
+    english = ("window.bzText=s=>s;window.bzFormat=(s,v={})=>"
+               r"s.replace(/\{(\w+)\}/g,(m,k)=>Object.hasOwn(v,k)?String(v[k]):m);")
+    password_ui = (ASSETS / "password-visibility.js").read_text(encoding="utf-8")
+    english += "\n" + password_ui
+    localizer += "\n" + password_ui
     options, rows = [], []
     for code, item in languages.items():
         lang = code.replace("_", "-")
@@ -66,26 +77,29 @@ def build(bluetooth=False):
             for key in keys:
                 if not localized[key].strip() or placeholders(localized[key]) != placeholders(key):
                     raise ValueError(f"Invalid {lang} translation for {key!r}")
-        # The common English keys are sent once with the localizer. Each language
-        # only needs its translations, in the same order, stored in program flash.
-        messages = [localized[key] for key in keys] if code != "en" else []
-        script = "window.bzLocale=" + compact({"lang": lang, "messages": messages}) + ";"
-        assert ')LANG"' not in script
-        parts.append(f'static const char UI_LANGUAGE_{code}[] PROGMEM = R"LANG({script})LANG";\n')
-        rows.append(f'    {{"{code}", UI_LANGUAGE_{code}}},\n')
+        if code == "en":
+            payload = english.encode("utf-8")
+        else:
+            messages = [localized[key] for key in keys]
+            script = "window.bzLocale=" + compact({"lang": lang, "messages": messages}) + ";\n" + localizer
+            output = BytesIO()
+            with gzip.GzipFile(fileobj=output, mode="wb", mtime=0) as compressed:
+                compressed.write(script.encode("utf-8"))
+            payload = output.getvalue()
+        revision = hashlib.sha256(payload).hexdigest()[:16]
+        parts.append(f"static const char UI_LANGUAGE_{code}[] PROGMEM =\n")
+        for offset in range(0, len(payload), 32):
+            escaped = "".join(f"\\x{byte:02x}" for byte in payload[offset:offset + 32])
+            parts.append(f'    "{escaped}"\n')
+        parts.append(";\n")
+        rows.append(f'    {{"{code}", UI_LANGUAGE_{code}, sizeof(UI_LANGUAGE_{code}) - 1, "{revision}"}},\n')
         options.append(f'<option value="{code}" lang="{lang}">{escape(item["name"])}</option>')
-    parts.append("struct UiLanguage { const char *code; const char *script; };\n")
+    parts.append("struct UiLanguage { const char *code; const char *script; size_t size; const char *revision; };\n")
     parts.append("static const UiLanguage UI_LANGUAGES[] = {\n" + "".join(rows) + "};\n")
     parts.append("inline const UiLanguage *ui_language(const char *code) {\n"
                  "    for (const auto &item : UI_LANGUAGES) if (!strcmp(item.code, code)) return &item;\n"
                  "    return nullptr;\n}\n")
     parts.append('#define BRAIN_ZERO_LANGUAGE_OPTIONS R"LANG(' + "".join(options) + ')LANG"\n')
-    localizer = (ASSETS / "ui-localize.js").read_text(encoding="utf-8")
-    localizer += "\n" + (ASSETS / "password-visibility.js").read_text(encoding="utf-8")
-    localizer = localizer.replace("/*BRAIN_ZERO_MESSAGE_KEYS*/[]", compact(keys))
-    localizer = localizer.replace("/*BRAIN_ZERO_BACKEND_PATTERNS*/[]", compact(patterns))
-    assert ')LANG"' not in localizer
-    parts.append('static const char UI_TRANSLATE_JS[] PROGMEM = R"LANG(' + localizer + ')LANG";\n')
     return "".join(parts), len(languages), len(keys)
 
 

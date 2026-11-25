@@ -49,6 +49,7 @@ footer{max-width:1100px;margin:auto;padding:0 16px 20px;color:var(--muted);font-
 .warning-history li{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:8px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
 .history-condition{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}.warning-history time{display:block;font-variant-numeric:tabular-nums}
 @media(max-width:600px){.warning-history li{grid-template-columns:1fr 1fr}.history-condition{grid-column:1/-1}}
+.overview-fold{margin-top:12px}.overview-fold>summary{cursor:pointer;font-weight:600;padding-block:6px}.overview-fold[open]>summary{margin-bottom:8px}
 </style></head><body>)HTML"
 BRAIN_ZERO_NAV
 R"HTML(
@@ -75,10 +76,10 @@ R"HTML(
 </div>
 <h2>ESS control</h2>
 <div class="card"><div class="k">Grid setpoint</div><div class="v" id="ctl">–</div><div class="s" id="ctl-s"></div><div class="s" id="ctl-why"></div>
-<div class="ctl"><button type="button" id="ess-run">Start ESS</button><button type="button" id="ess-stop">Stop ESS</button><a href="/ess">ESS settings</a></div>
-<div class="s" id="ctl-msg">ESS pauses while another VE.Bus controller is active.</div></div>
+<details class="overview-fold"><summary>ESS settings</summary><div class="ctl"><button type="button" id="ess-run">Start ESS</button><button type="button" id="ess-stop">Stop ESS</button><a href="/ess">ESS settings</a></div>
+<div class="s" id="ctl-msg">ESS pauses while another VE.Bus controller is active.</div></details></div>
 <section aria-labelledby="battery-heading"><h2 id="battery-heading">Battery</h2><div class="grid" id="battery-gauges"></div></section>
-<section aria-labelledby="ac-heading"><h2 id="ac-heading">AC readings</h2><div class="grid" id="ac-gauges"></div></section>
+<details class="card overview-fold"><summary>AC readings</summary><div class="grid" id="ac-gauges"></div></details>
 <h2>Inverter</h2>
 <div class="grid">
 <div class="card"><div class="k">State</div><div class="v" id="state">–</div><div class="s" id="mode-s"></div></div>
@@ -276,8 +277,11 @@ sustain.hidden=!(fresh&&status?.sustain===true&&recent(status.sustain_age_s,60))
 if(!sustain.hidden)sustain.textContent=format("Last diagnostic read reported Sustain mode · {age} ago",{age:dur(status.sustain_age_s)});
 latestWarningStatus=status;
 updateOpenEpisodes();
-void refreshWarningHistory(status?.history_revision);
+if($("warning-history").open)void refreshWarningHistory(status?.history_revision);
 }
+$("warning-history").addEventListener("toggle",()=>{
+    if($("warning-history").open)void refreshWarningHistory(latestWarningStatus?.history_revision);
+});
 function render(s){
 renderWarnings(s);
 const connected=recent(s.multi_age_s),candidate=s.multiplus_ii;
@@ -321,9 +325,13 @@ try{const r=await fetch("/api/ess",{method:"POST",headers:{"Content-Type":"appli
 catch(e){$("ctl-msg").textContent="no answer from the listener"}}
 $("ess-run").addEventListener("click",()=>post("run=1"));
 $("ess-stop").addEventListener("click",()=>post("run=0"));
+let timer, polling=false;
 async function tick(){
+clearTimeout(timer);
+if(document.hidden||polling)return;
+polling=true;
 try{
-const r=await fetch("/api/state",{cache:"no-store",signal:AbortSignal.timeout(4000)});
+const r=await fetch("/api/state?view=overview",{cache:"no-store",signal:AbortSignal.timeout(4000)});
 if(!r.ok)throw Error("State HTTP "+r.status);
 render(await r.json());
 }catch(e){
@@ -332,8 +340,9 @@ renderInverterName(null);
 $("status").textContent="Controller unreachable";
 for(const value of document.querySelectorAll("main .v:not(.gauge-reading)"))value.parentElement.classList.add("stale");
 for(const {card,note} of gauges){card.classList.add("stale");note.textContent="Controller unavailable";}
-}finally{setTimeout(tick,1000)}
+}finally{polling=false;if(!document.hidden)timer=setTimeout(tick,1000)}
 }
+document.addEventListener("visibilitychange",()=>{if(document.hidden)clearTimeout(timer);else tick()});
 tick();
 </script></body></html>
 )HTML";

@@ -131,7 +131,7 @@ device_settings::NetworkTrial network_trial;
 String language = "en";
 const char *network_notice = "";
 bool enabled = false, mdns_up = false;
-IPAddress served_ip, mdns_alias_ip;
+IPAddress served_ip, mdns_alias_ip, unit_alias_ip;
 uint32_t served_epoch = 0, mdns_at = 0, cycle_at = 0, wifi_cycles = 0;
 enum class Cycle { IDLE, DISCONNECTING, RADIO_OFF };
 Cycle cycle = Cycle::IDLE;
@@ -191,8 +191,20 @@ void start_station() {
     WiFi.begin(join.ssid, join.password);
 }
 
+const char *unit_hostname() {
+    static char name[24] = "";
+    if (!name[0]) {
+        String mac = WiFi.macAddress();
+        mac.replace(":", "");
+        mac.toLowerCase();
+        if (mac.length() != 12 || mac == "000000000000") return HOSTNAME;
+        snprintf(name, sizeof name, "%s-%s", HOSTNAME, mac.c_str() + 6);
+    }
+    return name;
+}
+
 void refresh_mdns(const IPAddress &ip, uint32_t now) {
-    if ((mdns_up && ip == mdns_alias_ip) || now - mdns_at < MDNS_RETRY_MS) return;
+    if ((mdns_up && ip == mdns_alias_ip && ip == unit_alias_ip) || now - mdns_at < MDNS_RETRY_MS) return;
     mdns_at = now;
     if (!mdns_up) {
         if (!MDNS.begin(HOSTNAME)) return;
@@ -208,6 +220,16 @@ void refresh_mdns(const IPAddress &ip, uint32_t now) {
         }
     }
 
+    const char *unit = unit_hostname();
+    if (ip != unit_alias_ip && strcmp(unit, HOSTNAME)) {
+        if (uint32_t(unit_alias_ip) && mdns_delegate_hostname_remove(unit) != ESP_OK) return;
+        unit_alias_ip = IPAddress();
+        mdns_ip_addr_t address = {};
+        address.addr.type = ESP_IPADDR_TYPE_V4;
+        address.addr.u_addr.ip4.addr = uint32_t(ip);
+        if (mdns_delegate_hostname_add(unit, &address) == ESP_OK) unit_alias_ip = ip;
+    }
+    if (ip == mdns_alias_ip) return;
     if (uint32_t(mdns_alias_ip)) {
         // Both operations run in order on the mDNS task. Remove the old address before adding the new one.
         if (mdns_delegate_hostname_remove(LEGACY_HOSTNAME) != ESP_OK) return;
@@ -924,6 +946,7 @@ void handle_device() {
           tf(console_auth::enabled()), tf(console_auth::has_token()), tf(connected));
     o.str(connected ? WiFi.SSID().c_str() : network.ssid);
     o.add(",\"ip\":"); o.str(connected ? WiFi.localIP().toString().c_str() : "");
+    o.add(",\"host\":"); o.str(connected && unit_alias_ip == WiFi.localIP() ? unit_hostname() : "");
     o.add(",\"rssi\":%d,\"testing\":%s,\"confirmable\":%s,\"seconds\":%u,\"notice\":",
           connected ? int(WiFi.RSSI()) : 0, tf(network_trial.pending()), tf(wifi_confirmable()),
           unsigned(network_trial.seconds(millis())));
@@ -1249,36 +1272,47 @@ void send_state(ControlExchange &io, bool diagnostic) {
     faults::Report report;
     listener_state(s, &report);
     const int64_t now = esp_timer_get_time();
-    const size_t n = vebus::to_json(s, now, nullptr, out, CONTROL_BODY_BYTES);
+    const bool overview = !diagnostic && io.hasArg("view") && io.arg("view") == "overview";
+    const size_t n = vebus::to_json(s, now, nullptr, out, CONTROL_BODY_BYTES, overview);
     if (!n || n >= CONTROL_BODY_BYTES || out[n - 1] != '}') {
         io.send(500, "application/json", "{\"error\":\"Controller snapshot overflow\"}");
         return;
     }
     listener_ess(view);
     Out e(out + n - 1, CONTROL_BODY_BYTES - n + 1);
-    listener_tx_json(json_fragment, sizeof json_fragment);
-    e.add(",\"rssi\":%d,\"heap\":%u,\"ip\":\"%s\",%s", (int)WiFi.RSSI(),
-          (unsigned)ESP.getFreeHeap(), WiFi.localIP().toString().c_str(), json_fragment);
-    mqtt_link::status_json(json_fragment, sizeof json_fragment);
-    e.add(",\"mqtt\":%s,\"ess\":", json_fragment);
-    status_json(view, e);
-    wifi_ap_record_t ap = {};
-    const bool associated = esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
-    int8_t tx_power = 0;
-    esp_wifi_get_max_tx_power(&tx_power);
-    wifi_bandwidth_t width = WIFI_BW_HT20;
-    const bool width_known = esp_wifi_get_bandwidth(WIFI_IF_STA, &width) == ESP_OK;
-    e.add(",\"wifi_recovery\":{\"gateway_verified\":%s,\"gateway_misses\":%u,\"radio_cycles\":%u,"
-          "\"disconnect_reason\":%u,\"disconnects\":%u,\"restart_used\":%s,"
-          "\"bssid\":\"%s\",\"channel\":%u,\"ap_security\":%d,\"tx_power_qdbm\":%d,\"width_mhz\":%u,\"link_mhz\":%u}",
-          tf(wifi_policy.confirmed()), wifi_policy.misses(), unsigned(wifi_cycles), disconnect_reason.load(),
-          disconnect_count.load(), tf(wifi_restart_cookie == WIFI_RESTART_USED),
-          associated ? WiFi.BSSIDstr().c_str() : "", unsigned(ap.primary), associated ? int(ap.authmode) : -1,
-          int(tx_power), width_known ? (width == WIFI_BW_HT20 ? 20u : 40u) : 0u, radio_guard::link_mhz());
-    listener_ac_input_json(json_fragment, sizeof json_fragment);
-    e.add(",\"ac_input\":%s", json_fragment);
-    listener_pv_json(json_fragment, sizeof json_fragment);
-    e.add(",\"pv_disable\":%s", json_fragment);
+    if (overview) {
+        e.add(",\"ctl\":{\"state\":"); e.str(view.ctl);
+        e.add("},\"ess\":{\"run\":%s,\"schedule\":%d,\"setpoint_w\":%d,\"mode_name\":",
+              tf(view.settings.enabled), view.decision.schedule, view.decision.setpoint_w);
+        e.str(ess::mode_name(view.settings.mode));
+        e.add(",\"state_name\":"); e.str(ess::state_name(view.decision.state));
+        e.add(",\"why\":"); e.str(view.decision.why);
+        e.add("}");
+    } else {
+        listener_tx_json(json_fragment, sizeof json_fragment);
+        e.add(",\"rssi\":%d,\"heap\":%u,\"ip\":\"%s\",%s", (int)WiFi.RSSI(),
+              (unsigned)ESP.getFreeHeap(), WiFi.localIP().toString().c_str(), json_fragment);
+        mqtt_link::status_json(json_fragment, sizeof json_fragment);
+        e.add(",\"mqtt\":%s,\"ess\":", json_fragment);
+        status_json(view, e);
+        wifi_ap_record_t ap = {};
+        const bool associated = esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
+        int8_t tx_power = 0;
+        esp_wifi_get_max_tx_power(&tx_power);
+        wifi_bandwidth_t width = WIFI_BW_HT20;
+        const bool width_known = esp_wifi_get_bandwidth(WIFI_IF_STA, &width) == ESP_OK;
+        e.add(",\"wifi_recovery\":{\"gateway_verified\":%s,\"gateway_misses\":%u,\"radio_cycles\":%u,"
+              "\"disconnect_reason\":%u,\"disconnects\":%u,\"restart_used\":%s,"
+              "\"bssid\":\"%s\",\"channel\":%u,\"ap_security\":%d,\"tx_power_qdbm\":%d,\"width_mhz\":%u,\"link_mhz\":%u}",
+              tf(wifi_policy.confirmed()), wifi_policy.misses(), unsigned(wifi_cycles), disconnect_reason.load(),
+              disconnect_count.load(), tf(wifi_restart_cookie == WIFI_RESTART_USED),
+              associated ? WiFi.BSSIDstr().c_str() : "", unsigned(ap.primary), associated ? int(ap.authmode) : -1,
+              int(tx_power), width_known ? (width == WIFI_BW_HT20 ? 20u : 40u) : 0u, radio_guard::link_mhz());
+        listener_ac_input_json(json_fragment, sizeof json_fragment);
+        e.add(",\"ac_input\":%s", json_fragment);
+        listener_pv_json(json_fragment, sizeof json_fragment);
+        e.add(",\"pv_disable\":%s", json_fragment);
+    }
     const float sustain_age = faults::age(report.extended_at, now);
     const bool sustain_known = report.firmware == faults::TESTED_FIRMWARE && report.valid_bits > 1 && sustain_age >= 0;
     // Native Venus mk2-dbus maps FF bit 1 to SustainMode. This is cached readback only.
@@ -1936,7 +1970,7 @@ const char *controller_request(const char *name, bool write, const cJSON *fields
 }
 
 bool local_host(const String &host) {
-    return host.equalsIgnoreCase(String(HOSTNAME) + ".local") ||
+    return host.equalsIgnoreCase(String(HOSTNAME) + ".local") || host.equalsIgnoreCase(String(unit_hostname()) + ".local") ||
            host.equalsIgnoreCase(String(LEGACY_HOSTNAME) + ".local") || host == WiFi.localIP().toString() ||
            (setup_ap && host == WiFi.softAPIP().toString());
 }
@@ -2029,10 +2063,26 @@ void begin() {
     });
     server.on("/ui/settings.css", HTTP_GET, [] { server.send_P(200, "text/css", DEVICE_CSS); });
     server.on("/ui/language.js", HTTP_GET, [] {
+        const auto *current = ui_language(language.c_str());
+        if (!current) current = ui_language("en");
+        if (!server.hasArg("lang") && !strcmp(current->code, "en")) {
+            server.sendHeader("Cache-Control", "no-store");
+            server.send_P(200, "application/javascript", current->script, current->size);
+            return;
+        }
+        const auto *requested = ui_language(server.arg("lang").c_str());
+        if (requested && server.arg("v") == requested->revision) {
+            server.sendHeader("Cache-Control", "public, max-age=31536000, immutable");
+            if (strcmp(requested->code, "en")) server.sendHeader("Content-Encoding", "gzip");
+            server.send_P(200, "application/javascript", requested->script, requested->size);
+            return;
+        }
         server.sendHeader("Cache-Control", "no-store");
-        server.send_P(200, "application/javascript", ui_language(language.c_str())->script);
+        server.sendHeader("Location", String("/ui/language.js?lang=") + current->code + "&v=" + current->revision);
+        server.send(302, "text/plain", "");
     });
-    server.on("/ui/translate.js", HTTP_GET, [] { server.send_P(200, "application/javascript", UI_TRANSLATE_JS); });
+    // Older pages may still request this after the locale bundle.
+    server.on("/ui/translate.js", HTTP_GET, [] { server.send(200, "application/javascript", ""); });
     server.on("/login", HTTP_GET, [] {
         if (!console_auth::enabled()) { redirect("/setup"); return; }
         if (console_auth::access(server.header("Cookie"), "", millis()) == console_auth::Access::SESSION) {
