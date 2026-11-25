@@ -169,11 +169,37 @@ enum wl_status_t { WL_IDLE_STATUS, WL_CONNECTED = 3, WL_DISCONNECTED = 6 };
 enum wifi_mode_t { WIFI_MODE_NULL, WIFI_MODE_STA, WIFI_MODE_AP, WIFI_MODE_APSTA };
 #define WIFI_OFF WIFI_MODE_NULL
 #define WIFI_STA WIFI_MODE_STA
+#define WIFI_AP_STA WIFI_MODE_APSTA
+#define WIFI_SCAN_RUNNING -1
 enum wifi_phy_mode_t { WIFI_PHY_MODE_HT20 = 3, WIFI_PHY_MODE_HT40 };
 extern "C" esp_err_t __wrap_esp_wifi_start();
 enum wifi_ps_type_t { WIFI_PS_NONE, WIFI_PS_MIN_MODEM };
-enum wifi_interface_t { WIFI_IF_STA };
+enum wifi_interface_t { WIFI_IF_STA, WIFI_IF_AP };
+enum { WIFI_AUTH_OPEN, WIFI_AUTH_WPA2_PSK = 3, WIFI_CIPHER_TYPE_CCMP = 4, WIFI_COUNTRY_POLICY_MANUAL = 1 };
+struct wifi_config_t {
+    struct { uint8_t ssid[32], password[64], ssid_len, channel, max_connection; int authmode, pairwise_cipher, beacon_interval; } ap;
+};
+struct wifi_country_t { char cc[3]; uint8_t schan, nchan; int8_t max_tx_power; int policy; };
+inline wifi_config_t &host_ap_config() { static wifi_config_t c = {}; return c; }
+inline esp_err_t esp_wifi_set_config(int iface, const wifi_config_t *c) {
+    if (iface == WIFI_IF_AP) {
+        host_ap_config() = *c;
+        if (host::radio_fault == "ap-config-open") host_ap_config().ap.authmode = WIFI_AUTH_OPEN;
+        if (host::radio_fault == "ap-key-ignored") host_ap_config().ap.password[0] = 0;
+    }
+    return ESP_OK;
+}
+inline esp_err_t esp_wifi_get_config(int, wifi_config_t *c) { *c = host_ap_config(); return ESP_OK; }
+inline wifi_country_t &host_country_config() { static wifi_country_t c = {}; return c; }
+inline esp_err_t esp_wifi_get_country(wifi_country_t *c) { *c = host_country_config(); return ESP_OK; }
+inline esp_err_t esp_wifi_set_country(const wifi_country_t *c) {
+    if (host::radio_fault == "country-fails") return ESP_FAIL;
+    if (host::radio_fault != "ap-country-ignored") host_country_config() = *c;
+    host_country_config().max_tx_power = 20; // read-only SDK field; setter cannot change the TX cap
+    host::country = c->cc; return ESP_OK;
+}
 enum wifi_bandwidth_t { WIFI_BW_HT20 = 1, WIFI_BW_HT40 };
+inline int &host_ap_width() { static int w = WIFI_BW_HT40; return w; }
 #define WIFI_PROTOCOL_11B 1
 #define WIFI_PROTOCOL_11G 2
 #define WIFI_PROTOCOL_11N 4
@@ -197,22 +223,32 @@ inline esp_err_t esp_wifi_set_max_tx_power(int8_t v) {
 inline esp_err_t esp_wifi_get_max_tx_power(int8_t *p) { *p = int8_t(host::tx_qdbm); return 0; }
 inline esp_err_t esp_wifi_set_country_code(const char *c, bool follow_ap) {
     if (host::radio_fault == "country-fails") return ESP_FAIL;
+    if (host::radio_fault != "ap-country-ignored") {
+        auto &country = host_country_config(); memcpy(country.cc, "DE", 3);
+        country.schan = 1; country.nchan = 13; country.policy = WIFI_COUNTRY_POLICY_MANUAL;
+        country.max_tx_power = 20;
+    }
     host::country = follow_ap ? "follows the access point" : c;
     host::tx_qdbm = 80;  // the SDK default
     return 0;
 }
 inline esp_err_t esp_wifi_get_protocol(int, uint8_t *p) { *p = 0; return 0; }
 inline esp_err_t esp_wifi_set_protocol(int, uint8_t) { return 0; }
+inline esp_err_t esp_wifi_set_mode(wifi_mode_t m) {
+    if (m == WIFI_MODE_APSTA && host::radio_started && host::tx_qdbm > 60) return ESP_FAIL;
+    host::mode = m; return ESP_OK;
+}
 inline esp_err_t esp_wifi_get_mode(wifi_mode_t *p) { *p = wifi_mode_t(host::mode); return 0; }
-inline esp_err_t esp_wifi_get_bandwidth(int, wifi_bandwidth_t *p) {
+inline esp_err_t esp_wifi_get_bandwidth(int iface, wifi_bandwidth_t *p) {
     if (host::radio_fault == "width-unreadable") return ESP_FAIL;
-    *p = wifi_bandwidth_t(host::width);
+    *p = wifi_bandwidth_t(iface == WIFI_IF_AP ? host_ap_width() : host::width);
     return 0;
 }
-inline esp_err_t esp_wifi_set_bandwidth(int, wifi_bandwidth_t v) {
+inline esp_err_t esp_wifi_set_bandwidth(int iface, wifi_bandwidth_t v) {
     if (host::radio_fault == "width-fails") return ESP_FAIL;
     if (host::radio_started) host::width_changed_live = true;
-    if (host::radio_fault != "width-ignored") host::width = v;
+    if (iface == WIFI_IF_AP) { if (host::radio_fault != "ap-width-ignored") host_ap_width() = v; }
+    else if (host::radio_fault != "width-ignored") host::width = v;
     return 0;
 }
 inline esp_err_t esp_wifi_stop() { host::radio_started = false; return 0; }
@@ -226,7 +262,7 @@ struct HostWiFi {
         if (m == WIFI_MODE_NULL) {
             host::mode = m;
             host::radio_started = false;
-            host::width = WIFI_BW_HT40;
+            host::width = WIFI_BW_HT40; host_ap_width() = WIFI_BW_HT40;
             host::tx_qdbm = 80;
             host::country.clear();
             return true;
@@ -239,15 +275,25 @@ struct HostWiFi {
     void setSleep(bool) {}
     void setAutoReconnect(bool) {}
     void begin(const char *ssid, const char *) {
-        if (!mode(WIFI_MODE_STA)) return;  // enableSTA(true)
+        if (!mode(host::ap_active ? WIFI_MODE_APSTA : WIFI_MODE_STA)) return;
         host::joined_width = host::width;
         host::joined_qdbm = host::tx_qdbm;
         ++host::joins;
         host::joined = ssid;
     }
     bool disconnect(bool = false, bool = false) { return true; }
+    bool softAP(const char *, const char *, int, bool, int) { host::ap_active = true; return true; }
+    bool softAPdisconnect(bool) { host::ap_active = false; host::mode = WIFI_MODE_STA; return true; }
+    IPAddress softAPIP() const { return IPAddress(192,168,4,1); }
+    int scanComplete() { return -2; }
+    int scanNetworks(bool) { return -1; }
+    void scanDelete() {}
+    String SSID(int) const { return "testnet"; }
+    int RSSI(int) const { return -50; }
+    int encryptionType(int) const { return WIFI_AUTH_WPA2_PSK; }
     wl_status_t status() const { return host::wifi_up ? WL_CONNECTED : WL_DISCONNECTED; }
-    IPAddress localIP() const { return IPAddress(192, 168, 4, 20); }
+    IPAddress localIP() const { return IPAddress(host::sta_ip); }
+    IPAddress subnetMask() const { return IPAddress(255,255,255,0); }
     IPAddress gatewayIP() const { return IPAddress(192, 168, 4, 1); }
     String SSID() const { return "testnet"; }
     String BSSIDstr() const { return "00:00:00:00:00:00"; }

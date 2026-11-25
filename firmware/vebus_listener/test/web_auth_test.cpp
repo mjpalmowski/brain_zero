@@ -24,6 +24,9 @@ std::map<std::string, std::vector<uint8_t>> nvs;
 bool nvs_fails = false;
 uint32_t remote_ip = 192 | 168 << 8 | 4 << 16 | 50u << 24;
 bool radio_fails = false;
+bool ap_active = false;
+uint32_t local_ip = 192 | 168 << 8 | 4 << 16 | 20u << 24;
+uint32_t sta_ip = 192 | 168 << 8 | 4 << 16 | 20u << 24;
 std::string radio_fault;
 bool radio_started = false, width_changed_live = false;
 int width = WIFI_BW_HT40, mode = 0, width_at_start = 0, joined_width = 0, joined_qdbm = 0;
@@ -73,6 +76,7 @@ bool listener_battery_input_message(const char *, size_t, bool, int64_t, const c
     return true;
 }
 void listener_battery_input_connection(bool) {}
+const char *listener_time_zone(bool &manual) { manual = false; return "Europe/London"; }
 bool listener_restart(char *why, size_t cap) {
     if (restart_busy) {
         snprintf(why, cap, "busy");
@@ -88,6 +92,7 @@ bool authorized(const char *) { return true; }  // so that the test reaches the 
 #endif
 }
 namespace firmware_release_job {
+bool busy() { return false; }
 void poll(const char *(*)()) {}
 }
 namespace battery_ble {
@@ -210,7 +215,7 @@ bool refused(const Result &r) { return !r.ran && !r.upload_ran && (r.code == 401
 bool is_public(const std::string &path) {
     static const char *const PATHS[] = {
         "/brand/brain-zero.svg", "/brand/brain-zero-dark.svg", "/brand/brain-zero-icon.svg", "/brand/brand.css",
-        "/ui/settings.css", "/ui/language.js", "/ui/translate.js", "/login", "/logout", "/setup"};
+        "/ui/settings.css", "/ui/language.js", "/ui/translate.js", "/login", "/logout", "/setup", "/api/onboarding"};
     for (const char *p : PATHS)
         if (path == p) return true;
     return false;
@@ -594,10 +599,11 @@ void product(const std::string &mode) {
         check(host::joined == "testnet", "with a password the unit joins the owner's network");
         check(web::reset_password(), "service reset works");
         run_loop(40);
-        check(host::joined == SETUP_SSID, "without a password it leaves the everyday network at once");
+        check(host::ap_active, "without a password it opens its protected setup AP");
         return;
     }
-    check(host::joined == SETUP_SSID, "AUM-5-2: without a password it joins only its setup network");
+    check(host::ap_active && host::joins == 0, "AUM-5-2: without a password it opens setup AP and joins no network");
+    host::local_ip = uint32_t(IPAddress(192,168,4,1));
     if (mode != "product-new") return;
 
     check(get("/mcp").code == 404, "GEC-3: the product build has no MCP service");
@@ -663,21 +669,68 @@ void product(const std::string &mode) {
     check(!factory_data::setup_network(setup), "a damaged factory record is not used");
 }
 
+void qr_setup() {
+    host::sta_ip = uint32_t(IPAddress(192,168,68,20));
+    check(host::ap_active && !host::joins, "factory setup creates AP without joining stale station credentials");
+    host::local_ip = uint32_t(WiFi.softAPIP());
+    check(contains(get("/api/onboarding").body, SETUP_SSID), "QR identity names this factory label");
+    host::local_ip = uint32_t(WiFi.localIP());
+    check(get("/api/onboarding").code == 404, "public setup identity is AP-interface only");
+    check(post("/setup", {{"password", PASSWORD}}).code == 403, "unclaimed device cannot be claimed through STA");
+    host::local_ip = uint32_t(WiFi.softAPIP());
+    Result r = post("/setup", {{"password", PASSWORD}});const std::string cookie = r.cookie();
+    check(r.code == 200 && !cookie.empty(), "owner claims setup over protected AP");
+    check(get("/api/device/wifi/scan").code == 401, "network scan requires owner sign-in");
+    check(get("/api/device/wifi/scan", cookie).code == 200, "owner can request asynchronous network scan");
+    host::wifi_up = false;
+    check(post("/api/device/wifi", {{"ssid","testnet"},{"password","wrong-password"}},cookie).code == 200, "bad-key trial accepted");
+    run_loop(95);
+    check(host::ap_active && !host::nvs.count("brain-ui/wifi"), "failed trial retains AP and stores no new network");
+    check(contains(get("/api/device",cookie).body,"Previous Wi-Fi network restored."), "failed trial exposes recoverable status");
+    host::wifi_up = true;
+    check(post("/api/device/wifi", {{"ssid","testnet"},{"password","correct-password"}},cookie).code == 200, "second trial works without reset");
+    run_loop(1);
+    check(post("/api/device/wifi/keep",{},cookie).code == 409, "AP client cannot falsely confirm home reachability");
+    check(!host::nvs.count("brain-ui/wifi"), "unconfirmed network stays out of NVS");
+    host::local_ip = uint32_t(WiFi.localIP());
+    check(post("/api/device/wifi/keep",{},cookie).code == 409, "AP peer cannot confirm merely by addressing the station IP");
+    host::remote_ip = uint32_t(IPAddress(192,168,68,50));
+    check(post("/api/device/wifi/keep",{},cookie).code == 200, "home-interface confirmation saves network");
+    check(host::nvs.count("brain-ui/wifi"), "confirmed network persists");
+    run_loop(2);
+    check(!host::ap_active && host::mode == WIFI_MODE_STA, "setup AP closes only after successful home confirmation");
+    check(get("/api/onboarding").code == 404, "setup identity closes with AP");
+    check(post("/api/device/wifi/forget", {{"confirm","FORGET"}}).code == 401, "forget requires owner session");
+    check(post("/api/device/wifi/forget", {}, cookie).code == 400 && host::nvs.count("brain-ui/wifi"), "unconfirmed forget preserves credentials");
+    restart_busy = true;
+    check(post("/api/device/wifi/forget", {{"confirm","FORGET"}}, cookie).code == 409 && host::nvs.count("brain-ui/wifi"), "busy restart preserves network");
+    restart_busy = false;
+    const auto previous_restarts = restarts;
+    check(post("/api/device/wifi/forget", {{"confirm","FORGET"}}, cookie).code == 200 && restarts == previous_restarts + 1, "forget queues the controller restart");
+    check(!host::nvs.count("brain-ui/wifi"), "forget removes saved Wi-Fi before acknowledging");
+    check(web::password_set(), "forget retains the owner password");
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
     const std::string mode = argc > 1 ? argv[1] : "lifecycle";
-    if (mode != "no-wifi" && mode != "product-new") store_wifi();
-    if (mode.compare(0, 7, "product") == 0) program_unit();
+    const bool qr = mode == "qr-setup" || mode.compare(0,9,"ap-fault:") == 0;
+    if (mode != "no-wifi" && mode != "product-new" && !qr) store_wifi();
+    if (mode.compare(0, 7, "product") == 0 || qr) program_unit();
     if (mode == "product-configured") existing_password();
     if (mode == "planted-token") planted_token_seed();
     if (mode == "existing-password") existing_password();
     host::radio_fails = mode == "radio-fails";
     if (mode.compare(0, 6, "fault:") == 0) host::radio_fault = mode.substr(6);
+    if (mode.compare(0,9,"ap-fault:") == 0) host::radio_fault = mode.substr(9);
     web::begin();
     mqtt_link::begin(ha::Settings());
 
-    if (mode == "lifecycle") {
+    if (mode == "qr-setup") { qr_setup();
+    } else if (mode.compare(0,9,"ap-fault:") == 0) {
+        check(!host::radio_started && !host::ap_active, "AP does not start when key, width or initial country limits fail");
+    } else if (mode == "lifecycle") {
         factory_state();
         mqtt_before_setup();
         configured(setup());

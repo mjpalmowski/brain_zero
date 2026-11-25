@@ -81,6 +81,7 @@ def build(bluetooth=False):
                  "    return nullptr;\n}\n")
     parts.append('#define BRAIN_ZERO_LANGUAGE_OPTIONS R"LANG(' + "".join(options) + ')LANG"\n')
     localizer = (ASSETS / "ui-localize.js").read_text(encoding="utf-8")
+    localizer += "\n" + (ASSETS / "password-visibility.js").read_text(encoding="utf-8")
     localizer = localizer.replace("/*BRAIN_ZERO_MESSAGE_KEYS*/[]", compact(keys))
     localizer = localizer.replace("/*BRAIN_ZERO_BACKEND_PATTERNS*/[]", compact(patterns))
     assert ')LANG"' not in localizer

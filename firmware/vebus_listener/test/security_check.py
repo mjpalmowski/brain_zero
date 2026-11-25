@@ -125,7 +125,7 @@ def mdns_functions(text):
 def unused_vulnerable_apis():
     banned = {"server.authenticate(": "GHSA-w887-pg2w-mfj2, CVE-2026-42855", "serveStatic(": "GHSA-vqp8-ppw3-8mc7",
               "NBNS.begin": "CVE-2026-41429", "esp_now_init": "CVE-2025-52471", "esp_wifi_wps_enable": "CVE-2026-25532",
-              "softAP(": "new radio mode: assess before use", "cJSONUtils_": "CVE-2025-57052", "cJSON_Compare(": "CVE-2026-67216",
+              "cJSONUtils_": "CVE-2025-57052", "cJSON_Compare(": "CVE-2026-67216",
               "enableLongRange(": "long range is not certified", "esp_wifi_restore(": "restores 40 MHz",
               "esp_wifi_set_mode(": "only a start of the radio applies the limits",
               "WIFI_CHANNEL_WIDTH_20": "20 MHz is not a build option"}
@@ -133,7 +133,7 @@ def unused_vulnerable_apis():
     for path in SRC.glob("*.[ch]*"):
         text = path.read_text(encoding="utf-8")
         for call, why in banned.items():
-            if call in text:
+            if call in text and not (call == "esp_wifi_set_mode(" and path.name == "radio_guard.cpp"):
                 print(f"FAIL {path.name} uses {call}: {why}")
                 ok = False
     print(f"unused APIs: {len(banned)} checks" + ("" if ok else ", failed"))
@@ -141,11 +141,20 @@ def unused_vulnerable_apis():
 
 
 def wired_in():
+    web = (SRC / "web.cpp").read_text(encoding="utf-8")
     main_cpp = (SRC / "main.cpp").read_text(encoding="utf-8").replace("\r\n", "\n")
     release = (SRC / "firmware_release.cpp").read_text(encoding="utf-8")
     ini = (FW / "platformio.ini").read_text(encoding="utf-8")
     width_setters = [p.name for p in SRC.glob("*.[ch]*") if "esp_wifi_set_bandwidth(" in p.read_text(encoding="utf-8")]
     facts = {
+        "AP is enabled only after the real power cap": (SRC / "radio_guard.cpp").read_text().index("result = esp_wifi_set_max_tx_power") < (SRC / "radio_guard.cpp").read_text().index("result = esp_wifi_set_mode(mode)"),
+        "setup AP config is checked before radio start": "!ap_config_ok()" in (SRC / "radio_guard.cpp").read_text() and (SRC / "radio_guard.cpp").read_text().index("!ap_config_ok() || !width_ok(WIFI_IF_AP)") < (SRC / "radio_guard.cpp").read_text().index("result = __real_esp_wifi_start()"),
+        "owner claim and confirmation bind to their network interfaces": all(check in web for check in (
+            "setup_ap && server.client().localIP() != WiFi.softAPIP()",
+            "if (!on_home_interface())",
+            "server.client().localIP() == WiFi.localIP()",
+            "(peer & ap_mask) != (uint32_t(WiFi.softAPIP()) & ap_mask)",
+        )),
         "every start of the radio passes the guard":
             any(line.strip() == "-Wl,--wrap=esp_wifi_start" for line in ini.splitlines()),
         "only the guard sets the channel width": width_setters == ["radio_guard.cpp"],

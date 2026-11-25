@@ -20,6 +20,7 @@ a{color:var(--a)}p{margin:6px 0 12px}.note,small{color:var(--muted)}.actions{dis
 dl{display:grid;grid-template-columns:minmax(105px,auto) 1fr;gap:3px 10px;margin:8px 0 14px}dd{margin:0;overflow-wrap:anywhere}
 .advanced{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}.advanced summary{cursor:pointer;font-weight:600}
 [hidden]{display:none!important}output{display:block;margin-top:6px;overflow-wrap:anywhere}#token-value{font:14px monospace;direction:ltr;user-select:all}
+form label.bz-password-toggle{display:inline-flex;align-items:center;gap:.45em;width:max-content;min-height:28px}
 )CSS";
 
 static const char DEVICE_HTML[] PROGMEM =
@@ -33,14 +34,16 @@ R"HTML(
 <label>Wi-Fi network (SSID)<input name="ssid" maxlength="32" required spellcheck="false" dir="auto"></label>
 <label>Wi-Fi password<input name="password" type="password" maxlength="64" autocomplete="new-password"></label>
 <small>Leave the password blank to keep it for the current network. Reopen <a href="http://brain-zero.local/settings">brain-zero.local</a> after switching Wi-Fi.</small>
-<button>Test connection</button>
+<button id="wifi-test">Test connection</button>
+<button type="button" id="wifi-keep" disabled>Save</button>
 </form>
 <div id="wifi-trial" hidden>
 <p>Keep this network within 90 seconds, or the previous network will be restored.</p>
 <p id="wifi-seconds" role="status"></p>
-<div class="actions"><button id="wifi-keep">Keep network</button><button id="wifi-revert">Restore previous network</button></div>
+<button id="wifi-revert">Restore previous network</button>
 </div>
 <output id="wifi-message" role="status"></output>
+<button type="button" id="wifi-forget" hidden>Forget Wi-Fi network</button>
 )HTML"
 #ifdef BRAIN_ZERO_BLE
 R"HTML(<h3>MQTT</h3><p><a href="/settings/mqtt">MQTT and Home Assistant</a></p><h3>Batteries</h3><p><a href="/settings/battery">Bluetooth batteries and charge limits</a></p></section>
@@ -108,9 +111,12 @@ async function api(path,data){
 function paint(j){
   $('wifi-current').textContent=j.wifi.connected?j.wifi.ssid:tr('Not connected');
   $('ip').textContent=j.wifi.ip||'–';
-  $('wifi').hidden=j.wifi.testing;
+  fields('wifi').ssid.disabled=fields('wifi').password.disabled=$('wifi-test').disabled=j.wifi.testing;
+  if(j.wifi.confirmable)fields('wifi').ssid.value=j.wifi.ssid;
   $('wifi-trial').hidden=!j.wifi.testing;
-  $('wifi-keep').disabled=!j.wifi.confirmable;
+  $('wifi-keep').disabled=!j.wifi.can_save;
+  $('wifi-forget').hidden=!j.wifi.can_forget;
+  $('wifi-forget').disabled=j.wifi.testing;
   $('wifi-seconds').textContent=window.bzFormat?.('{seconds} s',{seconds:j.wifi.seconds})??j.wifi.seconds+' s';
   if(j.wifi.notice)write('wifi',j.wifi.notice);
   savedTimeZone={mode:j.time_zone_mode,name:j.time_zone||''};
@@ -161,15 +167,23 @@ async function refresh(){if(reading||document.hidden)return;reading=true;
   try{paint(await api(''))}catch{if(!loaded)write('wifi','Controller unavailable.')}
   finally{reading=false}}
 function form(id, fn){$(id).addEventListener('submit',async e=>{e.preventDefault();const button=$(id).querySelector('button');button.disabled=true;
-  try{await fn(fields(id))}catch(e){write(id,e.message)}finally{button.disabled=false}})}
+  try{await fn(fields(id))}catch(e){write(id,e.message)}finally{button.disabled=id==='wifi'&&fields('wifi').ssid.disabled}})}
 form('wifi',async f=>{
   await api('/wifi',{ssid:f.ssid.value,password:f.password.value});
   f.password.value='';
   write('wifi','Connecting to the new network. Reopen Settings from the new network to keep it.');
+  await refresh();
 });
 async function wifiAction(path){try{await api('/wifi/'+path,{});await refresh()}catch(e){write('wifi',e.message)}}
 $('wifi-keep').onclick=()=>wifiAction('keep');
 $('wifi-revert').onclick=()=>wifiAction('revert');
+$('wifi-forget').onclick=async()=>{
+  if(!confirm(tr('Forget the saved Wi-Fi network and reconnect using the QR code on the label?')+'\n'+tr('Restart brain_zero? Local control will pause briefly.')))return;
+  $('wifi-forget').disabled=true;
+  try{await api('/wifi/forget',{confirm:'FORGET'});fields('wifi').ssid.value=fields('wifi').password.value='';
+    $('wifi-forget').hidden=true;write('wifi','Reconnect using the QR code on the label.');}
+  catch(e){write('wifi',e.message);await refresh()}
+};
 form('password',async f=>{
   if(f.password.value!==f.confirm.value)throw Error('Passwords do not match');
   await api('/password',{current:f.current.value,password:f.password.value});

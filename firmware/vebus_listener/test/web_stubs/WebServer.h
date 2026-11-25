@@ -25,6 +25,7 @@ class WiFiClient {
     void flush() {}
     void stop() {}
     IPAddress remoteIP() const { return IPAddress(host::remote_ip); }
+    IPAddress localIP() const { return IPAddress(host::local_ip); }
 };
 
 class WebServer {

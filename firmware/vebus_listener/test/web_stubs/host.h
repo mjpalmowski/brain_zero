@@ -36,6 +36,9 @@ extern uint32_t remote_ip;  // who is asking
 extern bool radio_fails;
 extern std::string radio_fault;
 extern bool radio_started, width_changed_live;
+extern bool ap_active;
+extern uint32_t local_ip;
+extern uint32_t sta_ip;
 extern int width, mode, width_at_start, joined_width, joined_qdbm;
 extern int tx_qdbm;
 extern std::string country;

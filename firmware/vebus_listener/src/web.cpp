@@ -123,6 +123,10 @@ constexpr uint32_t MDNS_RETRY_MS = 5000;
 WebServer server(80);
 Preferences ui_prefs;
 device_settings::Network network, candidate;
+device_settings::Network setup_network;
+bool setup_ap = false;
+bool wifi_forget_pending = false;
+uint32_t setup_close_at = 0;
 device_settings::NetworkTrial network_trial;
 String language = "en";
 const char *network_notice = "";
@@ -151,6 +155,17 @@ EssView view;  // handlers run on the Arduino loop task only
 
 void start_station() {
     WiFi.setHostname(HOSTNAME);
+    if (setup_ap) {
+        if (!radio_guard::setup_network(setup_network.ssid, setup_network.password) ||
+            !WiFi.mode(WIFI_AP_STA) || !radio_guard::holds() ||
+            !WiFi.softAP(setup_network.ssid, setup_network.password, 1, false, 3) || !radio_guard::holds()) {
+            WiFi.mode(WIFI_OFF);
+            return;
+        }
+        WiFi.setSleep(false);
+        if (network_trial.testing()) WiFi.begin(candidate.ssid, candidate.password);
+        return;
+    }
     // Starting the radio applies the limits (radio_guard.cpp). No joining unless they hold.
     if (!WiFi.mode(WIFI_STA) || !radio_guard::holds()) {
         WiFi.mode(WIFI_OFF);
@@ -843,6 +858,9 @@ void save_console_password(security_log::Event event) {
 // The only write that works without a password, and only until the first one is stored.
 void handle_setup() {
     if (!firmware_host() || !same_origin()) { console_error(403, "Open the controller using its local address."); return; }
+    if (setup_ap && server.client().localIP() != WiFi.softAPIP()) {
+        console_error(403, "Join this controller's setup Wi-Fi first."); return;
+    }
     if (console_auth::enabled()) { console_error(409, "Sign in to the Remote Console."); return; }
     save_console_password(security_log::Event::PASSWORD_SET);
 }
@@ -885,8 +903,17 @@ bool wifi_confirmable() {
     return network_trial.testing() && network_trial.seconds(millis()) && cycle == Cycle::IDLE &&
            WiFi.status() == WL_CONNECTED && uint32_t(WiFi.localIP()) && WiFi.SSID() == candidate.ssid;
 }
+bool on_home_interface() {
+    if (!setup_ap) return true;
+    const uint32_t peer = uint32_t(server.client().remoteIP());
+    const uint32_t station_mask = uint32_t(WiFi.subnetMask());
+    const uint32_t ap_mask = uint32_t(IPAddress(255,255,255,0));
+    return server.client().localIP() == WiFi.localIP() && station_mask &&
+           (peer & station_mask) == (uint32_t(WiFi.localIP()) & station_mask) &&
+           (peer & ap_mask) != (uint32_t(WiFi.softAPIP()) & ap_mask);
+}
 void handle_device() {
-    char json[640];
+    char json[800];
     Out o(json, sizeof json);
     const bool connected = WiFi.status() == WL_CONNECTED && uint32_t(WiFi.localIP());
     o.add("{\"ok\":true,\"language\":"); o.str(language.c_str());
@@ -900,13 +927,20 @@ void handle_device() {
     o.add(",\"rssi\":%d,\"testing\":%s,\"confirmable\":%s,\"seconds\":%u,\"notice\":",
           connected ? int(WiFi.RSSI()) : 0, tf(network_trial.pending()), tf(wifi_confirmable()),
           unsigned(network_trial.seconds(millis())));
-    o.str(network_notice); o.add("}}");
+    o.str(network_notice);
+    o.add(",\"can_save\":%s,\"can_forget\":%s},\"setup_mode\":%s,\"setup_ssid\":",
+          tf(wifi_confirmable() && on_home_interface()), tf(setup_network.ssid[0] && ui_prefs.isKey("wifi")), tf(setup_ap));
+    o.str(setup_network.ssid);
+    const uint32_t ap_mask = uint32_t(IPAddress(255,255,255,0));
+    const bool via_setup = setup_ap && (uint32_t(server.client().remoteIP()) & ap_mask) ==
+        (uint32_t(WiFi.softAPIP()) & ap_mask);
+    o.add(",\"via_setup\":%s}", tf(via_setup));
     server.sendHeader("Cache-Control", "no-store");
     server.send(200, "application/json", json);
 }
 void handle_network_test() {
     if (!firmware_host()) { console_error(403, "Open the controller using its local address."); return; }
-    if (network_trial.pending() || cycle != Cycle::IDLE || restart_shutdown) {
+    if (network_trial.pending() || cycle != Cycle::IDLE || restart_shutdown || wifi_forget_pending) {
         console_error(409, "A connection test is already in progress."); return;
     }
     const String ssid = server.arg("ssid");
@@ -932,6 +966,9 @@ void handle_network_test() {
 }
 void handle_network_keep() {
     if (!firmware_host() || !wifi_confirmable()) { console_error(409, "Connect to the new network before keeping it."); return; }
+    if (!on_home_interface()) {
+        console_error(409, "Reconnect your phone to the home Wi-Fi before keeping it."); return;
+    }
     if (ui_prefs.putBytes("wifi", &candidate, sizeof candidate) != sizeof candidate) {
         console_error(500, "Could not save settings."); return;
     }
@@ -940,7 +977,55 @@ void handle_network_keep() {
     network_trial.confirm();
     security_log::add(security_log::Event::WIFI_CHANGED);
     network_notice = "Wi-Fi settings saved.";
+    if (setup_ap) setup_close_at = millis() + 1500; // finish the HTTP reply before removing setup Wi-Fi
     console_ok();
+}
+
+void handle_onboarding_identity() {
+    if (!setup_ap || !firmware_host() || server.client().localIP() != WiFi.softAPIP()) {
+        console_error(404, "Setup Wi-Fi is not active."); return;
+    }
+    char json[240]; Out o(json, sizeof json);
+    o.add("{\"product\":\"brain_zero\",\"setup_ssid\":"); o.str(setup_network.ssid);
+    o.add(",\"claimed\":%s}", tf(console_auth::enabled()));
+    server.sendHeader("Cache-Control", "no-store"); server.send(200, "application/json", json);
+}
+
+void handle_network_forget() {
+    if (server.arg("confirm") != "FORGET") { console_error(400, "Awaiting confirmation"); return; }
+    if (!setup_network.ssid[0]) { console_error(409, "Setup Wi-Fi is not active."); return; }
+    if (network_trial.pending()) { console_error(409, "A connection test is already in progress."); return; }
+    if (firmware_release_job::busy() || firmware_ota::status().trial) {
+        console_error(409, "Finish the current firmware update first."); return;
+    }
+    char why[120];
+    if (!listener_restart(why, sizeof why)) { console_error(409, why); return; }
+    if (ui_prefs.isKey("wifi") && !ui_prefs.remove("wifi")) { console_error(500, "Could not save settings."); return; }
+    wifi_forget_pending = true;
+    security_log::add(security_log::Event::WIFI_CHANGED);
+    console_ok();
+}
+void handle_network_scan() {
+    if (network_trial.pending()) { console_error(409, "Finish the connection test first."); return; }
+    const int count = WiFi.scanComplete();
+    if (count == WIFI_SCAN_RUNNING) { server.send(200, "application/json", "{\"scanning\":true}"); return; }
+    if (count < 0) {
+        WiFi.scanNetworks(true);
+        server.send(200, "application/json", "{\"scanning\":true}"); return;
+    }
+    Out o(control_body, CONTROL_BODY_BYTES); o.add("{\"scanning\":false,\"networks\":[");
+    unsigned added = 0;
+    for (int i = 0; i < count && added < 12; ++i) {
+        const String ssid = WiFi.SSID(i);
+        if (!ssid.length()) continue;
+        bool duplicate = false;
+        for (int j = 0; j < i; ++j) if (WiFi.SSID(j) == ssid) duplicate = true;
+        if (duplicate) continue;
+        o.add("%s{\"ssid\":", added++ ? "," : ""); o.str(ssid.c_str());
+        o.add(",\"rssi\":%d,\"secure\":%s}", WiFi.RSSI(i), tf(WiFi.encryptionType(i) != WIFI_AUTH_OPEN));
+    }
+    o.add("]}"); WiFi.scanDelete();
+    server.sendHeader("Cache-Control", "no-store"); server.send(200, "application/json", control_body);
 }
 void handle_network_revert() {
     if (!firmware_host() || !network_trial.pending()) { console_error(409, "There is no connection test."); return; }
@@ -1852,7 +1937,8 @@ const char *controller_request(const char *name, bool write, const cJSON *fields
 
 bool local_host(const String &host) {
     return host.equalsIgnoreCase(String(HOSTNAME) + ".local") ||
-           host.equalsIgnoreCase(String(LEGACY_HOSTNAME) + ".local") || host == WiFi.localIP().toString();
+           host.equalsIgnoreCase(String(LEGACY_HOSTNAME) + ".local") || host == WiFi.localIP().toString() ||
+           (setup_ap && host == WiFi.softAPIP().toString());
 }
 
 void begin() {
@@ -1864,10 +1950,13 @@ void begin() {
     device_settings::Network saved;
     device_settings::Network setup;
     const bool programmed = factory_data::setup_network(setup);
+    setup_network = setup;
+    const bool saved_network = ui_prefs.getBytesLength("wifi") == sizeof saved &&
+        ui_prefs.getBytes("wifi", &saved, sizeof saved) == sizeof saved && device_settings::valid(saved);
+    setup_ap = programmed && (!console_auth::enabled() || !saved_network);
     if (programmed && !console_auth::enabled()) {
         network = setup;  // AUM-5-2: the password is chosen on the owner's setup network, nowhere else
-    } else if (ui_prefs.getBytesLength("wifi") == sizeof saved &&
-        ui_prefs.getBytes("wifi", &saved, sizeof saved) == sizeof saved && device_settings::valid(saved)) {
+    } else if (saved_network) {
         network = saved;
     } else if (programmed) {
         network = setup;
@@ -1961,6 +2050,7 @@ void begin() {
         server.send_P(200, "text/html", SETUP_HTML);
     });
     server.on("/setup", HTTP_POST, handle_setup);
+    server.on("/api/onboarding", HTTP_GET, handle_onboarding_identity);
     server.on("/logout", HTTP_POST, handle_logout);
     private_route("/settings", HTTP_GET, [] {
         server.sendHeader("Cache-Control", "no-store");
@@ -1976,9 +2066,11 @@ void begin() {
     private_route("/api/device/password", HTTP_POST, handle_console_password);
     private_route("/api/device/token", HTTP_POST, handle_console_token);
     private_route("/api/device/wifi", HTTP_POST, handle_network_test);
+    private_route("/api/device/wifi/scan", HTTP_GET, handle_network_scan);
     private_route("/api/device/log", HTTP_GET, handle_security_log);
     private_route("/api/device/erase", HTTP_POST, handle_erase);
     private_route("/api/device/wifi/keep", HTTP_POST, handle_network_keep);
+    private_route("/api/device/wifi/forget", HTTP_POST, handle_network_forget);
     private_route("/api/device/wifi/revert", HTTP_POST, handle_network_revert);
     private_route("/", HTTP_GET, handle_root);
     private_route("/diagnostics",HTTP_GET,[]{server.send_P(200,"text/html",DIAGNOSTICS_HTML);});
@@ -2090,6 +2182,31 @@ void loop() {
     firmware_release_job::poll(listener_firmware_problem);
     if (!enabled) return;
     const uint32_t now = millis();
+    if (setup_ap && !restart_shutdown) {
+        const auto action = network_trial.tick(now);
+        if (action != device_settings::NetworkTrial::Action::NONE) {
+            WiFi.setAutoReconnect(false); WiFi.disconnect(false);
+            if (action == device_settings::NetworkTrial::Action::JOIN) {
+                WiFi.begin(candidate.ssid, candidate.password);
+            } else {
+                candidate = {}; network_notice = "Previous Wi-Fi network restored.";
+            }
+        }
+        if (setup_close_at && int32_t(now - setup_close_at) >= 0) {
+            setup_close_at = 0; setup_ap = false; stop_http();
+            WiFi.softAPdisconnect(true);
+            if (!radio_guard::holds()) WiFi.mode(WIFI_OFF);
+            return;
+        }
+        if (!uint32_t(served_ip)) { server.begin(); served_ip = WiFi.softAPIP(); }
+        server.handleClient();
+        if (upload_len) { vebus::erase_secret(settings_file, upload_len); upload_len = 0; }
+        if (firmware_upload.seen) {
+            if (firmware_upload.owns) firmware_ota::discard("Firmware upload interrupted. Choose the file again.");
+            firmware_upload = {};
+        }
+        return; // no gateway-restart policy on an intentionally internet-free setup network
+    }
     if (!restart_shutdown) {
         const auto action = network_trial.tick(now);
         if (action != device_settings::NetworkTrial::Action::NONE) {
@@ -2165,6 +2282,10 @@ bool reset_wifi() {
     if (!enabled || restart_shutdown || !device_settings::valid(fallback) ||
         (ui_prefs.isKey("wifi") && !ui_prefs.remove("wifi"))) return false;
     network = fallback;
+    if (factory_data::setup_network(setup_network)) {
+        setup_ap = true; setup_close_at = 0; stop_http();
+        WiFi.disconnect(false); start_station(); cycle = Cycle::IDLE;
+    }
     candidate = {};
     network_trial.cancel(millis());
     return true;
@@ -2176,6 +2297,8 @@ bool reset_password() {
     device_settings::Network setup;
     if (enabled && !restart_shutdown && factory_data::setup_network(setup)) {
         network = setup;  // never unclaimed on the everyday network
+        setup_network = setup; setup_ap = true; setup_close_at = 0;
+        stop_http(); WiFi.disconnect(false); start_station(); cycle = Cycle::IDLE;
         candidate = {};
         network_trial.cancel(millis());
     }

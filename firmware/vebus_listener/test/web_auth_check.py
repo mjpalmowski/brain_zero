@@ -24,7 +24,7 @@ CJSON_C = os.environ.get("CJSON_C") or str(PACKAGES / "framework-espidf/componen
 SOURCES = ("web.cpp", "console_auth.cpp", "mcp_server.cpp", "mqtt_link.cpp", "ha_mqtt.cpp",
            "victron_telemetry.cpp", "factory_data.cpp", "security_log.cpp",
            "radio_guard.cpp")
-MODES = ("lifecycle", "planted-token", "existing-password", "no-wifi", "radio-fails", "product-new", "product-saved-unclaimed", "product-configured",
+MODES = ("qr-setup", "ap-fault:ap-config-open", "ap-fault:ap-key-ignored", "ap-fault:ap-width-ignored", "ap-fault:ap-country-ignored", "lifecycle", "planted-token", "existing-password", "no-wifi", "radio-fails", "product-new", "product-saved-unclaimed", "product-configured",
          "radio-restart", "fault:width-fails", "fault:width-ignored", "fault:width-reverts", "fault:width-unreadable",
          "fault:power-ignored", "fault:country-fails", "fault:start-fails")
 # SDK header names that the stubs answer.
@@ -91,7 +91,7 @@ def main():
         flags = ["-std=gnu++14", "-O0", "-I", shims, "-I", HERE.parent / "lib/mdns_patched/src", "-I", STUBS, "-I", SRC, "-I", CJSON_INCLUDE,
                  "-include", STUBS / "platform.h"]
         objects = []
-        for source in [SRC / name for name in SOURCES] + [HERE / "web_auth_test.cpp"]:
+        for source in [Path(os.environ["RADIO_GUARD_SOURCE"]) if name == "radio_guard.cpp" and os.environ.get("RADIO_GUARD_SOURCE") else SRC / name for name in SOURCES] + [HERE / "web_auth_test.cpp"]:
             objects.append(build / (source.stem + ".o"))
             must([CXX, *flags, "-c", source, "-o", objects[-1]])
         objects.append(build / "cjson.o")
