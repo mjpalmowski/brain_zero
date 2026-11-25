@@ -4,6 +4,9 @@
 #include <esp_system.h>
 #include <mbedtls/md.h>
 #include <mbedtls/pkcs5.h>
+#if CONFIG_IDF_TARGET_ESP32S3
+#include "console_password_s3.h"
+#endif
 
 namespace console_auth {
 namespace {
@@ -44,8 +47,13 @@ bool save(const Record &next) {
 void clear_sessions() {
     for (auto &s : sessions) s = Session{};
 }
-bool password_hash(const String &password, const uint8_t (&salt)[16], uint8_t (&hash)[32]) {
+bool password_hash(const String &password, const uint8_t (&salt)[16], uint8_t (&hash)[32], bool verifying = false) {
     if (password.length() < 12 || password.length() > 64 || strlen(password.c_str()) != password.length()) return false;
+#if CONFIG_IDF_TARGET_ESP32S3
+    if (verifying && console_password_s3::available() &&
+        console_password_s3::derive(reinterpret_cast<const uint8_t *>(password.c_str()), password.length(),
+                                    salt, PASSWORD_ROUNDS, hash)) return true;
+#endif
     mbedtls_md_context_t ctx;
     mbedtls_md_init(&ctx);
     const auto *sha = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
@@ -93,7 +101,9 @@ bool throttled(uint32_t now) {
 bool check_password(const String &password, uint32_t now) {
     if (!enabled() || throttled(now)) return false;
     uint8_t hash[32];
-    if (password_hash(password, record.salt, hash) && equal(hash, record.password, sizeof hash)) {
+    const bool matches = password_hash(password, record.salt, hash, true) && equal(hash, record.password, sizeof hash);
+    for (size_t i = 0; i < sizeof hash; ++i) static_cast<volatile uint8_t *>(hash)[i] = 0;
+    if (matches) {
         failures = 0;
         return true;
     }
