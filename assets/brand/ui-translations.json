@@ -107,6 +107,7 @@
     "Bus control unavailable: accepting grid",
     "By selecting Submit to developer, you agree to send firmware and setting limits privately to brain_zero. Serial numbers, saved settings and credentials are excluded. Your inverter settings will not change.",
     "Bypass",
+    "COM is the common terminal. NO means normally open and NC means normally closed.",
     "Cached readings, control decisions and connection health.",
     "Cancel before writing",
     "Cancelled: S3 bus control is unavailable",
@@ -175,6 +176,7 @@
     "Client ID rejected",
     "Clock",
     "Close VEConfigure and confirm saving changes. Upload the edited",
+    "Closed",
     "Command expired before it could be sent",
     "Command topic",
     "Commands and independent feedback",
@@ -412,6 +414,7 @@
     "Incompatible VE.Bus configuration",
     "Incorrect password",
     "Indicated",
+    "Info",
     "InfoID0",
     "Initializing",
     "Input current limit",
@@ -583,6 +586,7 @@
     "Off",
     "On",
     "Only the supported PowerAssist flag may change",
+    "Open",
     "Open a copy in",
     "Open the controller using its local address.",
     "Open the firmware page using the controller's local address.",
@@ -909,6 +913,7 @@
     "These values are saved in the inverter. Actual charging can be limited by ESS, a BMS, temperature or the AC supply. Readback confirms the stored settings, not the instantaneous battery voltage or current.",
     "This ESP32",
     "This connection is not encrypted. Use it only on a private network whose users you trust.",
+    "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.",
     "This file removes all assistants, including ESS.",
     "This flash layout has no spare OTA application slot.",
     "This inverter returned an unrecognized diagnostic format.",
@@ -2732,7 +2737,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "Hulprelais",
       "Energised": "Bekragtig",
-      "De-energised": "Ontkrag"
+      "De-energised": "Ontkrag",
+      "Info": "Inligting",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "Hierdie potensiaalvrye kontak kan ’n algemene alarm of lae GS-spanning aandui, of ’n kragopwekker aanskakel en afskakel, afhangend van die omsetter se opstelling.",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM is die gemeenskaplike aansluiting. NO beteken normaalweg oop en NC beteken normaalweg gesluit.",
+      "Closed": "Gesluit",
+      "Open": "Oop"
     },
     "cs": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -4099,7 +4109,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "Pomocné relé",
       "Energised": "Pod napětím",
-      "De-energised": "Bez napětí"
+      "De-energised": "Bez napětí",
+      "Info": "Informace",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "Podle nastavení měniče může tento bezpotenciálový kontakt signalizovat obecný alarm nebo nízké stejnosměrné napětí, případně spouštět a zastavovat generátor.",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM je společná svorka. NO je kontakt v klidu rozpojený a NC je kontakt v klidu sepnutý.",
+      "Closed": "Sepnutý",
+      "Open": "Rozpojený"
     },
     "da": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -5466,7 +5481,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "Hjælperelæ",
       "Energised": "Spændingssat",
-      "De-energised": "Spændingsløst"
+      "De-energised": "Spændingsløst",
+      "Info": "Info",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "Afhængigt af inverterens opsætning kan denne potentialfri kontakt signalere en generel alarm eller lav DC-spænding eller starte og stoppe en generator.",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM er den fælles klemme. NO betyder normalt åben, og NC betyder normalt lukket.",
+      "Closed": "Lukket",
+      "Open": "Åben"
     },
     "de": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" Stroke-dasharray=\"0 100\"/>",
@@ -6833,7 +6853,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "Hilfsrelais",
       "Energised": "Angezogen",
-      "De-energised": "Abgefallen"
+      "De-energised": "Abgefallen",
+      "Info": "Info",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "Je nach Konfiguration des Wechselrichters kann dieser potentialfreie Kontakt einen allgemeinen Alarm oder eine niedrige Gleichspannung melden oder einen Generator starten und stoppen.",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM ist der gemeinsame Anschluss. NO bezeichnet den Schließer (in Ruhe offen), NC den Öffner (in Ruhe geschlossen).",
+      "Closed": "Geschlossen",
+      "Open": "Offen"
     },
     "es": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" trazo-dasharray=\"0 100\"/>",
@@ -8200,7 +8225,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "Relé auxiliar",
       "Energised": "Energizado",
-      "De-energised": "Desenergizado"
+      "De-energised": "Desenergizado",
+      "Info": "Información",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "Según la configuración del inversor, este contacto libre de potencial puede indicar una alarma general o una tensión de CC baja, o arrancar y parar un generador.",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM es el borne común. NO significa normalmente abierto y NC significa normalmente cerrado.",
+      "Closed": "Cerrado",
+      "Open": "Abierto"
     },
     "fr": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" Stroke-dasharray=\"0 100\"/>",
@@ -9567,7 +9597,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "Relais auxiliaire",
       "Energised": "Excité",
-      "De-energised": "Au repos"
+      "De-energised": "Au repos",
+      "Info": "Infos",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "Selon la configuration du convertisseur, ce contact sec peut signaler une alarme générale ou une tension CC basse, ou commander le démarrage et l’arrêt d’un groupe électrogène.",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM est la borne commune. NO signifie normalement ouvert et NC signifie normalement fermé.",
+      "Closed": "Fermé",
+      "Open": "Ouvert"
     },
     "it": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" ictus-dasharray=\"0 100\"/>",
@@ -10934,7 +10969,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "Relè ausiliario",
       "Energised": "Eccitato",
-      "De-energised": "Diseccitato"
+      "De-energised": "Diseccitato",
+      "Info": "Info",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "In base alla configurazione dell’inverter, questo contatto pulito può segnalare un allarme generale o una bassa tensione CC, oppure avviare e arrestare un generatore.",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM è il morsetto comune. NO significa normalmente aperto e NC significa normalmente chiuso.",
+      "Closed": "Chiuso",
+      "Open": "Aperto"
     },
     "ja": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" ストローク-dasharray=\"0 100\"/>",
@@ -12301,7 +12341,12 @@
       "{value} · {status} · {age}": "{value}・{status}・{age}",
       "AUX relay": "補助リレー",
       "Energised": "励磁",
-      "De-energised": "無励磁"
+      "De-energised": "無励磁",
+      "Info": "説明",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "この無電圧接点は、インバーターの設定に応じて、一般警報や直流電圧の低下を知らせたり、発電機を始動・停止したりできます。",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM は共通端子です。NO は常開接点、NC は常閉接点です。",
+      "Closed": "閉",
+      "Open": "開"
     },
     "nl": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength = \"100\" stroke-dasharray = \"0 100\"/>",
@@ -13668,7 +13713,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "Hulprelais",
       "Energised": "Bekrachtigd",
-      "De-energised": "Onbekrachtigd"
+      "De-energised": "Onbekrachtigd",
+      "Info": "Info",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "Afhankelijk van de omvormerinstellingen kan dit potentiaalvrije contact een algemeen alarm of een lage gelijkspanning melden, of een generator starten en stoppen.",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM is de gemeenschappelijke aansluiting. NO betekent normaal open en NC betekent normaal gesloten.",
+      "Closed": "Gesloten",
+      "Open": "Open"
     },
     "pl": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" udar-dasharray=\"0 100\"/>",
@@ -15035,7 +15085,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "Przekaźnik pomocniczy",
       "Energised": "Cewka zasilana",
-      "De-energised": "Cewka bez zasilania"
+      "De-energised": "Cewka bez zasilania",
+      "Info": "Informacje",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "Zależnie od konfiguracji falownika ten styk bezpotencjałowy może sygnalizować alarm ogólny lub niskie napięcie DC albo uruchamiać i zatrzymywać agregat.",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM to zacisk wspólny. NO oznacza styk normalnie otwarty, a NC styk normalnie zamknięty.",
+      "Closed": "Zamknięty",
+      "Open": "Otwarty"
     },
     "pt": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" acidente vascular cerebral-dasharray=\"0 100\"/>",
@@ -16402,7 +16457,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "Relé auxiliar",
       "Energised": "Energizado",
-      "De-energised": "Desenergizado"
+      "De-energised": "Desenergizado",
+      "Info": "Informação",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "Consoante a configuração do inversor, este contacto seco pode sinalizar um alarme geral ou uma tensão CC baixa, ou comandar o arranque e a paragem de um gerador.",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM é o terminal comum. NO significa normalmente aberto e NC significa normalmente fechado.",
+      "Closed": "Fechado",
+      "Open": "Aberto"
     },
     "ru": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\"stroke-dasharray=\"0 100\"/>",
@@ -17769,7 +17829,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "Вспомогательное реле",
       "Energised": "Катушка под напряжением",
-      "De-energised": "Катушка обесточена"
+      "De-energised": "Катушка обесточена",
+      "Info": "Справка",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "В зависимости от настроек инвертора этот сухой контакт может сигнализировать об общей аварии или низком напряжении постоянного тока либо управлять пуском и остановкой генератора.",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM — общий вывод. NO — нормально разомкнутый контакт, NC — нормально замкнутый.",
+      "Closed": "Замкнут",
+      "Open": "Разомкнут"
     },
     "ro": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -19136,7 +19201,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "Releu auxiliar",
       "Energised": "Alimentat",
-      "De-energised": "Nealimentat"
+      "De-energised": "Nealimentat",
+      "Info": "Informații",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "În funcție de configurația invertorului, acest contact fără potențial poate semnala o alarmă generală sau o tensiune CC scăzută ori poate porni și opri un generator.",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM este borna comună. NO înseamnă normal deschis, iar NC înseamnă normal închis.",
+      "Closed": "Închis",
+      "Open": "Deschis"
     },
     "sv": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -20503,7 +20573,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "Hjälprelä",
       "Energised": "Draget",
-      "De-energised": "Spänningslöst"
+      "De-energised": "Spänningslöst",
+      "Info": "Info",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "Beroende på växelriktarens inställningar kan den här potentialfria kontakten signalera ett allmänt larm eller låg likspänning, eller starta och stoppa en generator.",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM är den gemensamma anslutningen. NO betyder normalt öppen och NC betyder normalt sluten.",
+      "Closed": "Sluten",
+      "Open": "Öppen"
     },
     "th": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dashharray=\"0 100\"/>",
@@ -21870,7 +21945,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "รีเลย์เสริม",
       "Energised": "จ่ายไฟให้ขดลวด",
-      "De-energised": "ตัดไฟขดลวด"
+      "De-energised": "ตัดไฟขดลวด",
+      "Info": "ข้อมูล",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "หน้าสัมผัสแบบไม่มีแรงดันนี้ใช้ส่งสัญญาณเตือนทั่วไปหรือแจ้งแรงดันไฟ DC ต่ำ หรือใช้สั่งเริ่มและหยุดเครื่องกำเนิดไฟฟ้าได้ ขึ้นอยู่กับการตั้งค่าอินเวอร์เตอร์",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM คือขั้วร่วม NO หมายถึงหน้าสัมผัสปกติเปิด และ NC หมายถึงหน้าสัมผัสปกติปิด",
+      "Closed": "ปิดวงจร",
+      "Open": "เปิดวงจร"
     },
     "tr": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength = \"100\" vuruş-dasharray = \"0 100\"/>",
@@ -23237,7 +23317,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "Yardımcı röle",
       "Energised": "Bobin enerjili",
-      "De-energised": "Bobin enerjisiz"
+      "De-energised": "Bobin enerjisiz",
+      "Info": "Bilgi",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "İnvertörün yapılandırmasına bağlı olarak bu kuru kontak genel alarm veya düşük DC gerilimi sinyali verebilir ya da bir jeneratörü çalıştırıp durdurabilir.",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM ortak uçtur. NO normalde açık, NC ise normalde kapalı kontak anlamına gelir.",
+      "Closed": "Kapalı",
+      "Open": "Açık"
     },
     "uk": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -24604,7 +24689,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "Допоміжне реле",
       "Energised": "Котушка під напругою",
-      "De-energised": "Котушка знеструмлена"
+      "De-energised": "Котушка знеструмлена",
+      "Info": "Довідка",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "Залежно від налаштувань інвертора цей сухий контакт може сигналізувати про загальну аварію чи низьку напругу постійного струму або керувати запуском і зупинкою генератора.",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM — спільна клема. NO — нормально розімкнений контакт, NC — нормально замкнений.",
+      "Closed": "Замкнений",
+      "Open": "Розімкнений"
     },
     "zh_CN": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "“pathLength =“100”行程dasharray =“0 100”/>",
@@ -25971,7 +26061,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "辅助继电器",
       "Energised": "已励磁",
-      "De-energised": "未励磁"
+      "De-energised": "未励磁",
+      "Info": "说明",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "根据逆变器的配置，此干接点可用于发出一般警报或直流欠压信号，也可用于启动和停止发电机。",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM 是公共端。NO 表示常开，NC 表示常闭。",
+      "Closed": "闭合",
+      "Open": "断开"
     },
     "ar": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength = \"100\" السكتة الدماغية-dasharray = \"0 100\"/>",
@@ -27338,7 +27433,12 @@
       "{value} · {status} · {age}": "{value} · {status} · {age}",
       "AUX relay": "المرحل المساعد",
       "Energised": "الملف مُغذّى",
-      "De-energised": "الملف غير مُغذّى"
+      "De-energised": "الملف غير مُغذّى",
+      "Info": "معلومات",
+      "This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.": "بحسب إعدادات العاكس، يمكن استخدام هذا التلامس الجاف للإشارة إلى إنذار عام أو انخفاض جهد التيار المستمر، أو لتشغيل مولّد وإيقافه.",
+      "COM is the common terminal. NO means normally open and NC means normally closed.": "COM هو الطرف المشترك. يرمز NO إلى التلامس المفتوح عادةً وNC إلى التلامس المغلق عادةً.",
+      "Closed": "مغلق",
+      "Open": "مفتوح"
     }
   },
   "source": "Venus OS nomenclature from venus-language-terms.json, with project terms and reviewed machine-assisted interface translations."

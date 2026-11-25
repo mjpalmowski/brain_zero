@@ -6,6 +6,11 @@ static const char OPERATING_CSS[] PROGMEM = R"CSS(
 @media(prefers-color-scheme:dark){:root{--bg:#101318;--card:#191e25;--ink:#e6e9ee;--line:#29303a;--muted:#98a2ae;--a:#6ea8fe}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}main,header{max-width:850px;margin:auto;padding:16px}header{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 18px}h1{font-size:20px;margin:0}h2{font-size:16px;margin:0 0 12px}a{color:var(--a)}section{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:18px;margin-bottom:16px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}.row label{flex:1 1 220px}select,input,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 10px}input{width:100px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}.muted{font-size:13px;color:var(--muted)}#feedback{min-height:1.5em;overflow-wrap:anywhere}output{font-weight:600}.error{color:#d34836}
 section summary{cursor:pointer;font-size:16px;font-weight:600}section details[open]>summary{margin-bottom:12px}footer{color:var(--muted);font-size:13px}
+.aux-reading{float:inline-start;margin:0;margin-inline-end:.8em;line-height:2}
+.aux-info summary{display:flow-root list-item;width:fit-content;list-style-position:inside;color:var(--a);font-size:14px;line-height:2}
+.aux-info .contact-guide{clear:both;max-width:55ch;font-size:14px}
+.contact-guide p{margin:.5em 0}.contact-guide table{border-collapse:collapse}
+.contact-guide th,.contact-guide td{padding:.25em .75em;text-align:start;border-bottom:1px solid var(--line)}
 )CSS";
 static const char OPERATING_JS[] PROGMEM = R"JS(const $=id=>document.getElementById(id);let state, busy=false, refreshing=false, feedbackUntil=0, feedbackId=null;
 const t=text=>typeof text==='string'?(window.bzText?.(text)??text):text;
@@ -32,7 +37,13 @@ R"HTML(
 <section><h2>Operating controls</h2>
 <form id="mode-form"><div class="row"><label for="mode">Operating mode<br><output id="reported-mode">Unknown</output></label><select id="mode"><option value="On">On</option><option value="Charger only">Charger only</option><option value="Inverter only">Inverter only</option><option value="Off">Off</option></select><button id="mode-send">Apply mode</button></div></form>
 <form id="current-form"><div class="row"><label for="current">AC input current limit<br><output id="reported-current">Unknown</output></label><input id="current" type="number" min="0" max="50" step="0.1" required><span>A</span><button id="current-send">Apply limit</button></div><p id="range" class="muted"></p></form>
-<p><span>AUX relay</span> · <output id="aux-relay">Unknown</output></p>
+<p class="aux-reading"><span id="aux-name">AUX relay</span> · <output id="aux-relay">Unknown</output></p>
+<details class="aux-info"><summary aria-labelledby="aux-name aux-info-label"><span id="aux-info-label">Info</span></summary>
+<div class="contact-guide"><p>This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.</p>
+<p>COM is the common terminal. NO means normally open and NC means normally closed.</p>
+<table><thead><tr><th scope="col">AUX relay</th><th scope="col"><bdi>COM–NO</bdi></th><th scope="col"><bdi>COM–NC</bdi></th></tr></thead>
+<tbody><tr><th scope="row">Energised</th><td>Closed</td><td>Open</td></tr>
+<tr><th scope="row">De-energised</th><td>Open</td><td>Closed</td></tr></tbody></table></div></details>
 <p id="feedback" role="status" aria-live="polite" hidden></p></section>
 <p><a href="/multi">Inverter settings</a></p>
 <section><details id="ac-panel"><summary>Ignore AC input <small id="ac-status" class="muted" role="status">Waiting for readback…</small></summary><p class="muted">Timed battery operation with ESS active. Charging windows, low battery and stale data reconnect automatically. A higher ESS reserve takes precedence.</p><div class="row"><button id="ac-ignore" type="button" disabled>Ignore AC input</button><button id="ac-reconnect" type="button" disabled>Reconnect grid</button></div>
