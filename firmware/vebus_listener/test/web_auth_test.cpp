@@ -394,6 +394,16 @@ void configured(std::string cookie) {
     }
     check(get("/firmware").location() == "/login?next=/firmware", "sign-in leads back to Keep on /firmware");
     check(get("/settings", cookie).code == 200, "a session opens Settings");
+    const auto admin = get("/user-admin", cookie);
+    const auto system = get("/system", cookie);
+    const auto charger = get("/charger", cookie);
+    const auto inverter = get("/inverter", cookie);
+    check(contains(admin.body, "id=\"password\"") && !contains(system.body, "id=\"password\""),
+          "owner password controls live in User Admin");
+    check(contains(system.body, "id=\"wifi\"") && system.body == get("/settings", cookie).body,
+          "old Settings bookmarks open the System tab");
+    check(contains(charger.body, "id=\"charger-form\"") && !contains(inverter.body, "id=\"charger-form\""),
+          "charger settings have their own tab");
     Result r = get("/api/ess", cookie);
     check(r.ran || r.code == 200, "a session reaches the control API");
     r = get("/api/device", cookie);

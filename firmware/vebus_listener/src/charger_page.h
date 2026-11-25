@@ -1,0 +1,65 @@
+#pragma once
+#include <pgmspace.h>
+#include "site_nav.h"
+static const char CHARGER_HTML[] PROGMEM = R"HTML(<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Charger · brain_zero</title><link rel="icon" type="image/svg+xml" href="/brand/brain-zero-icon.svg"><link rel="stylesheet" href="/brand/brand.css"><link rel="stylesheet" href="/ui/operating.css"></head><body>)HTML"
+BRAIN_ZERO_NAV
+R"HTML(
+<header><h1>Charger</h1></header>
+<main><p id="availability" class="muted" role="status">Connecting…</p>
+<section><p>Reported charge stage: <output id="charge">Unknown</output></p>
+<details id="charger-panel" open><summary>Stored charger settings <output id="charger-profile" class="muted" hidden></output></summary>
+<p class="muted">These values are saved in the inverter. Actual charging can be limited by ESS, a BMS, temperature or the AC supply. Readback confirms the stored settings, not the instantaneous battery voltage or current.</p>
+<form id="charger-form">
+<div class="row"><label for="charge_current">Charge current<br><output id="read-charge_current">Unknown</output></label><input id="charge_current" type="number" step="1" disabled required><span>A DC</span><span id="range-charge_current" class="muted"></span></div>
+<div class="row"><label for="absorption_voltage">Absorption voltage<br><output id="read-absorption_voltage">Unknown</output></label><input id="absorption_voltage" type="number" step="0.01" disabled required><span>V</span><span id="range-absorption_voltage" class="muted"></span></div>
+<div class="row"><label for="float_voltage">Float voltage<br><output id="read-float_voltage">Unknown</output></label><input id="float_voltage" type="number" step="0.01" disabled required><span>V</span><span id="range-float_voltage" class="muted"></span></div>
+<div class="row"><button id="charger-save" disabled>Save charger settings</button><button id="charger-read" type="button">Read from inverter</button></div>
+</form><p id="charger-feedback" role="status" aria-live="polite">Reading charger settings…</p><p id="charger-availability" class="muted"></p></details>
+<hr style="border:0;border-top:1px solid var(--line);margin:24px 0"><details><summary>Equalization</summary>
+<div class="row"><button id="equalize" type="button">Start equalization</button><button id="stop_equalize_absorption" type="button">Interrupt → absorption</button><button id="stop_equalize_float" type="button">Interrupt → float</button></div>
+<p class="muted">Equalization is available when the charger is ready and outside bulk. Use it only when the battery manufacturer permits equalization. In an ESS system, solar chargers can add excessive current at the raised voltage.</p><p id="equalize-feedback" role="status" aria-live="polite" hidden></p></details></section>
+</main><script src="/ui/operating.js"></script><script>
+const chargerKeys=['charge_current','absorption_voltage','float_voltage'];let chargerState,chargerTarget='',chargerBase='',chargerDirty=false,chargerSending=false,chargerAwaiting=false,chargerPolling=false,chargerFeedbackUntil=0;
+const chargerNames={charge_current:'Charge current',absorption_voltage:'Absorption voltage',float_voltage:'Float voltage'};
+function chargerDisplay(j){chargerState=j;const active=['reading','writing','verifying'].includes(j.state);
+if(chargerAwaiting&&!active&&(j.state==='done'||j.state==='failed')){chargerAwaiting=false;if(j.state==='done')chargerDirty=false}
+const target=j.nominal_voltage?`${j.product_id}/${j.firmware}/${j.nominal_voltage}`:'';
+const valid=!!target&&j.parameters.length===chargerKeys.length&&j.parameters.every(p=>p.value!==null&&p.supported);
+if(target!==chargerTarget||!valid){chargerTarget=target;chargerBase='';chargerDirty=false}
+const profile=$('charger-profile');profile.hidden=!target;profile.textContent=target?'· '+fmt('{value} {unit}',{value:j.nominal_voltage,unit:'V'}):'';
+if(valid&&!chargerDirty&&!active){for(const p of j.parameters)$(p.key).value=p.value.toFixed(p.key==='charge_current'?0:2);chargerBase=j.parameters.map(p=>p.raw).join(',')}
+for(const p of j.parameters){const current=p.key==='charge_current';
+$('read-'+p.key).textContent=p.value===null?'Unknown':fmt(p.verified?'{value} {unit} · readback verified':'{value} {unit}',{value:p.value.toFixed(current?0:2),unit:current?t('A DC'):'V'});
+if(p.supported){$(p.key).min=p.minimum;$(p.key).max=p.maximum;$(p.key).step=p.step;$('range-'+p.key).textContent=fmt('{minimum}–{maximum} {unit}',{minimum:p.minimum,maximum:p.maximum,unit:current?'A':'V'})}else $('range-'+p.key).textContent='Range unavailable';$(p.key).disabled=chargerSending||active||!j.available||!valid}
+$('charger-save').disabled=busy||chargerSending||active||!j.available||!valid||!chargerBase;$('charger-read').disabled=busy||chargerSending||active;
+$('charger-availability').textContent=t(j.reason);if(Date.now()>chargerFeedbackUntil){$('charger-feedback').textContent=j.saving&&j.changes?fmt('{message} ({confirmed}/{total} changes read back)',{message:t(j.message),confirmed:j.confirmed,total:j.changes}):t(j.message);$('charger-feedback').className=j.state==='failed'?'error':''}}
+async function pollCharger(){if(chargerPolling)return;chargerPolling=true;try{const r=await fetch('/api/charger',{cache:'no-store'});if(!r.ok)throw Error('Charger settings unavailable');chargerDisplay(await r.json())}catch(e){$('charger-availability').textContent=e.message;$('charger-save').disabled=true;$('charger-read').disabled=true;for(const k of chargerKeys)$(k).disabled=true}finally{chargerPolling=false}}
+async function postCharger(path,body){chargerSending=true;$('charger-save').disabled=$('charger-read').disabled=true;try{const r=await fetch(path,{method:'POST',body});const j=await r.json();$('charger-feedback').textContent=j.message||j.error;$('charger-feedback').className=r.ok?'':'error';chargerFeedbackUntil=Date.now()+1500;if(r.ok)chargerAwaiting=true}catch(e){$('charger-feedback').textContent='Connection lost; read from inverter before retrying';chargerFeedbackUntil=Date.now()+5000}finally{chargerSending=false;await pollCharger()}}
+for(const k of chargerKeys)$(k).addEventListener('input',()=>chargerDirty=true);
+$('charger-form').onsubmit=e=>{e.preventDefault();if(!chargerState?.available||!chargerBase)return;const a=Number($('absorption_voltage').value),f=Number($('float_voltage').value);if(f>a){$('charger-feedback').textContent='Float voltage must not exceed absorption voltage';chargerFeedbackUntil=Date.now()+4000;return}
+const changes=chargerState.parameters.filter(p=>Number($(p.key).value)!==p.value).map(p=>fmt('{setting} · {before} → {after} {unit}',{setting:t(chargerNames[p.key]||p.key),before:p.value,after:$(p.key).value,unit:p.key==='charge_current'?'A':'V'}));
+if(changes.length&&!confirm(fmt('Save these charger settings in the inverter?\n\n{changes}\n\nUse values approved for your battery. Each change will be read back.',{changes:changes.join('\n')})))return;
+const body=new URLSearchParams({base:chargerBase});for(const k of chargerKeys)body.set(k,$(k).value);postCharger('/api/charger',body)};
+$('charger-read').onclick=()=>{chargerDirty=false;postCharger('/api/charger/read')};
+function paintOperating(state){
+$('charge').textContent=t(state.charge_name);
+$('equalize').disabled=busy||!state.can_equalize;
+for(const k of ['stop_equalize_absorption','stop_equalize_float'])$(k).disabled=busy||!state.can_interrupt;
+}
+const confirmations={equalize:'Start equalization? This raises battery charging voltage. Continue only if the battery permits it. Solar chargers in an ESS system can add excessive current.'};
+for(const k of ['equalize','stop_equalize_absorption','stop_equalize_float'])$(k).onclick=()=>{if(confirmations[k]&&!confirm(t(confirmations[k])))return;command(k,'PRESS','equalize-feedback')};
+document.addEventListener('DOMContentLoaded',()=>{
+    const panel=$('charger-panel');let due=0;
+    function pollSettings(){
+        if(!document.hidden && (chargerAwaiting || (panel.open && (Date.now()>=due || ['reading','writing','verifying'].includes(chargerState?.state))))){
+            due=Date.now()+15000;pollCharger();
+        }
+    }
+    panel.addEventListener('toggle',()=>{if(panel.open){due=0;pollSettings()}});
+    document.addEventListener('visibilitychange',()=>{due=0});
+    startPolling(pollSettings);
+},{once:true});
+
+</script></body></html>)HTML";

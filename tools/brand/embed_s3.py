@@ -11,22 +11,13 @@ CSS = """.site-nav{--nav-bg:#fff;--nav-ink:#243747;--nav-line:#dce5eb;--nav-acti
 .site-nav .site-brand{display:block;flex:0 0 auto;line-height:0;border-radius:4px}
 .site-nav .site-brand img{display:block;width:155px;height:auto;max-width:100%}
 .site-nav-links{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
-.site-nav-links a,.site-nav-links summary{box-sizing:border-box;display:flex;align-items:center;min-height:42px;
-  padding:8px 10px;border-radius:7px;color:var(--nav-ink);text-decoration:none;white-space:nowrap}
-.site-nav-links a:hover,.site-nav-links summary:hover,.site-nav-group[open]>summary{background:var(--nav-active)}
-.site-nav-links a[aria-current],.site-nav-group:has([aria-current])>summary{background:var(--nav-active);color:var(--nav-accent)}
-.site-nav :is(a,summary):focus-visible{outline:2px solid var(--nav-accent);outline-offset:1px}
-.site-nav-group{position:relative}
-.site-nav-group summary{cursor:pointer;list-style:none;gap:7px}
-.site-nav-group summary::-webkit-details-marker{display:none}
-.site-nav-group summary::after{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
-.site-nav-group[open] summary::after{transform:translateY(1px) rotate(225deg)}
-.site-nav-menu{position:absolute;z-index:10;top:calc(100% + 5px);inset-inline-end:0;min-width:180px;padding:4px;
-  background:var(--nav-bg);border:1px solid var(--nav-line);border-radius:9px;box-shadow:0 8px 20px #0002}
-@media(max-width:660px){.site-nav{flex-direction:column;align-items:flex-start;gap:4px;padding:8px 12px}
-  .site-nav-links{position:relative;width:100%;gap:2px}
-  .site-nav-links a,.site-nav-links summary{padding-inline:8px}
-  .site-nav-group{position:static}.site-nav-menu{inset-inline:0;min-width:0}}
+.site-nav-links a{box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-height:44px;
+  padding:8px 10px;border-radius:7px;color:var(--nav-ink);text-decoration:none;text-align:center}
+.site-nav-links a:hover,.site-nav-links a[aria-current]{background:var(--nav-active);color:var(--nav-accent)}
+.site-nav a:focus-visible{outline:2px solid var(--nav-accent);outline-offset:1px}
+@media(max-width:760px){.site-nav{flex-direction:column;align-items:flex-start;gap:4px;padding:8px 12px}
+  .site-nav-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;gap:2px}
+  .site-nav-links a{padding:4px;overflow-wrap:anywhere}}
 """
 
 

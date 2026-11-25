@@ -61,6 +61,10 @@ R"HTML(
 <div class="row ext"><label class="name" for="ext_no_charge">Disable charge</label><input type="checkbox" id="ext_no_charge" name="ext_no_charge"></div>
 <div class="row ext"><label class="name" for="ext_no_feed_in">Disable feed-in and discharge</label><input type="checkbox" id="ext_no_feed_in" name="ext_no_feed_in"></div>
 </div>
+<h2>Scheduled charge levels</h2>
+<div class="card"><div class="wrap"><table id="sched"><thead><tr><th>#</th><th>On</th><th>Day</th><th>Start</th><th>Duration</th><th>Charge to</th><th>Discharge above it</th><th>Grid after target</th></tr></thead><tbody></tbody></table></div>
+<p class="s"><strong>Grid after target</strong> supplies loads from the grid after reaching the target, until the window ends. It takes priority over allowing discharge.</p>
+<p class="s">Schedules apply in the optimized ESS modes. Windows can run past midnight, and the first active row takes priority. A 100% target charges for the full window.</p></div>
 <h2>Battery voltage protection</h2>
 <div class="card">
 <div class="row"><label class="name" for="voltage_hold_enabled">Use grid at low battery voltage</label><input type="checkbox" id="voltage_hold_enabled" name="voltage_hold_enabled">
@@ -94,14 +98,10 @@ R"HTML(</div>
 <span class="hint">Peak shaving: the battery covers what the house draws over the limit, and charging from the grid stays under it.</span></div>
 <div class="row"><label class="name" for="dc_pv_feed_in">Feed in DC-coupled PV overvoltage</label><input type="checkbox" id="dc_pv_feed_in" name="dc_pv_feed_in"></div>
 </div>
-<h2>Scheduled charge levels</h2>
-<div class="card"><div class="wrap"><table id="sched"><thead><tr><th>#</th><th>On</th><th>Day</th><th>Start</th><th>Duration</th><th>Charge to</th><th>Discharge above it</th><th>Grid after target</th></tr></thead><tbody></tbody></table></div>
-<p class="s"><strong>Grid after target</strong> supplies loads from the grid after reaching the target, until the window ends. It takes priority over allowing discharge.</p>
-<p class="s">Schedules apply in the optimized ESS modes. Windows can run past midnight, and the first active row takes priority. A 100% target charges for the full window.</p></div>
 <div class="bar"><button type="submit">Save</button><button type="button" id="reload">Discard changes</button><span id="msg" class="s"></span></div>
 </form>
 </main>
-<footer>Web access is controlled by the Remote Console password in Settings.</footer>
+
 <script>
 const $=id=>document.getElementById(id),F=$("f"),E=k=>F.elements[k];
 const t=text=>typeof text==="string"?(window.bzText?.(text)??text):text;

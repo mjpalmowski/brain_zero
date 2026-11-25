@@ -74,11 +74,11 @@ R"HTML(
 <div class="card"><div class="k">AC-out (loads − AC-coupled solar)</div><div class="v" id="acout">–</div><div class="s" id="acout-s"></div></div>
 <div class="card"><div class="k">Inverter / charger</div><div class="v" id="inv">–</div><div class="s" id="inv-s"></div></div>
 </div>
+<section aria-labelledby="battery-heading"><h2 id="battery-heading">Battery</h2><div class="grid" id="battery-gauges"></div></section>
 <h2>ESS control</h2>
 <div class="card"><div class="k">Grid setpoint</div><div class="v" id="ctl">–</div><div class="s" id="ctl-s"></div><div class="s" id="ctl-why"></div>
 <details class="overview-fold"><summary>ESS settings</summary><div class="ctl"><button type="button" id="ess-run">Start ESS</button><button type="button" id="ess-stop">Stop ESS</button><a href="/ess">ESS settings</a></div>
 <div class="s" id="ctl-msg">ESS pauses while another VE.Bus controller is active.</div></details></div>
-<section aria-labelledby="battery-heading"><h2 id="battery-heading">Battery</h2><div class="grid" id="battery-gauges"></div></section>
 <details class="card overview-fold"><summary>AC readings</summary><div class="grid" id="ac-gauges"></div></details>
 <h2>Inverter</h2>
 <div class="grid">

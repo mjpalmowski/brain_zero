@@ -56,6 +56,7 @@
 #endif
 #include "multi_page.h"
 #include "inverter_page.h"
+#include "charger_page.h"
 #include "requester.h"
 #include "rvsc.h"
 #include "vebus_state.h"
@@ -2061,6 +2062,9 @@ void begin() {
         server.sendHeader("Cache-Control", "no-cache");
         server.send_P(200, "text/css", BRAND_CSS);
     });
+    private_route("/ui/operating.css", HTTP_GET, [] { server.send_P(200, "text/css", OPERATING_CSS); });
+    private_route("/ui/operating.js", HTTP_GET, [] { server.send_P(200, "application/javascript", OPERATING_JS); });
+    private_route("/ui/device-forms.js", HTTP_GET, [] { server.send_P(200, "application/javascript", DEVICE_FORMS_JS); });
     server.on("/ui/settings.css", HTTP_GET, [] { server.send_P(200, "text/css", DEVICE_CSS); });
     server.on("/ui/language.js", HTTP_GET, [] {
         const auto *current = ui_language(language.c_str());
@@ -2102,11 +2106,19 @@ void begin() {
     server.on("/setup", HTTP_POST, handle_setup);
     server.on("/api/onboarding", HTTP_GET, handle_onboarding_identity);
     server.on("/logout", HTTP_POST, handle_logout);
-    private_route("/settings", HTTP_GET, [] {
+    auto system_page = [] {
         server.sendHeader("Cache-Control", "no-store");
         server.sendHeader("X-Frame-Options", "DENY");
         server.send_P(200, "text/html", DEVICE_HTML);
+    };
+    private_route("/system", HTTP_GET, system_page);
+    private_route("/settings", HTTP_GET, system_page);
+    private_route("/user-admin", HTTP_GET, [] {
+        server.sendHeader("Cache-Control", "no-store");
+        server.sendHeader("X-Frame-Options", "DENY");
+        server.send_P(200, "text/html", ADMIN_HTML);
     });
+    private_route("/charger", HTTP_GET, [] { server.send_P(200, "text/html", CHARGER_HTML); });
     private_route("/api/device", HTTP_GET, handle_device);
     private_route("/api/device/language", HTTP_POST, [] { settings_changed(); handle_language(); });
     private_route("/api/device/timezones", HTTP_GET, [] {

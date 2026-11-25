@@ -23,11 +23,79 @@ dl{display:grid;grid-template-columns:minmax(105px,auto) 1fr;gap:3px 10px;margin
 form label.bz-password-toggle{display:inline-flex;align-items:center;gap:.45em;width:max-content;min-height:28px}
 )CSS";
 
+static const char DEVICE_FORMS_JS[] PROGMEM = R"JS(const $=id=>document.getElementById(id);
+const tr=s=>window.bzText?.(s)||s;
+const fields=id=>$(id).elements;
+const write=(id,msg)=>{$(id+'-message').textContent=tr(msg)};
+async function api(path,data){
+  const r=await fetch('/api/device'+path,data?{method:'POST',body:new URLSearchParams(data),signal:AbortSignal.timeout(10000)}:{cache:'no-store',signal:AbortSignal.timeout(4000)});
+  if(r.status===401)throw Error('Sign in');
+  const j=await r.json();
+  if(!r.ok||j.ok===false)throw Error(j.error||'Request failed');
+  return j;
+}
+function form(id, fn){$(id).addEventListener('submit',async e=>{e.preventDefault();const button=$(id).querySelector('button');button.disabled=true;
+  try{await fn(fields(id))}catch(e){write(id,e.message)}finally{button.disabled=id==='wifi'&&fields('wifi').ssid.disabled}})}
+)JS";
+
+static const char ADMIN_HTML[] PROGMEM =
+DEVICE_HEAD R"HTML(<title>User Admin · brain_zero</title></head><body>)HTML"
+BRAIN_ZERO_NAV
+R"HTML(<main><h1>User Admin</h1>
+<section><h2>Remote Console</h2>
+<details class="advanced" open><summary>Change password</summary>
+<form id="password" autocomplete="off">
+<label>Current password<input name="current" type="password" maxlength="64" autocomplete="current-password" required></label>
+<label>New password<input name="password" type="password" minlength="12" maxlength="64" autocomplete="new-password" required></label>
+<label>Confirm password<input name="confirm" type="password" minlength="12" maxlength="64" autocomplete="new-password" required></label>
+<small>Use 12–64 bytes. MQTT has its own broker credentials.</small>
+<div class="actions"><button>Change password</button></div>
+</form>
+<output id="password-message" role="status"></output></details>
+<button type="button" id="logout">Sign out</button>
+<details class="advanced"><summary>HTTP API token</summary>
+<p class="note">For trusted clients of the HTTP API. It is shown once. A new token replaces the previous one.</p>
+<form id="token" autocomplete="off">
+<label>Current password<input name="current" type="password" maxlength="64" autocomplete="current-password" required></label>
+<button>Generate API token</button></form>
+<output id="token-value" aria-label="API token" hidden></output><output id="token-message" role="status"></output>
+</details>
+</section>
+
+<p><a href="/api/device/log">Security log</a></p>
+<section>
+<details class="advanced"><summary>Erase all data</summary>
+<p id="erase-warning" class="note">Erases passwords, Wi-Fi, settings and history. The controller then waits for the setup network on its label.</p>
+<form id="erase" autocomplete="off">
+<label>Current password<input name="current" type="password" maxlength="64" autocomplete="current-password" required></label>
+<button>Erase all data</button></form>
+<output id="erase-message" role="status"></output>
+</details>
+</section></main><script src="/ui/device-forms.js"></script><script>
+form('password',async f=>{
+  if(f.password.value!==f.confirm.value)throw Error('Passwords do not match');
+  await api('/password',{current:f.current.value,password:f.password.value});
+  $('password').reset();write('password','Password saved');
+});
+$('logout').onclick=async()=>{await fetch('/logout',{method:'POST',body:new URLSearchParams()});location.replace('/login')};
+form('token',async f=>{
+  $('token-value').hidden=true;$('token-value').textContent='';
+  const j=await api('/token',{current:f.current.value});
+  f.current.value='';$('token-value').textContent=j.token;$('token-value').hidden=false;
+  write('token','Copy this token now');
+});
+form('erase',async f=>{
+  if(!confirm($('erase-warning').textContent))return;
+  await api('/erase',{current:f.current.value,confirm:'ERASE'});
+  f.current.value='';write('erase','Erase started. Reconnect through the setup network on the label.');
+});
+</script></body></html>)HTML";
+
 static const char DEVICE_HTML[] PROGMEM =
-DEVICE_HEAD R"HTML(<title>Settings · brain_zero</title></head><body>)HTML"
+DEVICE_HEAD R"HTML(<title>System · brain_zero</title></head><body>)HTML"
 BRAIN_ZERO_NAV
 R"HTML(
-<main><h1>Settings</h1>
+<main><h1>System</h1>
 <section><h2>Connectivity</h2><h3>Wi-Fi</h3>
 <dl><dt>Wi-Fi network</dt><dd dir="auto" data-no-translate><span id="wifi-current">–</span> <a id="unit-link" dir="ltr" hidden></a></dd><dt>IP address</dt><dd dir="ltr" data-no-translate><a id="ip">–</a></dd></dl>
 <details class="advanced"><summary>Wi-Fi network (SSID)</summary>
@@ -54,27 +122,8 @@ R"HTML(<h3>MQTT</h3><p><a href="/settings/mqtt">MQTT and Home Assistant</a></p><
 )HTML"
 #endif
 R"HTML(
-<section><h2>Remote Console</h2>
-<details class="advanced"><summary>Change password</summary>
-<form id="password" autocomplete="off">
-<label>Current password<input name="current" type="password" maxlength="64" autocomplete="current-password" required></label>
-<label>New password<input name="password" type="password" minlength="12" maxlength="64" autocomplete="new-password" required></label>
-<label>Confirm password<input name="confirm" type="password" minlength="12" maxlength="64" autocomplete="new-password" required></label>
-<small>Use 12–64 bytes. MQTT has its own broker credentials.</small>
-<div class="actions"><button>Change password</button></div>
-</form>
-<output id="password-message" role="status"></output></details>
-<button type="button" id="logout">Sign out</button>
-<details class="advanced"><summary>HTTP API token</summary>
-<p class="note">For trusted clients of the HTTP API. It is shown once. A new token replaces the previous one.</p>
-<form id="token" autocomplete="off">
-<label>Current password<input name="current" type="password" maxlength="64" autocomplete="current-password" required></label>
-<button>Generate API token</button></form>
-<output id="token-value" aria-label="API token" hidden></output><output id="token-message" role="status"></output>
-</details>
-</section>
-
 <section><h2>General</h2>
+<p><a href="/firmware">Firmware update</a></p>
 <form id="language"><label>Language<select name="code">)HTML"
 BRAIN_ZERO_LANGUAGE_OPTIONS
 R"HTML(</select></label><button>Save</button></form><output id="language-message" role="status"></output>
@@ -84,33 +133,14 @@ R"HTML(</select></label><button>Save</button></form><output id="language-message
 <small id="timezone-current" dir="ltr" data-no-translate hidden></small>
 <button disabled>Save</button>
 </form><output id="timezone-message" role="status"></output></details>
-<p class="advanced"><a href="/api/device/log">Security log</a></p>
-<details class="advanced"><summary>Erase all data</summary>
-<p id="erase-warning" class="note">Erases passwords, Wi-Fi, settings and history. The controller then waits for the setup network on its label.</p>
-<form id="erase" autocomplete="off">
-<label>Current password<input name="current" type="password" maxlength="64" autocomplete="current-password" required></label>
-<button>Erase all data</button></form>
-<output id="erase-message" role="status"></output>
-</details>
-</section></main>
-<script>
+</section><p><a href="/diagnostics">Diagnostics</a></p></main>
+<script src="/ui/device-forms.js"></script><script>
 'use strict';
-const $=id=>document.getElementById(id);
-const tr=s=>window.bzText?.(s)||s;
-const fields=id=>$(id).elements;
-const write=(id,msg)=>{$(id+'-message').textContent=tr(msg)};
 let loaded=false, reading=false;
 let savedTimeZone={mode:'auto',name:''}, timeZonesReady=false, timeZoneEdited=false;
 function browserTimeZone(){
   try{return Intl.DateTimeFormat().resolvedOptions().timeZone||''}
   catch{return ''}
-}
-async function api(path,data){
-  const r=await fetch('/api/device'+path,data?{method:'POST',body:new URLSearchParams(data),signal:AbortSignal.timeout(10000)}:{cache:'no-store',signal:AbortSignal.timeout(4000)});
-  if(r.status===401)throw Error('Sign in');
-  const j=await r.json();
-  if(!r.ok||j.ok===false)throw Error(j.error||'Request failed');
-  return j;
 }
 function paint(j){
   $('wifi-current').textContent=j.wifi.connected?j.wifi.ssid:tr('Not connected');
@@ -121,7 +151,7 @@ function paint(j){
   if(j.wifi.connected && /^\d{1,3}(?:\.\d{1,3}){3}$/.test(j.wifi.ip)) ip.href='http://'+j.wifi.ip+'/';
   else ip.removeAttribute('href');
   fields('wifi').ssid.disabled=fields('wifi').password.disabled=$('wifi-test').disabled=j.wifi.testing;
-  if(j.wifi.confirmable){fields('wifi').ssid.value=j.wifi.ssid;fields('wifi').closest('details').open=true;}
+  if(j.wifi.confirmable){fields('wifi').ssid.value=j.wifi.ssid;$('wifi').closest('details').open=true;}
   $('wifi-trial').hidden=!j.wifi.testing;
   $('wifi-keep').disabled=!j.wifi.can_save;
   $('wifi-forget').hidden=!j.wifi.can_forget;
@@ -181,8 +211,6 @@ async function loadTimeZones(){
 async function refresh(){if(reading||document.hidden)return;reading=true;
   try{paint(await api(''))}catch{if(!loaded)write('wifi','Controller unavailable.')}
   finally{reading=false}}
-function form(id, fn){$(id).addEventListener('submit',async e=>{e.preventDefault();const button=$(id).querySelector('button');button.disabled=true;
-  try{await fn(fields(id))}catch(e){write(id,e.message)}finally{button.disabled=id==='wifi'&&fields('wifi').ssid.disabled}})}
 form('wifi',async f=>{
   await api('/wifi',{ssid:f.ssid.value,password:f.password.value});
   f.password.value='';
@@ -199,23 +227,6 @@ $('wifi-forget').onclick=async()=>{
     $('wifi-forget').hidden=true;write('wifi','Reconnect using the QR code on the label.');}
   catch(e){write('wifi',e.message);await refresh()}
 };
-form('password',async f=>{
-  if(f.password.value!==f.confirm.value)throw Error('Passwords do not match');
-  await api('/password',{current:f.current.value,password:f.password.value});
-  $('password').reset();write('password','Password saved');await refresh();
-});
-$('logout').onclick=async()=>{await fetch('/logout',{method:'POST',body:new URLSearchParams()});location.replace('/login')};
-form('token',async f=>{
-  $('token-value').hidden=true;$('token-value').textContent='';
-  const j=await api('/token',{current:f.current.value});
-  f.current.value='';$('token-value').textContent=j.token;$('token-value').hidden=false;
-  write('token','Copy this token now');
-});
-form('erase',async f=>{
-  if(!confirm($('erase-warning').textContent))return;
-  await api('/erase',{current:f.current.value,confirm:'ERASE'});
-  f.current.value='';write('erase','Erase started. Reconnect through the setup network on the label.');
-});
 form('language',async f=>{await api('/language',{code:f.code.value});location.reload()});
 fields('timezone').zone.addEventListener('change',()=>{
   timeZoneEdited=true;
