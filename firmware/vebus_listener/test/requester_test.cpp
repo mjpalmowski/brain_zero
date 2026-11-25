@@ -230,6 +230,8 @@ static uint8_t play_cycle(Requester &r, int64_t s, uint16_t flags, uint8_t *sent
                                 0x14, 0x7E, 0x00, 0x00, 0x00, 0x00, 0x00};
         m = vebus::build_frame(0x83, 0x83, 0xFE, nr++, info, sizeof info, g, sizeof g);
     } else if (p[0] == 0x21) {  // the snapshot trigger: no reply
+    } else if (p[2] == 0x36 && p[3] == vebus::RAM_AUX_RELAY && p[4] == 0) {
+        m = reply_frame(p[1], 0x8E, 6, 0x8000, g);
     } else if (p[2] == 0x30) {
         AssistantFixture baseline;
         baseline.ram[132] = flags;

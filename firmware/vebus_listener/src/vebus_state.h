@@ -14,7 +14,7 @@
 namespace vebus {
 
 constexpr int64_t NEVER = -1;
-
+constexpr uint8_t RAM_AUX_RELAY = 12;
 struct Reading {
     float v = 0;
     int64_t t = NEVER;  // listener time of the frame it came from, µs
@@ -51,6 +51,9 @@ struct State {
     Reading bat_a;                // 0x80 frame, + = charging
     Reading charge_a, discharge_a;  // DC info frame
     Reading dc_info_v;             // DC info frame voltage, separate from the E4 reading
+    int aux_bit = -1;
+    int64_t aux_info_at = NEVER;
+    Reading aux_relay;            // Unscaled Winmon RAM 12, never derived from alarm flags.
     Reading soc;                  // %: 0x70 frame, the master's 38 04 frame or its RAM 13 read
     // AC side, L1 info frame (frequency from E4)
     Reading mains_v, mains_a, inverter_v, inverter_a, ac_hz;
@@ -85,6 +88,21 @@ struct State {
     int discharge_disabled(int64_t now) const {
         if (!bus_fresh(now) || flags.t == NEVER || now < flags.t || now - flags.t >= 30000000) return -1;
         return ((int)flags.v & 2) != 0;
+    }
+    int aux_relay_raw(int64_t now) const {
+        return bus_fresh(now) && aux_relay.t >= 0 && now >= aux_relay.t && now - aux_relay.t < 15000000
+            ? static_cast<int>(aux_relay.v) : -1;
+    }
+    int aux_relay_bit(int64_t now) const {
+        return bus_fresh(now) && aux_info_at >= 0 && now >= aux_info_at && now - aux_info_at < 120000000
+            ? aux_bit : -1;
+    }
+    const char *aux_relay_state(int64_t now) const {
+        const int raw = aux_relay_raw(now), bit = aux_relay_bit(now);
+        // 2623563: bit 5 clear on independent operator confirmation of de-energised.
+        // Require the live RAM descriptor to agree with the qualified profile.
+        if (raw < 0 || inverter_firmware != 2623563 || inverter_firmware_at == NEVER || bit != 5) return nullptr;
+        return (raw & (1u << bit)) ? "Energised" : "De-energised";
     }
     bool bus_fresh(int64_t now) const {
         return last_multi != NEVER && now >= last_multi && now - last_multi < 5000000;

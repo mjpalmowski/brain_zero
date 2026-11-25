@@ -14,7 +14,7 @@ function feedback(id,message,failed=false){const el=$(id);el.hidden=!message;el.
 async function refresh(){if(refreshing)return;refreshing=true;try{const r=await fetch('/api/inverter',{cache:'no-store'});if(!r.ok)throw Error('Inverter status unavailable');state=await r.json();paintOperating(state);
 $('availability').textContent=t(state.reason);
 if(feedbackId && Date.now()>feedbackUntil)feedback(feedbackId,state.command.state==='idle'?'':state.command.message,state.command.state==='failed');
-}catch(e){$('availability').textContent=fmt('Connection lost. {reason}',{reason:t(e.message)});document.querySelectorAll('main button').forEach(b=>b.disabled=true)}finally{refreshing=false}}
+}catch(e){const relay=$('aux-relay');if(relay)relay.textContent=t('Unknown');$('availability').textContent=fmt('Connection lost. {reason}',{reason:t(e.message)});document.querySelectorAll('main button').forEach(b=>b.disabled=true)}finally{refreshing=false}}
 async function command(key,value,target='feedback'){busy=true;feedbackId=target;document.querySelectorAll('main button').forEach(b=>b.disabled=true);try{const r=await fetch('/api/inverter',{method:'POST',body:new URLSearchParams({[key]:value})});const j=await r.json();feedback(target,j.message||j.error,!r.ok);feedbackUntil=Date.now()+2000}catch(e){feedback(target,e.message,true);feedbackUntil=Date.now()+5000}finally{busy=false;await refresh()}}
 function startPolling(extra){
     let timer;
@@ -32,6 +32,7 @@ R"HTML(
 <section><h2>Operating controls</h2>
 <form id="mode-form"><div class="row"><label for="mode">Operating mode<br><output id="reported-mode">Unknown</output></label><select id="mode"><option value="On">On</option><option value="Charger only">Charger only</option><option value="Inverter only">Inverter only</option><option value="Off">Off</option></select><button id="mode-send">Apply mode</button></div></form>
 <form id="current-form"><div class="row"><label for="current">AC input current limit<br><output id="reported-current">Unknown</output></label><input id="current" type="number" min="0" max="50" step="0.1" required><span>A</span><button id="current-send">Apply limit</button></div><p id="range" class="muted"></p></form>
+<p><span>AUX relay</span> · <output id="aux-relay">Unknown</output></p>
 <p id="feedback" role="status" aria-live="polite" hidden></p></section>
 <p><a href="/multi">Inverter settings</a></p>
 <section><details id="ac-panel"><summary>Ignore AC input <small id="ac-status" class="muted" role="status">Waiting for readback…</small></summary><p class="muted">Timed battery operation with ESS active. Charging windows, low battery and stale data reconnect automatically. A higher ESS reserve takes precedence.</p><div class="row"><button id="ac-ignore" type="button" disabled>Ignore AC input</button><button id="ac-reconnect" type="button" disabled>Reconnect grid</button></div>
@@ -45,7 +46,7 @@ R"HTML(
 <footer>For VE.Bus health, fault reports and detailed readback, open <a href="/diagnostics">Diagnostics</a>.</footer>
 </main><script src="/ui/operating.js"></script><script>
 let first=true;
-function paintOperating(state){acDisplay(state.ac_input);pvDisplay(state.pv_disable);$('reported-mode').textContent=t(state.mode_name);$('reported-current').textContent=state.current_a<0?'Unknown':fmt('{value} A',{value:state.current_a.toFixed(1)});
+function paintOperating(state){$('aux-relay').textContent=t(state.aux_relay||'Unknown');acDisplay(state.ac_input);pvDisplay(state.pv_disable);$('reported-mode').textContent=t(state.mode_name);$('reported-current').textContent=state.current_a<0?'Unknown':fmt('{value} A',{value:state.current_a.toFixed(1)});
 if(first){if(state.mode>=4)$('mode').value=state.mode_name;if(state.current_a>=0){$('current').value=state.current_a;first=false}}
 $('range').textContent=state.minimum_a<0?'Waiting for the inverter’s current-limit range.':fmt(state.minimum_a>0?
 'Reported range {minimum}–{maximum} A or 0 A. Zero changes grid/PowerAssist behaviour.':

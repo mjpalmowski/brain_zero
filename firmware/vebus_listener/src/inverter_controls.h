@@ -19,6 +19,8 @@ struct Job {
 struct View {
     bool available = false, mode_adjustable = false, current_adjustable = false;
     bool can_equalize = false, can_interrupt = false;
+    int aux_relay_raw = -1, aux_relay_bit = -1;
+    const char *aux_relay = nullptr;
     int mode = -1, main_state = -1, charge_state = -1;
     float current = -1, minimum = -1, maximum = -1;
     char reason[128] = "Waiting for the inverter";

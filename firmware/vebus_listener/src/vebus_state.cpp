@@ -154,6 +154,8 @@ bool Decoder::set_ess_register(uint8_t setpoint) {
 }
 
 void Decoder::reset_monitor() {
+    s_.aux_relay.t = s_.aux_info_at = NEVER;
+    s_.aux_bit = -1;
     s_.ac_monitor = AcMonitor();
     s_.dc_info_v.t = dc_factor_t_ = NEVER;
     s_.inverter_firmware = 0;
@@ -188,6 +190,24 @@ void Decoder::multi(const uint8_t *p, size_t n, int64_t t) {
     case 0x00: {  // reply: 00 <request id> <reply code> ...
         if (n < 3) break;
         Request &r = req_[p[1]];
+        if (r.cmd == 0x36 && r.a0 == RAM_AUX_RELAY && r.a1 == 0 && r.sent_at != NEVER &&
+            t >= r.sent_at && t - r.sent_at <= 200000) {
+            s_.aux_bit = -1;
+            s_.aux_info_at = NEVER;
+            // MK2 section 7.3.9: offset 0x8000 marks a bit. Scale is its one-based index.
+            if (p[2] == 0x8E && n == 7 && u16(p, 5) == 0x8000) {
+                const int index = u16(p, 3);
+                if (index >= 1 && index <= 16) { s_.aux_bit = index - 1; s_.aux_info_at = t; }
+            }
+            r.sent_at = NEVER;
+        }
+        if (r.cmd == 0x30 && r.sent_at != NEVER && t >= r.sent_at && t - r.sent_at <= 200000 &&
+            (r.a0 == RAM_AUX_RELAY || r.a1 == RAM_AUX_RELAY)) {
+            const size_t at = r.a0 == RAM_AUX_RELAY ? 3 : 5;
+            if (p[2] == 0x85 && n >= at + 2) set(s_.aux_relay, u16(p, at), t);
+            else s_.aux_relay.t = NEVER;
+            if (p[2] != 0x85) r.sent_at = NEVER;
+        }
         if (p[2] == 0x99 && n >= 9) {  // ReadSnapShot: inverter, AC-out, AC-in power
             set(s_.inverter_w, s16(p, 3), t);
             set(s_.acout_w, s16(p, 5), t);

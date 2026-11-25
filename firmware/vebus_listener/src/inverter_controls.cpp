@@ -52,6 +52,9 @@ bool parse(const char *k, const char *value, Command &out, char *why, size_t cap
 View view(const vebus::State &s, const Job &job, bool master, int64_t now) {
     View v;
     v.job = job;
+    v.aux_relay_bit = s.aux_relay_bit(now);
+    v.aux_relay_raw = s.aux_relay_raw(now);
+    v.aux_relay = s.aux_relay_state(now);
     auto fresh = [&](int64_t t) { return t >= 0 && now >= t && now - t < 5000000 && s.bus_fresh(now); };
     bool led = fresh(s.led_t);
     if (fresh(s.actual_mode_t)) v.mode = s.actual_mode;
@@ -104,10 +107,12 @@ size_t to_json(const View &v, char *out, size_t cap) {
         "{\"available\":%s,\"mode_adjustable\":%s,\"current_adjustable\":%s,\"can_equalize\":%s,\"can_interrupt\":%s,"
         "\"mode\":%d,\"mode_name\":\"%s\",\"current_a\":%.1f,\"minimum_a\":%.1f,\"maximum_a\":%.1f,"
         "\"main_state\":%d,\"charge_state\":%d,\"charge_name\":\"%s\",\"reason\":\"%s\","
+        "\"aux_relay\":\"%s\",\"aux_relay_raw\":%d,\"aux_relay_bit\":%d,"
         "\"command\":{\"state\":\"%s\",\"action\":%u,\"value\":%d,\"sends\":%d,\"message\":\"%s\"}}",
         v.available ? "true" : "false", v.mode_adjustable ? "true" : "false", v.current_adjustable ? "true" : "false",
         v.can_equalize ? "true" : "false", v.can_interrupt ? "true" : "false", v.mode, mode_name(v.mode),
         v.current, v.minimum, v.maximum, v.main_state, v.charge_state, charge_name(v.charge_state), v.reason,
+        v.aux_relay ? v.aux_relay : "Unknown", v.aux_relay_raw, v.aux_relay_bit,
         progress_name(v.job.progress), (unsigned)v.job.command.action, v.job.command.value, v.job.sends, v.job.message);
     if (n < 0 || (size_t)n >= cap) { if (cap) out[0] = 0; return 0; }
     return (size_t)n;

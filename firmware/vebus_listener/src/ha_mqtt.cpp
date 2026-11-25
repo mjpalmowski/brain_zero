@@ -55,6 +55,7 @@ const Entity ENTITIES[] = {
     {SENSOR, "mains_a", "AC-in current", "A", "current", "measurement", PRIMARY, 0, 0, 0},
     {SENSOR, "mains_hz", "AC frequency", "Hz", "frequency", "measurement", PRIMARY, 0, 0, 0},
     {SENSOR, "input_limit_a", "Input current limit", "A", "current", "measurement", PRIMARY, 0, 0, 0},
+    {SENSOR, "aux_relay", "AUX relay", nullptr, nullptr, nullptr, PRIMARY, 0, 0, 0},
     {SENSOR, "multi_state", "Multi state", nullptr, nullptr, nullptr, PRIMARY, 0, 0, 0},
     {SENSOR, "ess_setpoint_w", "ESS setpoint", "W", "power", "measurement", PRIMARY, 0, 0, 0},
     {BINARY, "ess_live", "ESS live", nullptr, "running", nullptr, PRIMARY, 0, 0, 0},
@@ -260,6 +261,7 @@ size_t state_json(const vebus::State &st, const web::EssView &v, int64_t now, co
     num("mains_hz", fresh(st.ac_hz.t, 10), st.ac_hz.v, 2);
     num("input_limit_a", fresh(st.limit_a.t, 30), st.limit_a.v, 1);
     bool known = fresh(st.device_state_t, 10) && st.device_state >= 0 && st.device_state <= 9;
+    text("aux_relay", st.aux_relay_state(now));
     text("multi_state", known ? MULTI_STATES[st.device_state] : nullptr);
     num("ess_setpoint_w", fresh(st.setpoint_w.t, 15), -st.setpoint_w.v, 0);
     on_off("ess_live", -1);  // retained entity: the Multi's operating state is unconfirmed

@@ -84,7 +84,7 @@ constexpr int INSPECTION_SETTINGS = sizeof INSPECTION_SETTING_IDS;
 // like any other, are left as read.
 constexpr int ESS_FLAG_BITS = 0x07;
 const char *const KIND_NAME[] = {"read",          "check",      "write",        "snapshot", "dc-info",
-                                 "l1-info",       "flags",      "snap-take",    "flags-write", "charge-state", "ac-version", "ac-write", "ac-status", "operate", "pv-write",
+                                 "l1-info",       "flags",      "snap-take",    "flags-write", "charge-state", "aux-relay-read", "aux-relay-info", "ac-version", "ac-write", "ac-status", "operate", "pv-write",
                                  "charger-version", "charger-unit", "charger-info", "charger-read", "charger-write", "soc-sync", "extra-current", "serial",
                                  "version",       "setting-info", "setting",    "unit",     "0x3c",
                                  "grid-info",     "assistants", "meter-info", "meter-read", "fault-read", "access", "setting-write", "unit-write", "record-write",
@@ -1768,6 +1768,9 @@ bool Requester::control_job(int64_t now, Kind *kind) {
         *kind = ess_layout_job();
         return true;
     }
+    // Optional telemetry uses a spare cycle after control, settings and discovery jobs.
+    if (now >= ctl_next_[AUX_RELAY_INFO]) { *kind = AUX_RELAY_INFO; return true; }
+    if (now >= ctl_next_[AUX_RELAY_READ]) { *kind = AUX_RELAY_READ; return true; }
     if (!monitor_alarm_status_ || settings_busy() ||
         !ac_input_.version_known || ac_input_.firmware != faults::TESTED_FIRMWARE) return false;
     if (fault_report_.capability_at < 0 && now >= ctl_next_[ALARM_CAPABILITY]) {
@@ -1988,6 +1991,8 @@ bool Requester::due(int64_t now, uint8_t *frame, size_t cap, size_t *n, int64_t 
         int value=ctl_armed_?extra_current_raw_:0;if(value<0)value=0;if(value>2000)value=2000;
         planned_value_=value;put({0x38,0x05,(uint8_t)value,(uint8_t)(value>>8),(uint8_t)(value>>16)});break;
     }
+    case AUX_RELAY_INFO: put({0x00, id, 0x36, RAM_AUX_RELAY, 0}); break;
+    case AUX_RELAY_READ: put({0x00, id, 0x30, RAM_AUX_RELAY, RAM_MAINS_V}); break;
     case CHARGE_STATUS: put({0x00, id, 0x0E, 0x00, 0x00}); break;
     case AC_VERSION: put({0x00,id,0x05}); break;
     case AC_WRITE: put({0x00,id,0x37,0x00,0x17,uint8_t(ac_input_.wanted?0x08:0x00),0x00}); break;
@@ -2115,7 +2120,7 @@ void Requester::sent(const uint8_t *frame, size_t n, int64_t t_start, int64_t t_
         }
         static const int64_t PERIOD[KINDS] = {PERIOD_US, PERIOD_US, WRITE_PERIOD_US, SNAPSHOT_PERIOD_US,
                                               INFO_PERIOD_US, INFO_PERIOD_US, FLAGS_PERIOD_US, 0,
-                                              WRITE_PERIOD_US, INFO_PERIOD_US}; // remaining jobs: no delay
+                                              WRITE_PERIOD_US, INFO_PERIOD_US, 5000000, 60000000}; // remaining jobs: no delay
         if(kind_==AC_VERSION || kind_==AC_WRITE || kind_==AC_STATUS)
             ac_input_.sent(kind_==AC_VERSION?acinput::Wire::VERSION:kind_==AC_WRITE?acinput::Wire::WRITE:acinput::Wire::STATUS,t_start,value_);
         if(kind_==FLAGS && pv_.enabled)pv_.reading(t_start);
@@ -2347,7 +2352,10 @@ void Requester::finish(int64_t t_reply, const uint8_t *p, size_t k) {
 // The controller's requests: polls are answered silently (the decoder reads the replies); the check
 // read, each write and every problem leave a line. Too many failures make it back off.
 void Requester::finish_control(int64_t t_reply, const uint8_t *p, size_t k, const char *head) {
-    if(kind_==PV_WRITE){
+    if (kind_ == AUX_RELAY_READ || kind_ == AUX_RELAY_INFO) {
+        // Optional reads must neither trip nor clear the ESS failure counter.
+        if (p) ++ctl_.answered; else ++ctl_.unanswered;
+    } else if(kind_==PV_WRITE){
         if(p){ctl_.answered++;ctl_unanswered_in_a_row_=0;}else ctl_.unanswered++;
         pv_.reply(p,k,now_);if(pv_.ack)ctl_.flag_acks++;
         multi_flags_=-1;ctl_next_[FLAGS]=now_+250000;

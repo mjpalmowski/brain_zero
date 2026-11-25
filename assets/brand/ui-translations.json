@@ -30,6 +30,7 @@
     "AC-out overvoltage",
     "AC0 / AC1 mismatch",
     "API token",
+    "AUX relay",
     "Above scale",
     "Absorption",
     "Absorption voltage",
@@ -243,6 +244,7 @@
     "DC voltage",
     "DDC program error",
     "Day",
+    "De-energised",
     "Decision age",
     "Deep sleep wake",
     "Detailed fault reads are not yet validated for this inverter firmware",
@@ -291,6 +293,7 @@
     "ESS writes / acknowledgements",
     "Edit a copy in VEConfigure",
     "Enabled",
+    "Energised",
     "Enter a valid Wi-Fi network and password.",
     "Enter the broker user name and password.",
     "Enter the inverter model using at most 160 characters.",
@@ -2726,7 +2729,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · teruglees geverifieer",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "Hulprelais",
+      "Energised": "Bekragtig",
+      "De-energised": "Ontkrag"
     },
     "cs": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -4090,7 +4096,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · zpětně ověřeno",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "Pomocné relé",
+      "Energised": "Pod napětím",
+      "De-energised": "Bez napětí"
     },
     "da": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -5454,7 +5463,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · tilbagelæsning bekræftet",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "Hjælperelæ",
+      "Energised": "Spændingssat",
+      "De-energised": "Spændingsløst"
     },
     "de": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" Stroke-dasharray=\"0 100\"/>",
@@ -6818,7 +6830,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · Rücklesung verifiziert",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "Hilfsrelais",
+      "Energised": "Angezogen",
+      "De-energised": "Abgefallen"
     },
     "es": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" trazo-dasharray=\"0 100\"/>",
@@ -8182,7 +8197,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · lectura verificada",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "Relé auxiliar",
+      "Energised": "Energizado",
+      "De-energised": "Desenergizado"
     },
     "fr": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" Stroke-dasharray=\"0 100\"/>",
@@ -9546,7 +9564,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · relecture vérifiée",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "Relais auxiliaire",
+      "Energised": "Excité",
+      "De-energised": "Au repos"
     },
     "it": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" ictus-dasharray=\"0 100\"/>",
@@ -10910,7 +10931,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · rilettura verificata",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "Relè ausiliario",
+      "Energised": "Eccitato",
+      "De-energised": "Diseccitato"
     },
     "ja": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" ストローク-dasharray=\"0 100\"/>",
@@ -12274,7 +12298,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · リードバック検証済み",
       "{value} · {status}": "{value}・{status}",
-      "{value} · {status} · {age}": "{value}・{status}・{age}"
+      "{value} · {status} · {age}": "{value}・{status}・{age}",
+      "AUX relay": "補助リレー",
+      "Energised": "励磁",
+      "De-energised": "無励磁"
     },
     "nl": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength = \"100\" stroke-dasharray = \"0 100\"/>",
@@ -13638,7 +13665,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · teruglezen geverifieerd",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "Hulprelais",
+      "Energised": "Bekrachtigd",
+      "De-energised": "Onbekrachtigd"
     },
     "pl": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" udar-dasharray=\"0 100\"/>",
@@ -15002,7 +15032,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · odczyt zweryfikowany",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "Przekaźnik pomocniczy",
+      "Energised": "Cewka zasilana",
+      "De-energised": "Cewka bez zasilania"
     },
     "pt": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" acidente vascular cerebral-dasharray=\"0 100\"/>",
@@ -16366,7 +16399,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · leitura verificada",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "Relé auxiliar",
+      "Energised": "Energizado",
+      "De-energised": "Desenergizado"
     },
     "ru": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\"stroke-dasharray=\"0 100\"/>",
@@ -17730,7 +17766,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · обратная связь проверена",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "Вспомогательное реле",
+      "Energised": "Катушка под напряжением",
+      "De-energised": "Катушка обесточена"
     },
     "ro": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -19094,7 +19133,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · readback verificat",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "Releu auxiliar",
+      "Energised": "Alimentat",
+      "De-energised": "Nealimentat"
     },
     "sv": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -20458,7 +20500,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · återläsning verifierad",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "Hjälprelä",
+      "Energised": "Draget",
+      "De-energised": "Spänningslöst"
     },
     "th": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dashharray=\"0 100\"/>",
@@ -21822,7 +21867,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · ยืนยันการอ่านกลับแล้ว",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "รีเลย์เสริม",
+      "Energised": "จ่ายไฟให้ขดลวด",
+      "De-energised": "ตัดไฟขดลวด"
     },
     "tr": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength = \"100\" vuruş-dasharray = \"0 100\"/>",
@@ -23186,7 +23234,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · tekrar okuma doğrulandı",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "Yardımcı röle",
+      "Energised": "Bobin enerjili",
+      "De-energised": "Bobin enerjisiz"
     },
     "uk": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -24550,7 +24601,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · повторне читання перевірено",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "Допоміжне реле",
+      "Energised": "Котушка під напругою",
+      "De-energised": "Котушка знеструмлена"
     },
     "zh_CN": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "“pathLength =“100”行程dasharray =“0 100”/>",
@@ -25914,7 +25968,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · 回读已验证",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "辅助继电器",
+      "Energised": "已励磁",
+      "De-energised": "未励磁"
     },
     "ar": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength = \"100\" السكتة الدماغية-dasharray = \"0 100\"/>",
@@ -27278,7 +27335,10 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · تم التحقق من القراءة",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "AUX relay": "المرحل المساعد",
+      "Energised": "الملف مُغذّى",
+      "De-energised": "الملف غير مُغذّى"
     }
   },
   "source": "Venus OS nomenclature from venus-language-terms.json, with project terms and reviewed machine-assisted interface translations."
