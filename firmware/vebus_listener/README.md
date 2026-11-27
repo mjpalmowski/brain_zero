@@ -118,7 +118,9 @@ python firmware/vebus_listener/test/security_check.py
 
 **Inverter → Maximum inverter output from battery** limits battery-supplied AC power in watts while ESS is grid-connected. The grid supplies the remaining load. Zero stops discharge. A blank field removes the user limit.
 
-**Charger → AC input current limit for battery charging** reserves AC input for house loads first. The charger uses the remaining current, up to the active MultiPlus input limit. Enter a lower threshold in 0.1 A steps, or leave it blank to follow the MultiPlus limit. The setting does not change the MultiPlus feeder limit.
+**Charger → Maximum battery charging power (W)** limits the power ESS requests for battery charging.
+
+**Charger → Total AC input current limit (A)** reserves AC input for house loads first. The charger uses the remaining current, up to the active MultiPlus input limit. Enter a lower threshold in 0.1 A steps, or leave it blank to follow the MultiPlus limit. The setting does not change the MultiPlus feeder limit.
 
 The controller uses verified single-phase AC input voltage, RMS current, real
 power and active current-limit readback to bound the grid request. If those

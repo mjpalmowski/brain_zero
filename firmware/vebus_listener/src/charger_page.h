@@ -8,7 +8,10 @@ BRAIN_ZERO_NAV
 R"HTML(
 <header><h1>Charger</h1></header>
 <main><p id="availability" class="muted" role="status">Connecting…</p>
-<section><form id="ess-limit-form" data-setting="charge_input_da"><h2><label for="ess-limit">AC input current limit for battery charging</label></h2>
+<section><form id="charge-power-form" data-setting="max_charge"><h2><label for="charge-power">Maximum battery charging power (W)</label></h2>
+<div class="row"><input id="charge-power" type="number" min="0" max="5000" step="1" placeholder="—" aria-describedby="charge-power-help" disabled><span>W</span><button id="charge-power-save" disabled>Save</button></div>
+<p class="muted" id="charge-power-help">Limits the power ESS requests for battery charging. Leave blank for no user limit.</p><p id="charge-power-status" role="status" hidden></p></form></section>
+<section><form id="ess-limit-form" data-setting="charge_input_da"><h2><label for="ess-limit">Total AC input current limit (A)</label></h2>
 <div class="row"><input id="ess-limit" type="number" min="0" max="100" step="0.1" placeholder="—" aria-describedby="ess-limit-help" disabled><span>A</span><button id="ess-limit-save" disabled>Save</button></div>
 <p class="muted" id="ess-limit-help">House loads have priority. Grid charging tapers as total AC input approaches this current and stops when the loads use it all. Leave blank to follow the MultiPlus AC input limit.</p><p id="ess-limit-status" role="status" hidden></p></form></section>
 <section><p>Reported charge stage: <output id="charge">Unknown</output></p>

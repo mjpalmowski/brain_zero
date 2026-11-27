@@ -85,8 +85,6 @@ R"HTML(<div class="row"><label class="name" for="voltage_release_v">Switch back 
 R"HTML(</div>
 <h2>Limits</h2>
 <div class="card">
-<div class="row"><label class="name"><input type="checkbox" data-limit="max_charge">Limit charge power</label><input type="number" id="max_charge" name="max_charge" min="0" max="5000" step="1"> W
-<span class="hint">Battery charging, from the grid or solar; surplus solar is exported instead.</span></div>
 <div class="row"><label class="name"><input type="checkbox" data-limit="max_feed_in">Limit system feed-in</label><input type="number" id="max_feed_in" name="max_feed_in" min="0" max="5000" step="1"> W
 <span class="hint">Limits exports to the grid, including the grid setpoint.</span></div>
 <div class="row"><label class="name"><input type="checkbox" data-limit="max_import">Limit grid import</label><input type="number" id="max_import" name="max_import" min="0" max="5000" step="1"> W
@@ -103,7 +101,7 @@ const $=id=>document.getElementById(id),F=$("f"),E=k=>F.elements[k];
 const t=text=>typeof text==="string"?(window.bzText?.(text)??text):text;
 const fmt=(template,values)=>window.bzFormat?.(template,values)??template.replace(/\{(\w+)\}/g,(match,key)=>values[key]??match);
 const DAYS=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Every day","Weekdays","Weekends","Monthly, the 1st"];
-const LIMITS=["max_charge","max_feed_in","max_import"];
+const LIMITS=["max_feed_in","max_import"];
 const MODE_HINT=["BatteryLife adjusts the discharge threshold based on recent charging and keeps it at or above the minimum SOC.",
 "Discharge stops at the minimum SOC. Slow charging from the grid starts five percentage points below it.",
 "Charges up to the configured limits and prevents discharge while the grid is available.",

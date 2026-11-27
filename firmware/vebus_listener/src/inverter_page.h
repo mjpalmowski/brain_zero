@@ -19,22 +19,23 @@ function feedback(id,message,failed=false){const el=$(id);el.hidden=!message;el.
 async function refresh(){if(refreshing)return;refreshing=true;try{const r=await fetch('/api/inverter',{cache:'no-store'});if(!r.ok)throw Error('Inverter status unavailable');state=await r.json();paintOperating(state);
 $('availability').textContent=t(state.reason);
 if(feedbackId && Date.now()>feedbackUntil)feedback(feedbackId,state.command.state==='idle'?'':state.command.message,state.command.state==='failed');
-}catch(e){const relay=$('aux-relay');if(relay)relay.textContent=t('Unknown');$('availability').textContent=fmt('Connection lost. {reason}',{reason:t(e.message)});document.querySelectorAll('main button:not(#ess-limit-save)').forEach(b=>b.disabled=true)}finally{refreshing=false}}
-async function command(key,value,target='feedback'){busy=true;feedbackId=target;document.querySelectorAll('main button:not(#ess-limit-save)').forEach(b=>b.disabled=true);try{const r=await fetch('/api/inverter',{method:'POST',body:new URLSearchParams({[key]:value})});const j=await r.json();feedback(target,j.message||j.error,!r.ok);feedbackUntil=Date.now()+2000}catch(e){feedback(target,e.message,true);feedbackUntil=Date.now()+5000}finally{busy=false;await refresh()}}
-function bindEssLimit(){
-    const form=$('ess-limit-form'), input=$('ess-limit'), button=$('ess-limit-save');
+}catch(e){const relay=$('aux-relay');if(relay)relay.textContent=t('Unknown');$('availability').textContent=fmt('Connection lost. {reason}',{reason:t(e.message)});document.querySelectorAll('main button:not(form[data-setting] button)').forEach(b=>b.disabled=true)}finally{refreshing=false}}
+async function command(key,value,target='feedback'){busy=true;feedbackId=target;document.querySelectorAll('main button:not(form[data-setting] button)').forEach(b=>b.disabled=true);try{const r=await fetch('/api/inverter',{method:'POST',body:new URLSearchParams({[key]:value})});const j=await r.json();feedback(target,j.message||j.error,!r.ok);feedbackUntil=Date.now()+2000}catch(e){feedback(target,e.message,true);feedbackUntil=Date.now()+5000}finally{busy=false;await refresh()}}
+async function readEssSettings(){
+    const response=await fetch('/api/ess',{cache:'no-store'});
+    if(!response.ok)throw Error();
+    return (await response.json()).settings;
+}
+function bindEssLimit(form,initialSettings){
+    const input=form.querySelector('input'), button=form.querySelector('button');
+    const status=form.querySelector('[role=status]').id;
     const key=form.dataset.setting, scale=key==='charge_input_da'?10:1;
-    async function read(){
-        const response=await fetch('/api/ess',{cache:'no-store'});
-        if(!response.ok)throw Error();
-        const value=(await response.json()).settings[key];
+    initialSettings.then(settings=>{
+        const value=settings[key];
         if(!Number.isInteger(value)||value < -1||value > Number(input.max)*scale)throw Error();
-        return value;
-    }
-    read().then(value=>{
         input.value=value<0?'':value/scale;
         input.disabled=button.disabled=false;
-    }).catch(()=>feedback('ess-limit-status','Controller unavailable',true));
+    }).catch(()=>feedback(status,'Controller unavailable',true));
     form.onsubmit=async event=>{
         event.preventDefault();
         if(input.disabled||!form.reportValidity())return;
@@ -44,13 +45,14 @@ function bindEssLimit(){
             const response=await fetch('/api/ess',{method:'POST',body:new URLSearchParams({[key]:value})});
             const result=await response.json();
             if(!response.ok||!result.ok)throw Error(result.error||'Could not verify the save. Reload to check the settings.');
-            if(await read()!==value)throw Error('Could not verify the save. Reload to check the settings.');
-            feedback('ess-limit-status','Saved');
-        }catch(error){feedback('ess-limit-status',error.message||'Could not verify the save. Reload to check the settings.',true)}
+            if((await readEssSettings())[key]!==value)throw Error('Could not verify the save. Reload to check the settings.');
+            feedback(status,'Saved');
+        }catch(error){feedback(status,error.message||'Could not verify the save. Reload to check the settings.',true)}
         finally{input.disabled=button.disabled=false}
     };
 }
-bindEssLimit();
+const initialEssSettings=readEssSettings();
+document.querySelectorAll('form[data-setting]').forEach(form=>bindEssLimit(form,initialEssSettings));
 function startPolling(extra){
     let timer;
     function tick(){clearTimeout(timer);if(document.hidden)return;if(!busy)refresh();extra?.();timer=setTimeout(tick,1000)}
