@@ -19,8 +19,38 @@ function feedback(id,message,failed=false){const el=$(id);el.hidden=!message;el.
 async function refresh(){if(refreshing)return;refreshing=true;try{const r=await fetch('/api/inverter',{cache:'no-store'});if(!r.ok)throw Error('Inverter status unavailable');state=await r.json();paintOperating(state);
 $('availability').textContent=t(state.reason);
 if(feedbackId && Date.now()>feedbackUntil)feedback(feedbackId,state.command.state==='idle'?'':state.command.message,state.command.state==='failed');
-}catch(e){const relay=$('aux-relay');if(relay)relay.textContent=t('Unknown');$('availability').textContent=fmt('Connection lost. {reason}',{reason:t(e.message)});document.querySelectorAll('main button').forEach(b=>b.disabled=true)}finally{refreshing=false}}
-async function command(key,value,target='feedback'){busy=true;feedbackId=target;document.querySelectorAll('main button').forEach(b=>b.disabled=true);try{const r=await fetch('/api/inverter',{method:'POST',body:new URLSearchParams({[key]:value})});const j=await r.json();feedback(target,j.message||j.error,!r.ok);feedbackUntil=Date.now()+2000}catch(e){feedback(target,e.message,true);feedbackUntil=Date.now()+5000}finally{busy=false;await refresh()}}
+}catch(e){const relay=$('aux-relay');if(relay)relay.textContent=t('Unknown');$('availability').textContent=fmt('Connection lost. {reason}',{reason:t(e.message)});document.querySelectorAll('main button:not(#ess-limit-save)').forEach(b=>b.disabled=true)}finally{refreshing=false}}
+async function command(key,value,target='feedback'){busy=true;feedbackId=target;document.querySelectorAll('main button:not(#ess-limit-save)').forEach(b=>b.disabled=true);try{const r=await fetch('/api/inverter',{method:'POST',body:new URLSearchParams({[key]:value})});const j=await r.json();feedback(target,j.message||j.error,!r.ok);feedbackUntil=Date.now()+2000}catch(e){feedback(target,e.message,true);feedbackUntil=Date.now()+5000}finally{busy=false;await refresh()}}
+function bindEssLimit(){
+    const form=$('ess-limit-form'), input=$('ess-limit'), button=$('ess-limit-save');
+    const key=form.dataset.setting, scale=key==='charge_input_da'?10:1;
+    async function read(){
+        const response=await fetch('/api/ess',{cache:'no-store'});
+        if(!response.ok)throw Error();
+        const value=(await response.json()).settings[key];
+        if(!Number.isInteger(value)||value < -1||value > Number(input.max)*scale)throw Error();
+        return value;
+    }
+    read().then(value=>{
+        input.value=value<0?'':value/scale;
+        input.disabled=button.disabled=false;
+    }).catch(()=>feedback('ess-limit-status','Controller unavailable',true));
+    form.onsubmit=async event=>{
+        event.preventDefault();
+        if(input.disabled||!form.reportValidity())return;
+        const value=input.value===''?-1:Math.round(input.valueAsNumber*scale);
+        input.disabled=button.disabled=true;
+        try{
+            const response=await fetch('/api/ess',{method:'POST',body:new URLSearchParams({[key]:value})});
+            const result=await response.json();
+            if(!response.ok||!result.ok)throw Error(result.error||'Could not verify the save. Reload to check the settings.');
+            if(await read()!==value)throw Error('Could not verify the save. Reload to check the settings.');
+            feedback('ess-limit-status','Saved');
+        }catch(error){feedback('ess-limit-status',error.message||'Could not verify the save. Reload to check the settings.',true)}
+        finally{input.disabled=button.disabled=false}
+    };
+}
+bindEssLimit();
 function startPolling(extra){
     let timer;
     function tick(){clearTimeout(timer);if(document.hidden)return;if(!busy)refresh();extra?.();timer=setTimeout(tick,1000)}
@@ -34,6 +64,9 @@ BRAIN_ZERO_NAV
 R"HTML(
 <header><h1>Inverter controls</h1></header>
 <main><p id="availability" class="muted" role="status">Connecting…</p>
+<section><form id="ess-limit-form" data-setting="max_discharge"><h2><label for="ess-limit">Maximum inverter output from battery</label></h2>
+<div class="row"><input id="ess-limit" type="number" min="0" max="5000" step="1" placeholder="—" aria-describedby="ess-limit-help" disabled><span>W</span><button id="ess-limit-save" disabled>Save</button></div>
+<p class="muted" id="ess-limit-help">While connected to the grid, this limits the AC power supplied by the battery. The grid supplies the rest. Enter 0 to stop discharge or leave blank for no user limit.</p><p id="ess-limit-status" role="status" hidden></p></form></section>
 <section><h2>Operating controls</h2>
 <form id="mode-form"><div class="row"><label for="mode">Operating mode<br><output id="reported-mode">Unknown</output></label><select id="mode"><option value="On">On</option><option value="Charger only">Charger only</option><option value="Inverter only">Inverter only</option><option value="Off">Off</option></select><button id="mode-send">Apply mode</button></div></form>
 <form id="current-form"><div class="row"><label for="current">AC input current limit<br><output id="reported-current">Unknown</output></label><input id="current" type="number" min="0" max="50" step="0.1" required><span>A</span><button id="current-send">Apply limit</button></div><p id="range" class="muted"></p></form>

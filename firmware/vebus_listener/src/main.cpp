@@ -665,7 +665,7 @@ void load_settings() {
     ess_settings.charge_input_da = charge_input >= -1 && charge_input <= 1000 ? charge_input : 0;
     const uint8_t saved_grid = prefs.getUChar("schedgrid", 0);
     ess_settings.schedule_grid_mask = saved_grid & ((1u << ess::SCHEDULES) - 1);
-    ess_settings.converter_cap = (saved_grid & 0x80) != 0;
+    ess::retire_shared_limit(ess_settings, (saved_grid & 0x80) != 0);
     ess::Memory m;
     if (prefs.getBytesLength("memory") == sizeof m && prefs.getBytes("memory", &m, sizeof m) == sizeof m &&
         m.version == ess::Memory().version) {

@@ -552,8 +552,13 @@ bool settings_from_form(ControlExchange &input, ess::Settings &s, char *why, siz
     f.get("ext_no_charge", &s.ext_no_charge);
     f.get("ext_no_feed_in", &s.ext_no_feed_in);
     f.get("charge_input_da", &s.charge_input_da, -1, 1000);
-    f.get("converter_cap", &s.converter_cap);
-    f.get("safety_max", &s.safety_max_w, 0, ess::HARD_MAX_W);
+    // Older clients can echo these retired fields when saving other settings.
+    // Refuse changes instead of acknowledging an ineffective control.
+    if ((input.hasArg("converter_cap") && input.arg("converter_cap") != "1") ||
+        (input.hasArg("safety_max") && input.arg("safety_max") != String(ess::HARD_MAX_W))) {
+        snprintf(why, cap, "Use the inverter, charger or grid limit instead of the old safety cap");
+        return false;
+    }
     long voltage_hold;
     if (f.get_long("voltage_hold_cv", &voltage_hold, 0, ess::MAX_HOLD_CV)) s.voltage_hold_cv = uint16_t(voltage_hold);
 #ifdef BRAIN_ZERO_BLE

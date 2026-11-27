@@ -8,6 +8,9 @@ BRAIN_ZERO_NAV
 R"HTML(
 <header><h1>Charger</h1></header>
 <main><p id="availability" class="muted" role="status">Connecting…</p>
+<section><form id="ess-limit-form" data-setting="charge_input_da"><h2><label for="ess-limit">AC input current limit for battery charging</label></h2>
+<div class="row"><input id="ess-limit" type="number" min="0" max="100" step="0.1" placeholder="—" aria-describedby="ess-limit-help" disabled><span>A</span><button id="ess-limit-save" disabled>Save</button></div>
+<p class="muted" id="ess-limit-help">House loads have priority. Grid charging tapers as total AC input approaches this current and stops when the loads use it all. Leave blank to follow the MultiPlus AC input limit.</p><p id="ess-limit-status" role="status" hidden></p></form></section>
 <section><p>Reported charge stage: <output id="charge">Unknown</output></p>
 <details id="charger-panel" open><summary>Stored charger settings <output id="charger-profile" class="muted" hidden></output></summary>
 <p class="muted">These values are saved in the inverter. Actual charging can be limited by ESS, a BMS, temperature or the AC supply. Readback confirms the stored settings, not the instantaneous battery voltage or current.</p>

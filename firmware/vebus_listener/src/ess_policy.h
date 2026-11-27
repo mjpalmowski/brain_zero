@@ -76,7 +76,7 @@ struct Settings {
     bool dc_pv_feed_in = false;    // feed in DC-coupled PV overvoltage (flag bit 2 clear)
     bool ext_no_charge = false;    // external control only: flag bit 0
     bool ext_no_feed_in = false;   // external control only: flag bit 1
-    int safety_max_w = 100;        // grid setpoint cap in legacy mode, converter power cap in pass-through mode
+    int safety_max_w = HARD_MAX_W;        // grid setpoint cap in legacy mode, converter power cap in pass-through mode
     Schedule schedule[SCHEDULES];
     char tz[48] = "GMT0BST,M3.5.0/1,M10.5.0";  // POSIX time zone for the schedules: Europe/London
     uint16_t voltage_hold_cv = 0;  // 0 disables the guard. Stored separately from the original settings blob.
@@ -94,6 +94,25 @@ struct Settings {
         else schedule_grid_mask &= ~(1u << slot);
     }
 };
+
+// The original settings blob includes a shared power cap. Translate a saved
+// lower cap into the named limits it used to constrain before enabling the
+// grid-connected AC budget. Repeating this on reboot is harmless.
+inline void retire_shared_limit(Settings &s, bool previously_converter_cap) {
+    const int old = s.safety_max_w;
+    if (old < HARD_MAX_W) {
+        auto retain = [old](int &limit) { if (limit < 0 || limit > old) limit = old; };
+        retain(s.max_feed_in_w);
+        if (previously_converter_cap) {
+            retain(s.max_charge_w);
+            retain(s.max_discharge_w);
+        } else {
+            retain(s.max_import_w);
+        }
+    }
+    s.safety_max_w = HARD_MAX_W;
+    s.converter_cap = true;
+}
 
 // What BatteryLife remembers, kept across restarts as Venus keeps it in its settings.
 struct Memory {

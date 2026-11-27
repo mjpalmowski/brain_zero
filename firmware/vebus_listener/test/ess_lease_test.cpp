@@ -46,6 +46,22 @@ ess::Settings settings() {
 
 int main() {
     {
+        ess::Settings old_grid;
+        old_grid.safety_max_w = 2000;
+        old_grid.max_import_w = 1200;
+        ess::retire_shared_limit(old_grid, false);
+        assert(old_grid.max_import_w == 1200 && old_grid.max_feed_in_w == 2000);
+        assert(old_grid.max_discharge_w == -1 && old_grid.converter_cap);
+        ess::Settings old_converter;
+        old_converter.safety_max_w = 900;
+        old_converter.max_discharge_w = 0;
+        ess::retire_shared_limit(old_converter, true);
+        assert(old_converter.max_charge_w == 900 && old_converter.max_discharge_w == 0);
+        old_converter.max_charge_w = 1500;
+        ess::retire_shared_limit(old_converter, true);
+        assert(old_converter.max_charge_w == 1500 && old_converter.safety_max_w == ess::HARD_MAX_W);
+    }
+    {
         ess_lease::Lease lease;
         assert(!lease.active(START) && !lease.view(START).id[0]);
         assert(lease.set(nullptr, 15, 2500, START));

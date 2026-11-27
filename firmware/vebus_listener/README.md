@@ -116,19 +116,9 @@ python firmware/vebus_listener/test/security_check.py
 ```
 ## ESS charging with AC pass-through
 
-Under **ESS settings**, **Exclude AC pass-through load from the safety cap** is
-opt-in. Existing installations keep their saved grid cap after upgrading. In
-pass-through mode the controller adds the measured AC-out load to the charge
-request, including measured conversion losses. The safety cap bounds the AC
-power converted by the MultiPlus. The configured charge, discharge, grid import
-and grid export limits still apply. A 3 kW battery target also needs the global
-charge limit to allow 3 kW.
+**Inverter → Maximum inverter output from battery** limits battery-supplied AC power in watts while ESS is grid-connected. The grid supplies the remaining load. Zero stops discharge. A blank field removes the user limit.
 
-**AC input limit while charging** accepts amperes in 0.1 A steps. Leave it blank
-to follow the active VE.Bus input limit, or enter a lower charging threshold.
-House load gets first use of the available input, and grid charging tapers to
-zero as that load reaches the threshold. A lower threshold alone does not ask
-the battery to support the house. The active feeder limit always takes priority.
+**Charger → AC input current limit for battery charging** reserves AC input for house loads first. The charger uses the remaining current, up to the active MultiPlus input limit. Enter a lower threshold in 0.1 A steps, or leave it blank to follow the MultiPlus limit. The setting does not change the MultiPlus feeder limit.
 
 The controller uses verified single-phase AC input voltage, RMS current, real
 power and active current-limit readback to bound the grid request. If those
