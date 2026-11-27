@@ -380,7 +380,7 @@ void status_json(const EssView &v, Out &o) {
 // The settings, named as the form fields.
 void settings_json(const ess::Settings &s, Out &o) {
     o.add("{\"run\":%d,\"mode\":%d,\"min_soc\":%.1f,\"grid_setpoint\":%d,\"max_charge\":%d,\"max_discharge\":%d,"
-          "\"max_feed_in\":%d,\"max_import\":%d,\"always_peak_shave\":%d,\"dc_pv_feed_in\":%d,\"ext_no_charge\":%d,"
+          "\"max_feed_in\":%d,\"max_import\":%d,\"always_peak_shave\":%d,\"dc_pv_feed_in\":0,\"ext_no_charge\":%d,"
 #ifdef BRAIN_ZERO_BLE
           "\"ext_no_feed_in\":%d,\"safety_max\":%d,\"converter_cap\":%d,\"charge_input_da\":%d,\"voltage_hold_cv\":%u,\"voltage_release_cv\":%u,\"tz\":\"%s\","
           "\"schedules\":[",
@@ -388,7 +388,7 @@ void settings_json(const ess::Settings &s, Out &o) {
           "\"ext_no_feed_in\":%d,\"safety_max\":%d,\"converter_cap\":%d,\"charge_input_da\":%d,\"voltage_hold_cv\":%u,\"tz\":\"%s\",\"schedules\":[",
 #endif
           s.enabled, (int)s.mode, s.min_soc, s.grid_setpoint_w, s.max_charge_w, s.max_discharge_w, s.max_feed_in_w,
-          s.max_import_w, s.always_peak_shave, s.dc_pv_feed_in, s.ext_no_charge, s.ext_no_feed_in, s.safety_max_w,
+          s.max_import_w, s.always_peak_shave, s.ext_no_charge, s.ext_no_feed_in, s.safety_max_w,
           s.converter_cap, s.charge_input_da,
 #ifdef BRAIN_ZERO_BLE
           unsigned(s.voltage_hold_cv), unsigned(s.voltage_release_cv), s.tz);
@@ -548,7 +548,12 @@ bool settings_from_form(ControlExchange &input, ess::Settings &s, char *why, siz
     f.get("max_feed_in", &s.max_feed_in_w, -1, ess::HARD_MAX_W);
     f.get("max_import", &s.max_import_w, -1, ess::HARD_MAX_W);
     f.get("always_peak_shave", &s.always_peak_shave);
-    f.get("dc_pv_feed_in", &s.dc_pv_feed_in);
+    bool dc_pv_feed_in = false;
+    f.get("dc_pv_feed_in", &dc_pv_feed_in);
+    if (dc_pv_feed_in) {
+        snprintf(why, cap, "DC solar overvoltage feed-in requires an externally controlled solar charger");
+        return false;
+    }
     f.get("ext_no_charge", &s.ext_no_charge);
     f.get("ext_no_feed_in", &s.ext_no_feed_in);
     f.get("charge_input_da", &s.charge_input_da, -1, 1000);

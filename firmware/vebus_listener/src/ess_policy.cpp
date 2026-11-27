@@ -370,7 +370,7 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
     const bool no_grid_charge = d.charge_inhibited || schedule_grid_hold_;
     const int grid_charge_floor = -max_of(out, 0);  // on the bus: import at most the loads
 #endif
-    uint16_t flags = s.dc_pv_feed_in ? 0 : FLAG_NO_DC_PV_FEED_IN;
+    uint16_t flags = FLAG_NO_DC_PV_FEED_IN;
 #ifdef BRAIN_ZERO_BLE
     if (no_grid_charge && !power_known) flags |= FLAG_NO_CHARGE;
 #else

@@ -73,7 +73,7 @@ struct Settings {
     int max_feed_in_w = -1;        // export to the grid; -1 = no limit
     int max_import_w = -1;         // import from the grid (peak shaving); -1 = no limit
     bool always_peak_shave = false;  // keep to the import limit below the minimum SOC too
-    bool dc_pv_feed_in = false;    // feed in DC-coupled PV overvoltage (flag bit 2 clear)
+    bool reserved_dc_pv_feed_in = false;  // Keep the v1 flash layout. Older values are ignored.
     bool ext_no_charge = false;    // external control only: flag bit 0
     bool ext_no_feed_in = false;   // external control only: flag bit 1
     int safety_max_w = HARD_MAX_W;        // grid setpoint cap in legacy mode, converter power cap in pass-through mode

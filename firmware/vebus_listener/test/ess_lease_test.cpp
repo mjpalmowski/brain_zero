@@ -46,6 +46,15 @@ ess::Settings settings() {
 
 int main() {
     {
+        auto legacy = settings();
+        legacy.reserved_dc_pv_feed_in = true;
+        for (int mode = 0; mode <= int(ess::Mode::EXTERNAL_CONTROL); ++mode) {
+            legacy.mode = static_cast<ess::Mode>(mode);
+            ess::Policy policy;
+            assert(policy.decide(legacy, inputs(), 0).flags & ess::FLAG_NO_DC_PV_FEED_IN);
+        }
+    }
+    {
         ess::Settings old_grid;
         old_grid.safety_max_w = 2000;
         old_grid.max_import_w = 1200;

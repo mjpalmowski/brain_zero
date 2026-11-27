@@ -90,7 +90,6 @@ R"HTML(</div>
 <div class="row"><label class="name"><input type="checkbox" data-limit="max_import">Limit grid import</label><input type="number" id="max_import" name="max_import" min="0" max="5000" step="1"> W
 <select name="always_peak_shave" aria-label="peak shaving"><option value="0">above the minimum SOC only</option><option value="1">always</option></select>
 <span class="hint">Peak shaving: the battery covers what the house draws over the limit, and charging from the grid stays under it.</span></div>
-<div class="row"><label class="name" for="dc_pv_feed_in">Feed in DC-coupled PV overvoltage</label><input type="checkbox" id="dc_pv_feed_in" name="dc_pv_feed_in"></div>
 </div>
 <div class="bar"><button type="submit">Save</button><button type="button" id="reload">Discard changes</button><span id="msg" class="s"></span></div>
 </form>
@@ -142,7 +141,7 @@ R"HTML(E("voltage_release_v").value=s.voltage_release_cv?(s.voltage_release_cv/1
 #endif
 R"HTML(showVoltageHold();
 LIMITS.forEach(k=>{const on=s[k]>=0;limitBox(k).checked=on;if(on||E(k).value==="")E(k).value=on?s[k]:0;E(k).disabled=!on});
-E("always_peak_shave").value=s.always_peak_shave?1:0;E("dc_pv_feed_in").checked=!!s.dc_pv_feed_in;
+E("always_peak_shave").value=s.always_peak_shave?1:0;
 s.schedules.forEach((w,j)=>{const p="s"+(j+1)+"_";E(p+"on").checked=!!w.on;E(p+"day").value=w.day;E(p+"start").value=hm(w.start);
 E(p+"duration").value=hm(w.duration);E(p+"soc").value=w.soc;E(p+"discharge").checked=!!w.discharge;E(p+"grid_after_target").checked=!!s.schedule_grid_after_target?.[j]});
 showMode()}
@@ -204,7 +203,7 @@ R"HTML(b.set("voltage_release_cv",E("voltage_release_v").value===""?0:Math.round
 )HTML"
 #endif
 R"HTML(["mode","min_soc","grid_setpoint","always_peak_shave"].forEach(k=>b.set(k,E(k).value.trim()));
-["ext_no_charge","ext_no_feed_in","dc_pv_feed_in"].forEach(k=>b.set(k,E(k).checked?1:0));
+["ext_no_charge","ext_no_feed_in"].forEach(k=>b.set(k,E(k).checked?1:0));
 LIMITS.forEach(k=>b.set(k,limitBox(k).checked?E(k).value.trim():-1));
 for(let i=1;i<=5;i++){const p="s"+i+"_";["on","discharge","grid_after_target"].forEach(k=>b.set(p+k,E(p+k).checked?1:0));["day","start","duration","soc"].forEach(k=>b.set(p+k,E(p+k).value.trim()))}
 $("msg").textContent="saving…";

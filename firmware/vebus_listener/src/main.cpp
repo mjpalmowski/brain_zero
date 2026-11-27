@@ -587,7 +587,7 @@ bool run_policy(int64_t now, char *line, size_t cap) {
     requester.ac_input_target(ac_input.requested);
     // Stopped, the flag word goes back to normal; the requester writes it only once the check read
     // has found it, which needs ESS to have run from here since the last restart.
-    int normal = ess_settings.dc_pv_feed_in ? 0 : ess::FLAG_NO_DC_PV_FEED_IN;
+    const int normal = ess::FLAG_NO_DC_PV_FEED_IN;
     const bool ess_allowed = ess_candidate && hold_voltage_ok;
     const bool write = ess_allowed && (control_epoch < 0 || in.power_valid) && decision.write;
 #ifdef BRAIN_ZERO_BLE
