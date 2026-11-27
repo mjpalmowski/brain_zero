@@ -11,7 +11,7 @@
 // then read with ReadSnapShot 120 ms later, as Venus does; read without a trigger it comes back
 // empty), the DC and L1 info frames every 1 s, and the ESS flag word with the SOC every 5 s. Given a
 // target by the ESS settings (ess_policy.h, through main.cpp), it also writes the ESS setpoint every
-// 2.5 s, WriteViaID RAM 131 (0x83), flags 0x00, as Venus does, at most MAX_CTL_WATTS either way; and
+// 2.5 s, WriteViaID RAM 131 (0x83), flags 0x00, as Venus does, with the policy-verified AC import allowance; and
 // the flag word, RAM 132 (0x84), whenever the Multi's three ESS bits differ from the target (its other
 // bits are written back as read, as Venus does), then reads it back.
 // Both wait for a check read of RAM 128 and 130 that finds the ESS assistant where Venus found it,
@@ -123,7 +123,7 @@ class Requester {
     static constexpr int64_t CTL_BACKOFF_US = 30000000;
     static constexpr int64_t MAX_TX_S = 600, MAX_BENCH_S = 60;
     static constexpr int MAX_ESS_WATTS = 100;        // test runs
-    static constexpr int MAX_CTL_WATTS = 5000;       // the controller; the ESS settings' safety cap is lower
+    static constexpr int MAX_CTL_WATTS = 5000;       // default grid-command range; pass-through may extend import
     static constexpr int NOT_WRITTEN = -32768;
     static constexpr uint32_t MAX_FAILED = 3, MAX_BAD = 5, MAX_UNANSWERED_IN_A_ROW = 5, MAX_UNACKED_WRITES = 3;
 
@@ -137,10 +137,10 @@ class Requester {
     Mode mode() const { return on_ ? mode_ : Mode::OFF; }
 
     // The controller: polling on or off (main.cpp switches it on at boot), and the ESS settings'
-    // latest decision: write `watts` (+ = export, held within +-MAX_CTL_WATTS) every 2.5 s, or stop
+    // latest decision: write `watts` (+ = export, extended import requires a current budget) every 2.5 s, or stop
     // writing; and keep the Multi's flag word at `flags` (-1: leave it alone).
     void control(bool enable);
-    void target(bool write, int watts, int flags);
+    void target(bool write, int watts, int flags, int ac_import_budget_w = MAX_CTL_WATTS);
     CtlState control_state(int64_t now) const;
     const char *control_state_name(int64_t now) const;
     const char *firmware_gate(int64_t now) const;

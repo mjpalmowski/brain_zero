@@ -53,6 +53,7 @@
 #include "debug_log.h"
 #endif
 #include "ess_policy.h"
+#include "ess_ac_budget.h"
 #include "ess_lease.h"
 #include "external_battery.h"
 #ifdef BRAIN_ZERO_BLE
@@ -491,6 +492,23 @@ bool run_policy(int64_t now, char *line, size_t cap) {
     }
     in.power_valid = st.acout_w.t >= control_epoch && fresh(st.acout_w, now, POWER_FRESH_US);
     in.acout_w = st.acout_w.v;
+    if (ess_settings.converter_cap) {
+        const bool grid_accepted = !ac_input.requested && ac_input.grid == 1 &&
+                                   requester.ac_input_wire().actual(now) == 0;
+        const auto budget = ess::ac_budget(st, now, control_epoch, grid_accepted, ess_settings.charge_input_da);
+        in.ac_budget_w = budget.feeder_w;
+        in.charging_import_w = budget.charging_import_w;
+        auto recent = [&](const vebus::Reading &r) {
+            return r.t >= control_epoch && r.t <= now && fresh(r, now, 2000000);
+        };
+        if (recent(st.inverter_w) && recent(st.bat_v) && recent(st.bat_a) &&
+            st.inverter_w.v > 0 && st.bat_v.v > 0 && st.bat_a.v > 0) {
+            // Use this Multi's DC current, excluding the external rectifiers.
+            // Bound transient disagreement between AC and DC sample times.
+            float loss = st.inverter_w.v - st.bat_v.v * st.bat_a.v;
+            in.charge_loss_w = int(fmaxf(0, fminf(loss, 0.1f * st.inverter_w.v)));
+        }
+    }
     if (st.bat_v.t >= control_epoch && fresh(st.bat_v, now, POWER_FRESH_US)) {
         in.bat_v = st.bat_v.v;
         in.voltage_at = st.bat_v.t;
@@ -499,17 +517,23 @@ bool run_policy(int64_t now, char *line, size_t cap) {
     int last = requester.last_written();
     if (last == vebus::Requester::NOT_WRITTEN) {
         const auto &readback = st.setpoint_readback_w;
-        const auto &setpoint = readback.t > st.setpoint_w.t && fabsf(readback.v) <= vebus::Requester::MAX_CTL_WATTS
+        const auto &setpoint = readback.t > st.setpoint_w.t &&
+            readback.v <= vebus::Requester::MAX_CTL_WATTS &&
+            readback.v >= -(ess_settings.converter_cap && in.ac_budget_w >= 0
+                             ? in.ac_budget_w : vebus::Requester::MAX_CTL_WATTS)
             ? readback : st.setpoint_w;
         last = setpoint.t >= control_epoch && fresh(setpoint, now, SETPOINT_FRESH_US) ? (int)lroundf(setpoint.v) : 0;
     }
-#ifdef BRAIN_ZERO_BLE
     ess::Settings effective = transient_charge.effective(ess_settings, now);
+#ifdef BRAIN_ZERO_BLE
     bms_guard_view=bms_guard.update(battery_settings.control,bms_inputs,now);
     in.charge_guard_w=bms_guard_view.limited?bms_guard_view.charge_cap_w:-1;
-#else
-    const ess::Settings effective = transient_charge.effective(ess_settings, now);
 #endif
+    // The extra import allowance is exclusively a grid-connected feature.
+    // On confirmed inverter operation retain the original ESS/backup policy.
+    const auto &phase = st.ac_monitor.phases[0];
+    if (phase.t >= control_epoch && phase.t >= 0 && now >= phase.t && now - phase.t < 2000000 &&
+        phase.device_state >= 4 && phase.device_state <= 6) effective.converter_cap = false;
     in.charge_window = transient_charge.charge_window(ess_settings, now);
     in.grid_hold = transient_charge.active(now) && effective.max_charge_w == 0;
     ess_inputs = in;
@@ -570,9 +594,11 @@ bool run_policy(int64_t now, char *line, size_t cap) {
     // A stale AC-out reading suspends setpoint writes, but must not clear a
     // battery-protection NO_CHARGE flag. Disabling ESS still restores normal.
     const bool guard_stop=ess_settings.enabled && in.charge_guard_w>=0 && (decision.flags&ess::FLAG_NO_CHARGE);
-    requester.target(write, decision.setpoint_w, ess_allowed ? ((write||guard_stop) ? decision.flags : normal) : -1);
+    requester.target(write, decision.setpoint_w, ess_allowed ? ((write||guard_stop) ? decision.flags : normal) : -1,
+                     effective.converter_cap ? in.ac_budget_w : vebus::Requester::MAX_CTL_WATTS);
 #else
-    requester.target(write, decision.setpoint_w, ess_allowed ? (write ? decision.flags : normal) : -1);
+    requester.target(write, decision.setpoint_w, ess_allowed ? (write ? decision.flags : normal) : -1,
+                     effective.converter_cap ? in.ac_budget_w : vebus::Requester::MAX_CTL_WATTS);
 #endif
     if (policy.changed()) memory_dirty = true;
     static uint32_t last_kind = 0xFFFFFFFF;
@@ -635,7 +661,11 @@ void load_settings() {
     if (release <= ess::MAX_HOLD_CV && ess::valid_hold_voltage(uint16_t(release)) &&
         (!release || release > ess_settings.voltage_hold_cv)) ess_settings.voltage_release_cv = uint16_t(release);
 #endif
-    ess_settings.schedule_grid_mask = prefs.getUChar("schedgrid", 0) & ((1u << ess::SCHEDULES) - 1);
+    const int charge_input = prefs.getInt("chargeinput", -1);
+    ess_settings.charge_input_da = charge_input >= -1 && charge_input <= 1000 ? charge_input : 0;
+    const uint8_t saved_grid = prefs.getUChar("schedgrid", 0);
+    ess_settings.schedule_grid_mask = saved_grid & ((1u << ess::SCHEDULES) - 1);
+    ess_settings.converter_cap = (saved_grid & 0x80) != 0;
     ess::Memory m;
     if (prefs.getBytesLength("memory") == sizeof m && prefs.getBytes("memory", &m, sizeof m) == sizeof m &&
         m.version == ess::Memory().version) {
@@ -1235,8 +1265,16 @@ bool listener_ess_set(const ess::Settings &s, char *why, size_t cap, bool save_n
         return false;
     }
 #endif
+    if (s.charge_input_da != ess_settings.charge_input_da &&
+        prefs.putInt("chargeinput", s.charge_input_da) != sizeof(int32_t)) {
+        snprintf(why, cap, "Charging input-current limit could not be saved");
+        return false;
+    }
     const bool schedule_grid_changed = s.schedule_grid_mask != ess_settings.schedule_grid_mask;
-    if (schedule_grid_changed && prefs.putUChar("schedgrid", s.schedule_grid_mask) != sizeof(uint8_t)) {
+    // The low five bits belong to the schedules. Bit 7 selects the converter cap.
+    const uint8_t grid_options = s.schedule_grid_mask | (s.converter_cap ? 0x80 : 0);
+    if ((schedule_grid_changed || s.converter_cap != ess_settings.converter_cap) &&
+        prefs.putUChar("schedgrid", grid_options) != sizeof(uint8_t)) {
         snprintf(why, cap, "Schedule grid setting storage failed");
         return false;
     }

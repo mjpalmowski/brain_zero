@@ -47,7 +47,11 @@ R"HTML(
 <div class="row"><label class="name" for="run">Run ESS from this ESP32</label><input type="checkbox" id="run" name="run">
 <span class="hint">The controller yields to Venus when it detects an MK3 master.</span></div>
 <div class="row"><label class="name" for="safety_max">Safety cap</label><input type="number" id="safety_max" name="safety_max" min="0" max="5000" step="1" required> W
-<span class="hint">Limits the grid setpoint in both directions, including during scheduled charging. The controller can stop battery discharge when the cap reduces a requested import.</span></div>
+<span class="hint">Limits the grid request by default.</span></div>
+<div class="row"><label class="name" for="converter_cap">Exclude AC pass-through load from the safety cap</label><input type="checkbox" id="converter_cap" name="converter_cap">
+<span class="hint">Caps inverter/charger power and preserves the grid export ceiling. AC loads pass through and the charger uses available AC input current. The controller reads the active current limit over VE.Bus.</span></div>
+<div class="row"><label class="name" for="charge_input_a">AC input limit while charging</label><input type="number" id="charge_input_a" name="charge_input_a" min="0" max="100" step="0.1" placeholder="Auto"> A
+<span class="hint">Leave blank to follow the active MultiPlus limit. A lower setting gives AC-out loads priority and uses the remaining amps for battery charging.</span></div>
 </div>
 <h2>ESS mode</h2>
 <div class="card">
@@ -128,6 +132,7 @@ E("s"+i+"_grid_after_target").setAttribute("aria-label",fmt("Schedule {slot}. Af
 }},{once:true});
 function showMode(){const m=+E("mode").value;document.querySelectorAll(".ext").forEach(e=>e.hidden=m!=3);$("mode-hint").textContent=MODE_HINT[m]}
 function limitBox(k){return document.querySelector('[data-limit="'+k+'"]')}
+function showChargeInput(){E("charge_input_a").disabled=!E("converter_cap").checked}
 )HTML"
 #ifdef BRAIN_ZERO_BLE
 R"HTML(function showVoltageHold(){const off=!E("voltage_hold_enabled").checked;E("voltage_hold_v").disabled=off;E("voltage_release_v").disabled=off}
@@ -137,7 +142,8 @@ R"HTML(function showVoltageHold(){E("voltage_hold_v").disabled=!E("voltage_hold_
 )HTML"
 #endif
 R"HTML(function fill(s){
-E("run").checked=!!s.run;E("safety_max").value=s.safety_max;E("mode").value=s.mode;E("min_soc").value=s.min_soc;
+E("charge_input_a").value=s.charge_input_da>=0?s.charge_input_da/10:"";
+E("converter_cap").checked=!!s.converter_cap;showChargeInput();E("run").checked=!!s.run;E("safety_max").value=s.safety_max;E("mode").value=s.mode;E("min_soc").value=s.min_soc;
 E("grid_setpoint").value=s.grid_setpoint;E("ext_no_charge").checked=!!s.ext_no_charge;E("ext_no_feed_in").checked=!!s.ext_no_feed_in;
 E("voltage_hold_enabled").checked=!!s.voltage_hold_cv;
 E("voltage_hold_v").value=s.voltage_hold_cv?(s.voltage_hold_cv/100).toFixed(2):"";
@@ -196,6 +202,7 @@ async function load(full){
     return settings;
 }
 function offline(){showStatus("Controller unavailable");highlightSchedule(-1);$("voltage-hold-status").textContent="Status unavailable"}
+E("converter_cap").addEventListener("change",showChargeInput);
 E("mode").addEventListener("change",showMode);
 E("voltage_hold_enabled").addEventListener("change",showVoltageHold);
 LIMITS.forEach(k=>limitBox(k).addEventListener("change",()=>{E(k).disabled=!limitBox(k).checked}));
@@ -203,6 +210,8 @@ F.addEventListener("submit",async e=>{e.preventDefault();
 const bad=[...F.elements].find(x=>!x.disabled&&x.willValidate&&!x.checkValidity());
 if(bad){bad.focus();$("msg").textContent="check the highlighted field";return}
 const b=new URLSearchParams();b.set("run",E("run").checked?1:0);
+const inputAmps=E("charge_input_a");
+if(!inputAmps.disabled)b.set("charge_input_da",inputAmps.value===""?-1:Math.round(inputAmps.valueAsNumber*10));
 b.set("voltage_hold_cv",E("voltage_hold_enabled").checked?Math.round(E("voltage_hold_v").valueAsNumber*100):0);
 )HTML"
 #ifdef BRAIN_ZERO_BLE
@@ -210,16 +219,16 @@ R"HTML(b.set("voltage_release_cv",E("voltage_release_v").value===""?0:Math.round
 )HTML"
 #endif
 R"HTML(["safety_max","mode","min_soc","grid_setpoint","always_peak_shave"].forEach(k=>b.set(k,E(k).value.trim()));
-["ext_no_charge","ext_no_feed_in","dc_pv_feed_in"].forEach(k=>b.set(k,E(k).checked?1:0));
+["converter_cap","ext_no_charge","ext_no_feed_in","dc_pv_feed_in"].forEach(k=>b.set(k,E(k).checked?1:0));
 LIMITS.forEach(k=>b.set(k,limitBox(k).checked?E(k).value.trim():-1));
 for(let i=1;i<=5;i++){const p="s"+i+"_";["on","discharge","grid_after_target"].forEach(k=>b.set(p+k,E(p+k).checked?1:0));["day","start","duration","soc"].forEach(k=>b.set(p+k,E(p+k).value.trim()))}
 $("msg").textContent="saving…";
 try{const r=await fetch("/api/ess",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:b});
 const j=await r.json();if(!j.ok){$("msg").textContent=fmt("Refused. {reason}",{reason:t(j.error)});return}
 const saved=await load(true),grid=saved.schedule_grid_after_target;
-const verified=grid?.length===5&&grid.every((on,i)=>Number(on)===Number(b.get("s"+(i+1)+"_grid_after_target")));
+const verified=(!b.has("charge_input_da")||Number(saved.charge_input_da)===Number(b.get("charge_input_da")))&&Number(saved.converter_cap)===Number(b.get("converter_cap"))&&grid?.length===5&&grid.every((on,i)=>Number(on)===Number(b.get("s"+(i+1)+"_grid_after_target")));
 $("msg").textContent=verified?fmt(saved.run?"Settings saved. ESS is on. {mode}":"Settings saved. ESS is off. {mode}",
-{mode:t(E("mode").selectedOptions[0]?.textContent||"")}):"Grid after target did not match the saved settings.";
+{mode:t(E("mode").selectedOptions[0]?.textContent||"")}):"The controller readback differs from the settings submitted.";
 }catch(err){$("msg").textContent="Could not verify the save. Reload to check the settings."}});
 $("reload").addEventListener("click",()=>load(true).then(()=>$("msg").textContent="reloaded").catch(offline));
 document.addEventListener("DOMContentLoaded",()=>{

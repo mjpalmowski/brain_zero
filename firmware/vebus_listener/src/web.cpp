@@ -382,13 +382,14 @@ void settings_json(const ess::Settings &s, Out &o) {
     o.add("{\"run\":%d,\"mode\":%d,\"min_soc\":%.1f,\"grid_setpoint\":%d,\"max_charge\":%d,\"max_discharge\":%d,"
           "\"max_feed_in\":%d,\"max_import\":%d,\"always_peak_shave\":%d,\"dc_pv_feed_in\":%d,\"ext_no_charge\":%d,"
 #ifdef BRAIN_ZERO_BLE
-          "\"ext_no_feed_in\":%d,\"safety_max\":%d,\"voltage_hold_cv\":%u,\"voltage_release_cv\":%u,\"tz\":\"%s\","
+          "\"ext_no_feed_in\":%d,\"safety_max\":%d,\"converter_cap\":%d,\"charge_input_da\":%d,\"voltage_hold_cv\":%u,\"voltage_release_cv\":%u,\"tz\":\"%s\","
           "\"schedules\":[",
 #else
-          "\"ext_no_feed_in\":%d,\"safety_max\":%d,\"voltage_hold_cv\":%u,\"tz\":\"%s\",\"schedules\":[",
+          "\"ext_no_feed_in\":%d,\"safety_max\":%d,\"converter_cap\":%d,\"charge_input_da\":%d,\"voltage_hold_cv\":%u,\"tz\":\"%s\",\"schedules\":[",
 #endif
           s.enabled, (int)s.mode, s.min_soc, s.grid_setpoint_w, s.max_charge_w, s.max_discharge_w, s.max_feed_in_w,
           s.max_import_w, s.always_peak_shave, s.dc_pv_feed_in, s.ext_no_charge, s.ext_no_feed_in, s.safety_max_w,
+          s.converter_cap, s.charge_input_da,
 #ifdef BRAIN_ZERO_BLE
           unsigned(s.voltage_hold_cv), unsigned(s.voltage_release_cv), s.tz);
 #else
@@ -550,6 +551,8 @@ bool settings_from_form(ControlExchange &input, ess::Settings &s, char *why, siz
     f.get("dc_pv_feed_in", &s.dc_pv_feed_in);
     f.get("ext_no_charge", &s.ext_no_charge);
     f.get("ext_no_feed_in", &s.ext_no_feed_in);
+    f.get("charge_input_da", &s.charge_input_da, -1, 1000);
+    f.get("converter_cap", &s.converter_cap);
     f.get("safety_max", &s.safety_max_w, 0, ess::HARD_MAX_W);
     long voltage_hold;
     if (f.get_long("voltage_hold_cv", &voltage_hold, 0, ess::MAX_HOLD_CV)) s.voltage_hold_cv = uint16_t(voltage_hold);

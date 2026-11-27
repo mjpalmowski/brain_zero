@@ -23,7 +23,7 @@
 namespace ess {
 
 constexpr int SCHEDULES = 5;
-constexpr int HARD_MAX_W = 5000;   // no setting or setpoint goes beyond this
+constexpr int HARD_MAX_W = 5000;   // maximum user-configurable converter power
 constexpr int RAMP_W = 1000;       // largest setpoint step per write: the largest measured, settled in 1-1.5 s
 constexpr float SLOW_CHARGE_A = 5; // Venus's ForceChargeCurrent: recharging below the SOC limit
 constexpr uint16_t FLAG_NO_CHARGE = 1, FLAG_NO_FEED_IN = 2, FLAG_NO_DC_PV_FEED_IN = 4;  // the flag word's bits
@@ -76,7 +76,7 @@ struct Settings {
     bool dc_pv_feed_in = false;    // feed in DC-coupled PV overvoltage (flag bit 2 clear)
     bool ext_no_charge = false;    // external control only: flag bit 0
     bool ext_no_feed_in = false;   // external control only: flag bit 1
-    int safety_max_w = 100;        // the setpoint never goes beyond this, either way
+    int safety_max_w = 100;        // grid setpoint cap in legacy mode, converter power cap in pass-through mode
     Schedule schedule[SCHEDULES];
     char tz[48] = "GMT0BST,M3.5.0/1,M10.5.0";  // POSIX time zone for the schedules: Europe/London
     uint16_t voltage_hold_cv = 0;  // 0 disables the guard. Stored separately from the original settings blob.
@@ -86,6 +86,8 @@ struct Settings {
     uint16_t voltage_release_cv = 0;
 #endif
     uint8_t schedule_grid_mask = 0; // one bit per slot; persisted separately from the v1 settings blob
+    int charge_input_da = -1;      // optional charge-only import ceiling, tenths of an amp; -1 follows feeder
+    bool converter_cap = false;    // opt in to bounding the converter separately from transferred AC load
     bool grid_after_target(int slot) const { return (schedule_grid_mask & (1u << slot)) != 0; }
     void grid_after_target(int slot, bool on) {
         if (on) schedule_grid_mask |= 1u << slot;
@@ -111,6 +113,9 @@ struct Inputs {
     bool soc_settled = true;       // false: not confirmed yet (soc_confirm.h); store and latch nothing from it
     bool power_valid = false;
     float acout_w = 0;             // + = drawn at AC-out
+    int ac_budget_w = -1;          // allowable real grid power from live AC telemetry; -1 = unverified
+    int charging_import_w = -1;    // verified real power available at the selected charging threshold
+    int charge_loss_w = 0;         // measured AC-to-DC loss during MultiPlus charging
     float bat_v = 52;
     bool grid_hold = false;        // overnight target reached, until the local window ends
     bool charge_window = false;    // recurring or dated MultiPlus charging is scheduled, even if already at its target

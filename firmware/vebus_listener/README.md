@@ -114,6 +114,31 @@ PLATFORMIO_BUILD_FLAGS="-DVEBUS_STALL_TEST" PLATFORMIO_BUILD_DIR=.pio/stall-test
 ```sh
 python firmware/vebus_listener/test/security_check.py
 ```
+## ESS charging with AC pass-through
+
+Under **ESS settings**, **Exclude AC pass-through load from the safety cap** is
+opt-in. Existing installations keep their saved grid cap after upgrading. In
+pass-through mode the controller adds the measured AC-out load to the charge
+request, including measured conversion losses. The safety cap bounds the AC
+power converted by the MultiPlus. The configured charge, discharge, grid import
+and grid export limits still apply. A 3 kW battery target also needs the global
+charge limit to allow 3 kW.
+
+**AC input limit while charging** accepts amperes in 0.1 A steps. Leave it blank
+to follow the active VE.Bus input limit, or enter a lower charging threshold.
+House load gets first use of the available input, and grid charging tapers to
+zero as that load reaches the threshold. A lower threshold alone does not ask
+the battery to support the house. The active feeder limit always takes priority.
+
+The controller uses verified single-phase AC input voltage, RMS current, real
+power and active current-limit readback to bound the grid request. If those
+readings go stale, it withdraws the charging request. At the input allowance
+it stops requesting charge. If the load rises further and ESS permits battery
+discharge, the grid setpoint can ask the inverter to supply the difference
+within its configured power limit. With discharge inhibited, AC-out loads can
+still draw more than the allowance through the transfer path. The feeder
+breaker provides overcurrent protection. The controller obtains the feeder measurements directly
+over VE.Bus.
 
 ## Settings downloads for unqualified inverters
 

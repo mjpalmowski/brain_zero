@@ -1,8 +1,6 @@
 #include "ess_policy.h"
 
-#ifdef BRAIN_ZERO_BLE
 #include <limits.h>
-#endif
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -359,12 +357,12 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
     d.charge_inhibited = s.enabled && s.voltage_hold_cv && !charge_window;
     d.voltage_hold = d.charge_inhibited && voltage_latched_;
     const bool hold = d.grid_hold || d.voltage_hold;
-#ifdef BRAIN_ZERO_BLE
     // Leave room for the power limits in the integer setpoint arithmetic.
     const bool power_known = in.power_valid && isfinite(in.acout_w) &&
                              double(in.acout_w) > double(INT_MIN) + HARD_MAX_W &&
                              double(in.acout_w) <= double(INT_MAX) - HARD_MAX_W;
     const int out = power_known ? (int)lroundf(in.acout_w) : 0;  // AC-out, + = drawn by the loads
+#ifdef BRAIN_ZERO_BLE
     // No charging from the grid outside the charge windows, nor once a window's target holds the
     // grid. Surplus on AC-out may still charge the battery: the setpoint never imports more than
     // the loads draw. Without an AC-out reading the two cannot be told apart, so then the
@@ -377,7 +375,6 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
     if (no_grid_charge && !power_known) flags |= FLAG_NO_CHARGE;
 #else
     if (d.charge_inhibited || schedule_grid_hold_) flags |= FLAG_NO_CHARGE;
-    const int out = in.power_valid ? (int)lroundf(in.acout_w) : 0;  // AC-out, + = drawn by the loads
 #endif
     char grid[24];
     grid_words(s.grid_setpoint_w, grid, sizeof grid);
@@ -475,18 +472,22 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
 
         // The limits that raise the setpoint first, then those that lower it, which win: the feed-in
         // limit over the charge limit, the inverter limit over the import limit.
+        // A scheduled charge request is in battery watts. Add only measured
+        // conversion loss; the converter and input bounds are applied below.
+        const int loss = s.converter_cap && charge_w > 0
+            ? clamp(in.charge_loss_w, 0, charge_w / 9) : 0;
         if (charge_w >= 0) {
 #ifdef BRAIN_ZERO_BLE
             // In a hold the grid supplies the loads and the battery is not discharged, but surplus
             // on AC-out still charges it rather than being exported.
-            sp = -charge_w - (hold ? max_of(out, 0) : out);
+            sp = -charge_w - loss - (hold ? max_of(out, 0) : out);
 #else
-            sp = -charge_w - out;
+            sp = -charge_w - loss - out;
 #endif
             d.charging = !hold;
         }
-        if (s.max_charge_w >= 0 && -s.max_charge_w - out > sp) {
-            sp = -s.max_charge_w - out;
+        if (s.max_charge_w >= 0 && -s.max_charge_w - loss - out > sp) {
+            sp = -s.max_charge_w - loss - out;
             bound_by = "the charge limit";
         }
         if (s.max_import_w >= 0 && -s.max_import_w > sp) {
@@ -531,20 +532,69 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
 #endif
     if (bound_by) append(d.why, sizeof d.why, ", held by %s", bound_by);
 
-    // The safety cap. Cutting an import would let the battery cover more of the loads than intended,
-    // so then the battery is not discharged at all.
     const int cap = clamp(s.safety_max_w, 0, HARD_MAX_W);
-    d.target_w = clamp(sp, -cap, cap);
-    if (d.target_w != sp) {
-        d.capped = true;
-        if (sp < -cap) flags |= FLAG_NO_FEED_IN;
-        append(d.why, sizeof d.why, ", capped at %d W", cap);
+    int lower_bound = -cap, upper_bound = cap;
+    if (s.converter_cap) {
+        if (in.ac_budget_w < 0 || !power_known) {
+            // Never carry an enlarged grid request across a loss of telemetry.
+            d.flags = flags | FLAG_NO_CHARGE | FLAG_NO_FEED_IN;
+            d.capped = true;
+            d.charging = false;
+            append(d.why, sizeof d.why, ", waiting for verified AC input");
+            return d;
+        }
+        // Bus sign is export-positive. The converter transfers -(sp + out)
+        // watts into the battery. Protect both the target and each ramp step
+        // when AC-out changes abruptly or the operator lowers the input limit.
+        int import_w = in.ac_budget_w;
+        if (s.max_import_w >= 0 && s.max_import_w < import_w) import_w = s.max_import_w;
+        // Extra headroom is for passing incoming mains to loads; preserve the export ceiling.
+        int export_w = clamp(in.ac_budget_w, 0, cap);
+        if (s.max_feed_in_w >= 0 && s.max_feed_in_w < export_w) export_w = s.max_feed_in_w;
+        int charge_cap = cap, discharge_cap = cap;
+        if (s.max_charge_w >= 0) {
+            int loss = d.charging ? clamp(in.charge_loss_w, 0, s.max_charge_w / 9) : 0;
+            charge_cap = clamp(s.max_charge_w + loss, 0, cap);
+        }
+        // With a lower charging threshold, loads may still draw up to the feeder
+        // allowance. Removing charger headroom must not request battery discharge.
+        const int charge_import_w = s.charge_input_da < 0 ? import_w : clamp(in.charging_import_w, 0, import_w);
+        const bool limited_by_charge_input = sp < -charge_import_w && sp < -out;
+        charge_cap = clamp(charge_import_w - out, 0, charge_cap);
+        if (s.max_discharge_w >= 0) discharge_cap = clamp(s.max_discharge_w, 0, cap);
+        lower_bound = clamp(-out - charge_cap, -import_w, export_w);
+        upper_bound = clamp(-out + discharge_cap, -import_w, export_w);
+        d.target_w = clamp(sp, lower_bound, upper_bound);
+        d.setpoint_w = clamp(last_w + clamp(d.target_w - last_w, -RAMP_W, RAMP_W), lower_bound, upper_bound);
+        if (out >= charge_import_w) {
+            // At the input allowance, stop charging. A grid import target below
+            // the load requests battery support only if ESS permits discharge.
+            flags |= FLAG_NO_CHARGE;
+            d.charging = false;
+        }
+        // With no feasible setpoint (e.g. house load alone exceeds input plus
+        // converter capacity), leave excess load to native hardware protection.
+        if (out - import_w > discharge_cap) flags |= FLAG_NO_FEED_IN;
+        if (-out - export_w > charge_cap) flags |= FLAG_NO_CHARGE;
+        d.capped = d.target_w != sp;
+        if (d.capped) append(d.why, sizeof d.why, ", limited by %s",
+                             sp < -import_w ? "AC import allowance" :
+                             limited_by_charge_input ? "charging input current" :
+                             sp > export_w ? "AC export allowance" : "converter power");
+    } else {
+        // Legacy grid cap: prevent discharge when the capped import cannot cover loads.
+        d.target_w = clamp(sp, -cap, cap);
+        if (d.target_w != sp) {
+            d.capped = true;
+            if (sp < -cap) flags |= FLAG_NO_FEED_IN;
+            append(d.why, sizeof d.why, ", capped at %d W", cap);
+        }
+        d.setpoint_w = clamp(last_w + clamp(d.target_w - last_w, -RAMP_W, RAMP_W), -cap, cap);
     }
-    d.setpoint_w = clamp(last_w + clamp(d.target_w - last_w, -RAMP_W, RAMP_W), -cap, cap);
 #ifdef BRAIN_ZERO_BLE
     // Like the no-charge flag it replaces, stopping grid charging does not wait for the ramp.
     if (no_grid_charge && power_known) {
-        const int floor_w = clamp(grid_charge_floor, -cap, cap);
+        const int floor_w = clamp(grid_charge_floor, lower_bound, upper_bound);
         d.target_w = max_of(d.target_w, floor_w);
         d.setpoint_w = max_of(d.setpoint_w, floor_w);
     }
@@ -562,10 +612,10 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
             // Respect the safety cap and any normal-mode export limit. If the
             // constraints cannot coexist, the no-charge flag is authoritative.
             const int upper_w = s.mode != Mode::EXTERNAL_CONTROL && s.max_feed_in_w >= 0
-                                    ? (s.max_feed_in_w < cap ? s.max_feed_in_w : cap) : cap;
+                                    ? (s.max_feed_in_w < upper_bound ? s.max_feed_in_w : upper_bound) : upper_bound;
             if (lower_w > upper_w) {
                 inhibit = limited = true;
-            } else if (lower_w > -cap) {
+            } else if (lower_w > lower_bound) {
                 const int minimum_w = int(lower_w);
                 limited = d.target_w < minimum_w || d.setpoint_w < minimum_w;
                 d.target_w = max_of(d.target_w, minimum_w);
@@ -599,6 +649,8 @@ bool validate(const Settings &s, char *why, size_t cap) {
     } else if (!limit_ok(s.max_charge_w) || !limit_ok(s.max_discharge_w) || !limit_ok(s.max_feed_in_w) ||
                !limit_ok(s.max_import_w)) {
         bad = "limits must be -1 (none) or 0-5000 W";
+    } else if (s.charge_input_da < -1 || s.charge_input_da > 1000) {
+        bad = "charging input-current limit outside its supported range";
     } else if (s.safety_max_w < 0 || s.safety_max_w > HARD_MAX_W) {
         bad = "the safety cap must be 0-5000 W";
     } else if (!valid_hold_voltage(s.voltage_hold_cv)) {

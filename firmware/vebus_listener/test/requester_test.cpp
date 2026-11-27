@@ -1195,12 +1195,12 @@ int main() {
         CHECK(r.last_written() == -20);
         next_counts(r, s4 + 15030);
         r.tick(s4 + 250000);
-        r.target(true, 9000, -1);  // held within the controller's hard limit
+        r.target(true, -9240, -1, 9200);  // explicit import allowance on the normal write path
         int64_t s5 = s4 + 126 * CYCLE;
         hear_cycle(r, s5);
         CHECK(send(r, s5 + 700, f) == 13);
         vebus::payload_of(f, 13, g, sizeof g);
-        CHECK(g[2] == 0x37 && (g[5] | g[6] << 8) == 5000);
+        CHECK(g[2] == 0x37 && int16_t(g[5] | g[6] << 8) == -9200);
         next_counts(r, s5 + 15030);
         r.tick(s5 + 250000);
         r.target(false, -20, -1);

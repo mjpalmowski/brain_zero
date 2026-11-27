@@ -1,4 +1,5 @@
 #include "ess_lease.h"
+#include "ess_ac_budget.h"
 
 #include <cassert>
 #include <cstdio>
@@ -156,5 +157,120 @@ int main() {
         assert(!lease.clear(OWNER, START));
         assert(lease.effective(base, START).schedule[0].enabled);
     }
-    puts("Temporary ESS lease checks passed");
+    {
+        // The current limit is a live RMS limit, including non-active power.
+        vebus::State bus;
+        auto &ac = bus.ac_monitor;
+        bus.last_multi = ac.input_t = START;
+        ac.phase_count = ac.input_count = ac.last_input = 1;
+        auto &phase = ac.phases[0];
+        phase.device_state = 9; phase.t = START; phase.mains_a_known = true;
+        phase.mains_v = 230; phase.mains_a = 20;
+        bus.limit_a.t = bus.limit_max_a.t = bus.acin_w.t = bus.acout_w.t = START;
+        bus.limit_a.v = bus.limit_max_a.v = 50;
+        bus.acin_w.v = -4600;
+        assert(ess::ac_budget(bus, START, START, true).feeder_w == 11500);
+        auto fractional = ess::ac_budget(bus, START, START, true, 375);
+        assert(fractional.feeder_w == 11500 && fractional.charging_import_w == 8625);
+        assert(ess::ac_budget(bus, START, START, true, 700).charging_import_w == 11500);
+        assert(ess::ac_budget(bus, START, START, true, 0).charging_import_w == 0);
+        bus.limit_a.v = 32; bus.acin_w.v = -3680; // PF 0.8
+        assert(ess::ac_budget(bus, START, START, true).feeder_w == 6822);
+        auto reactive = ess::ac_budget(bus, START, START, true, 200);
+        assert(reactive.feeder_w == 6822 && reactive.charging_import_w == 3680);
+        assert(ess::ac_budget(bus, START, START, false).feeder_w < 0);
+        assert(ess::ac_budget(bus, START + 2 * SECOND, START, true).feeder_w < 0);
+        assert(ess::ac_budget(bus, START, START + 1, true).feeder_w < 0);
+        ac.phase_count = 3;
+        assert(ess::ac_budget(bus, START, START, true).feeder_w < 0);
+        ac.phase_count = 1; bus.limit_a.v = 0;
+        assert(ess::ac_budget(bus, START, START, true).feeder_w == 0);
+        bus.limit_a.t = vebus::NEVER;
+        assert(ess::ac_budget(bus, START, START, true).feeder_w < 0);
+    }
+    {
+        auto base = settings();
+        base.max_charge_w = 3000;
+        auto in = inputs();
+        in.ac_budget_w = 11500; in.charge_loss_w = 240; in.acout_w = 4280;
+        ess::Policy policy;
+        auto d = policy.decide(base, in, -4900);
+        assert(d.target_w == -5000); // legacy default
+        base.converter_cap = true;
+        d = policy.decide(base, in, -4900);
+        assert(d.target_w == -7520 && d.setpoint_w == -5900 && d.charging);
+        // The Bluetooth BMS cap applies after the ramp even when the
+        // requested grid import is above the converter safety cap.
+        in.charge_guard_w = 750;
+        d = policy.decide(base, in, -7520);
+        assert(d.setpoint_w == -5030 && d.target_w == -5030);
+        in.charge_guard_w = 0;
+        d = policy.decide(base, in, -7520);
+        assert(!d.charging && d.charge_inhibited && (d.flags & ess::FLAG_NO_CHARGE));
+        in.charge_guard_w = -1;
+        // The wired feeder alone can supply 8.26 kW of load and 3.24 kW
+        // of converter input at 230 V and 50 A.
+        in.acout_w = 8260;
+        d = policy.decide(base, in, -11500);
+        assert(d.target_w == -11500 && d.setpoint_w == -11500 && d.charging);
+        in.acout_w = 4280;
+        // Vary only the optional charging threshold. At 230 V a 37.5 A
+        // threshold leaves 5 A for charging when AC-out already draws 32.5 A.
+        base.charge_input_da = 375;
+        in.charging_import_w = 8625;
+        in.acout_w = 7475;
+        d = policy.decide(base, in, -11500);
+        assert(d.target_w == -8625 && d.setpoint_w == -8625 && d.charging);
+        in.acout_w = 8625;
+        d = policy.decide(base, in, -8625);
+        assert(d.target_w == -8625 && !d.charging && (d.flags & ess::FLAG_NO_CHARGE));
+        in.acout_w = 9000;
+        d = policy.decide(base, in, -8625);
+        assert(d.target_w == -9000 && !d.charging && (d.flags & ess::FLAG_NO_CHARGE));
+        in.acout_w = 4280;
+        d = policy.decide(base, in, -9000);
+        assert(d.target_w == -7520 && d.charging && !(d.flags & ess::FLAG_NO_CHARGE));
+        base.charge_input_da = -1;
+        base.max_charge_w = 2500;
+        assert(policy.decide(base, in, -7500).target_w == -7020);
+        base.max_charge_w = 3000;
+        in.acout_w = 6000;
+        assert(policy.decide(base, in, -7520).target_w == -9240);
+        in.ac_budget_w = 7360;
+        d = policy.decide(base, in, -9240);
+        assert(d.target_w == -7360 && d.setpoint_w == -7360 && d.charging);
+        in.acout_w = 8000;
+        d = policy.decide(base, in, -7360);
+        assert(d.target_w == -7360 && !d.charging && (d.flags & ess::FLAG_NO_CHARGE));
+        // With a 50 A input at 230 V, a 12.65 kW load requests 1.15 kW
+        // of battery support. A discharge prohibition must survive that request.
+        in.ac_budget_w = 11500;
+        in.acout_w = 12650;
+        d = policy.decide(base, in, -11500);
+        assert(d.target_w == -11500 && d.setpoint_w == -11500);
+        assert(!d.charging && (d.flags & ess::FLAG_NO_CHARGE));
+        assert(!(d.flags & ess::FLAG_NO_FEED_IN));
+        base.max_discharge_w = 0;
+        d = policy.decide(base, in, -11500);
+        assert(!d.charging && (d.flags & ess::FLAG_NO_CHARGE) && (d.flags & ess::FLAG_NO_FEED_IN));
+        base.max_discharge_w = -1;
+        in.acout_w = 0; // abrupt loss of the pass-through load
+        assert(policy.decide(base, in, -9240).setpoint_w == -3240);
+        auto self = base;
+        self.schedule[0].enabled = false;
+        in.acout_w = 6000; in.ac_budget_w = 11500;
+        d = policy.decide(self, in, 0);
+        assert(d.target_w == -1000); // at most 5 kW inverter contribution to a 6 kW load
+        base.safety_max_w = 2000; in.acout_w = 1000;
+        assert(policy.decide(base, in, -3240).target_w == -3000);
+        base.max_import_w = 2500;
+        assert(policy.decide(base, in, -3000).setpoint_w == -2500);
+        in.ac_budget_w = -1;
+        d = policy.decide(base, in, -7520);
+        assert(d.target_w == 0 && d.setpoint_w == 0 && !d.charging &&
+               (d.flags & ess::FLAG_NO_CHARGE) && (d.flags & ess::FLAG_NO_FEED_IN));
+        in.ac_budget_w = 11500; in.power_valid = false;
+        assert(!policy.decide(base, in, -7520).charging);
+    }
+    puts("Temporary ESS lease and pass-through checks passed");
 }

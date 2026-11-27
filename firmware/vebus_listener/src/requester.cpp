@@ -783,7 +783,7 @@ void Requester::charger_reply(const uint8_t *p, size_t k) {
     snprintf(charger_.message, sizeof charger_.message, "Saving changed charger settings");
 }
 
-void Requester::target(bool write, int watts, int flags) {
+void Requester::target(bool write, int watts, int flags, int ac_import_budget_w) {
     if (write && !ctl_armed_) {
         last_write_ = NONE;
         ctl_unacked_in_a_row_ = 0;
@@ -796,7 +796,10 @@ void Requester::target(bool write, int watts, int flags) {
         note("# control: ESS from here off: no more setpoint writes%s\n",
              ctl_last_write_ != NONE ? "; the Multi falls back to passthrough about 13.6 s after the last" : "");
     }
-    ctl_watts_ = watts < -MAX_CTL_WATTS ? -MAX_CTL_WATTS : watts > MAX_CTL_WATTS ? MAX_CTL_WATTS : watts;
+    // The ESS register is a signed 16-bit watt value. Only a policy caller
+    // with an explicit measured allowance can exceed the legacy import range.
+    const int import_limit = ac_import_budget_w < 0 ? 0 : ac_import_budget_w > INT16_MAX ? INT16_MAX : ac_import_budget_w;
+    ctl_watts_ = watts < -import_limit ? -import_limit : watts > MAX_CTL_WATTS ? MAX_CTL_WATTS : watts;
     if (flags != ctl_flags_) {
         ctl_flags_ = flags;
         if (flags >= 0 && ctl_armed_) note("# control: the flag word should be 0x%02X\n", flags);
