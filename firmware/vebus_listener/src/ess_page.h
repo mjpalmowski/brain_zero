@@ -65,21 +65,20 @@ R"HTML(
 <p class="s">Schedules apply in the optimized ESS modes. Windows can run past midnight, and the first active row takes priority. A 100% target charges for the full window.</p></div>
 <h2>Battery voltage protection</h2>
 <div class="card">
-<div class="row"><label class="name" for="voltage_hold_enabled">Use grid at low battery voltage</label><input type="checkbox" id="voltage_hold_enabled" name="voltage_hold_enabled">
+<div class="row"><label class="name" for="voltage_hold_enabled">Use grid power for loads when the battery is low</label><input type="checkbox" id="voltage_hold_enabled" name="voltage_hold_enabled" aria-describedby="hold-help">
+<span class="hint" id="hold-help">Grid charging waits for a charge window. If battery voltage stays at or below this threshold for 5 seconds, the grid takes over the loads until the next charge window.</span>
 )HTML"
 #ifdef BRAIN_ZERO_BLE
-R"HTML(<span class="hint">The MultiPlus charges from the grid only in scheduled windows; surplus on AC-out still charges the battery. If its battery voltage stays at or below the threshold for 5 seconds, the grid supplies the loads until the next scheduled MultiPlus charge window, or until the voltage stays above the release voltage for 30 seconds.</span></div>
-)HTML"
-#else
-R"HTML(<span class="hint">The MultiPlus charges only in scheduled windows. If its battery voltage stays at or below the threshold for 5 seconds, the grid supplies the loads until the next scheduled MultiPlus charge window.</span></div>
+R"HTML(<span class="hint">Surplus solar on AC-out can still charge the battery.</span>
 )HTML"
 #endif
-R"HTML(<div class="row"><label class="name" for="voltage_hold_v">Switch to grid at</label><input type="number" id="voltage_hold_v" name="voltage_hold_v" min="8" max="80" step="0.01" placeholder="V" required disabled> V
+R"HTML(</div>
+<div class="row"><label class="name" for="voltage_hold_v">Switch to grid at</label><input type="number" id="voltage_hold_v" name="voltage_hold_v" min="8" max="80" step="0.01" placeholder="V" required disabled> V
 <span class="hint" id="voltage-hold-status">Waiting for controller status</span></div>
 )HTML"
 #ifdef BRAIN_ZERO_BLE
 R"HTML(<div class="row"><label class="name" for="voltage_release_v">Switch back above</label><input type="number" id="voltage_release_v" name="voltage_release_v" min="8" max="80" step="0.01" placeholder="V" disabled> V
-<span class="hint">Leave empty to keep the grid until the next charge window.</span></div>
+<span class="hint">Leave blank to wait for the next charge window. To resume battery use sooner, enter a voltage. The battery must stay above it for 30 seconds.</span></div>
 )HTML"
 #endif
 R"HTML(</div>
@@ -157,7 +156,7 @@ else if(controlling&&st.charging)status.push(t("Charging requested"));
 showStatus(status.join(" · "));
 highlightSchedule(slot);
 $("voltage-hold-status").textContent=!s.voltage_hold_cv?"Off":!controlling?"Waiting for ESS control":
-st.voltage_hold_confirmed?"Grid supply confirmed":st.voltage_hold?"Waiting for inverter confirmation":
+st.voltage_hold_confirmed?"Grid supply confirmed":st.voltage_hold?t("Low-voltage hold active. Grid supply requested."):
 )HTML"
 #ifdef BRAIN_ZERO_BLE
 R"HTML(st.charge_inhibited?"Grid charging paused until the next window":"Scheduled charge window";
