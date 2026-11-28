@@ -275,6 +275,7 @@ inverter::View Requester::inverter_view(int64_t now, const State &st) const {
                   !write_.active && !settings_.active && !charger_.active() && !meter_probe_.active && !fault_report_.active();
     const char *gate = firmware_gate(now);
     inverter::View v = inverter::view(st, operation_, master && !gate, now);
+    v.ess_layout = ess_layout_status(now);
     if (gate && master) snprintf(v.reason, sizeof v.reason, "%s", gate);
     if (st.actual_mode_t < controls_invalidated_at_ || st.led_t < controls_invalidated_at_) v.mode_adjustable = false;
     if (st.limit_a.t < controls_invalidated_at_ || st.led_t < controls_invalidated_at_) v.current_adjustable = false;
@@ -585,6 +586,13 @@ bool Requester::ess_discovery_available(int64_t now) const {
 
 uint8_t Requester::ess_discovered_ram(int64_t now) const {
     return ess_discovery_available(now) ? ess_discovered_ram_ : 0;
+}
+
+const char *Requester::ess_layout_status(int64_t now) const {
+    if (!ess_discovery_available(now)) return "unavailable";
+    if (ess_discovered_ram_) return "found";
+    if (ess_absent_) return "absent";
+    return now < ess_retry_at_ ? "retrying" : "pending";
 }
 
 Requester::Kind Requester::ess_layout_job() const {
@@ -2526,8 +2534,6 @@ size_t Requester::to_json(int64_t now, char *out, size_t cap) const {
     const CtlStats &c = ctl_;
     const unsigned discovered_ram = ess_discovered_ram(now);
     const unsigned control_ram = discovered_ram ? ess_setpoint_ram() : 0;
-    const char *layout = !ess_discovery_available(now) ? "unavailable" : discovered_ram ? "found" :
-                         ess_absent_ ? "absent" : now < ess_retry_at_ ? "retrying" : "pending";
     int n = snprintf(out, cap,
                      "\"tx\":{\"mode\":\"%s\",\"left_s\":%.0f,\"watts\":%d,\"sent\":%lu,\"echo_ok\":%lu,\"counted\":%lu,"
                      "\"failed\":%lu,\"answered\":%lu,\"same_cycle\":%lu,\"unanswered\":%lu,\"writes\":%lu,\"acked\":%lu,"
@@ -2545,7 +2551,7 @@ size_t Requester::to_json(int64_t now, char *out, size_t cap) const {
                      (unsigned long)s.late, (unsigned long)s.bad, (unsigned long)s.gaps, s.last_reply_ms, s.last_code,
                      s.last_values[0], s.last_values[1], why_, CTL_NAME[(int)control_state(now)],
                      ctl_armed_ ? "true" : "false", ctl_watts_, control_ram ? "true" : "false",
-                     control_ram, layout, discovered_ram, ctl_flags_, multi_flags_,
+                     control_ram, ess_layout_status(now), discovered_ram, ctl_flags_, multi_flags_,
                      (unsigned long)c.polls, (unsigned long)c.answered, (unsigned long)c.unanswered,
                      (unsigned long)c.failed, (unsigned long)c.writes, (unsigned long)c.acked,
                      (unsigned long)c.flag_writes, (unsigned long)c.flag_acks, (unsigned long)c.yielded,

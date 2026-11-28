@@ -23,7 +23,7 @@ function feedback(id,message,failed=false){const el=$(id);el.hidden=!message;el.
 async function refresh(){if(refreshing)return;refreshing=true;try{const r=await fetch('/api/inverter',{cache:'no-store'});if(!r.ok)throw Error('Inverter status unavailable');state=await r.json();paintOperating(state);
 $('availability').textContent=t(state.reason);
 if(feedbackId && Date.now()>feedbackUntil)feedback(feedbackId,state.command.state==='idle'?'':state.command.message,state.command.state==='failed');
-}catch(e){if(typeof acDisplay==='function')acDisplay(null);const relay=$('aux-relay');if(relay)relay.textContent=t('Unknown');$('availability').textContent=fmt('Connection lost. {reason}',{reason:t(e.message)});document.querySelectorAll('main button:not(form[data-setting] button)').forEach(b=>b.disabled=true)}finally{refreshing=false}}
+}catch(e){if(typeof acDisplay==='function')acDisplay(null);if(typeof showPowerAssist==='function')showPowerAssist(false);const relay=$('aux-relay');if(relay)relay.textContent=t('Unknown');$('availability').textContent=fmt('Connection lost. {reason}',{reason:t(e.message)});document.querySelectorAll('main button:not(form[data-setting] button)').forEach(b=>b.disabled=true)}finally{refreshing=false}}
 async function command(key,value,target='feedback'){busy=true;feedbackId=target;document.querySelectorAll('main button:not(form[data-setting] button)').forEach(b=>b.disabled=true);try{const r=await fetch('/api/inverter',{method:'POST',body:new URLSearchParams({[key]:value})});const j=await r.json();feedback(target,j.message||j.error,!r.ok);feedbackUntil=Date.now()+2000}catch(e){feedback(target,e.message,true);feedbackUntil=Date.now()+5000}finally{busy=false;await refresh()}}
 async function readEssSettings(){
     const response=await fetch('/api/ess',{cache:'no-store'});
@@ -97,7 +97,7 @@ R"HTML(
 <form id="ac-settings"><p class="muted">Return to the grid when any limit below is reached. Saving limits does not start a session.</p>
 <div class="row"><label>Battery charge (%)<input id="ac-soc" type="number" min="0" max="95" step="1" required></label><label>Battery voltage (V)<input id="ac-voltage" type="number" min="48" max="56" step="0.1" required></label><label>Maximum duration (min)<input id="ac-minutes" type="number" min="1" max="240" step="1" required></label></div>
 <button id="ac-save" hidden>Save</button></form></details><p id="ac-feedback" role="status" hidden></p></details></section>
-<section><details id="assist-panel"><summary>PowerAssist settings</summary><p class="muted">Stored inverter settings. Reads are explicit; saving changes only the supported PowerAssist flag or boost factor and checks inverter readback.</p>
+<section id="assist-section" hidden><details id="assist-panel"><summary>PowerAssist settings</summary><p class="muted">Stored inverter settings. Reads are explicit; saving changes only the supported PowerAssist flag or boost factor and checks inverter readback.</p>
 <form id="assist-form"><div class="row"><label><input id="power-assist" type="checkbox" style="width:18px" disabled>PowerAssist enabled<br><output id="assist-enabled-read">Unknown</output></label></div>
 <div class="row"><label for="assist-boost">Assist current boost factor<br><output id="assist-boost-read">Unknown</output></label><input id="assist-boost" type="number" min="0.25" max="3.5" step="0.0625" disabled required></div>
 <div class="row"><button id="assist-save" disabled>Save PowerAssist settings</button><button id="assist-read" type="button">Read from inverter</button></div></form><p id="assist-feedback" role="status" aria-live="polite">Read the settings to edit them.</p></details></section>
@@ -106,7 +106,7 @@ R"HTML(
 <footer>For VE.Bus health, fault reports and detailed readback, open <a href="/diagnostics">Diagnostics</a>.</footer>
 </main><script src="/ui/operating.js"></script><script>
 let first=true;
-function paintOperating(state){$('aux-relay').textContent=t(state.aux_relay||'Unknown');acDisplay(state.ac_input);pvDisplay(state.pv_disable);$('reported-mode').textContent=t(state.mode_name);$('reported-current').textContent=state.current_a<0?'Unknown':fmt('{value} A',{value:state.current_a.toFixed(1)});
+function paintOperating(state){showPowerAssist(state.ess_layout==='absent');$('aux-relay').textContent=t(state.aux_relay||'Unknown');acDisplay(state.ac_input);pvDisplay(state.pv_disable);$('reported-mode').textContent=t(state.mode_name);$('reported-current').textContent=state.current_a<0?'Unknown':fmt('{value} A',{value:state.current_a.toFixed(1)});
 if(first){if(state.mode>=4)$('mode').value=state.mode_name;if(state.current_a>=0){$('current').value=state.current_a;first=false}}
 $('range').textContent=state.minimum_a<0?'Waiting for the inverter’s current-limit range.':fmt(state.minimum_a>0?
 'Reported range {minimum}–{maximum} A or 0 A. Zero changes grid/PowerAssist behaviour.':
@@ -121,13 +121,24 @@ $('current-form').onsubmit=e=>{e.preventDefault();command('ac_input_limit',$('cu
 const confirmations={restart_vebus:'Restart the VE.Bus system? AC output will be interrupted.',redetect_vebus:'Redetect the VE.Bus system? Bus control will pause during discovery.'};
 for(const k of ['restart_vebus','redetect_vebus'])$(k).onclick=()=>{if(confirmations[k]&&!confirm(t(confirmations[k])))return;command(k,'PRESS','maintenance-feedback')};
 let assistData,assistBusy=false,assistDirty=false;
-function assistDisplay(j){assistData=j;const p=j.parameters||[],known=p.length===2&&p.every(x=>x.supported&&x.value!==null);
+function showPowerAssist(visible){
+    const section=$('assist-section');
+    if(section.hidden===!visible)return;
+    section.hidden=!visible;
+    if(!visible){
+        $('assist-panel').open=false;
+        assistData=null;assistDirty=false;
+        for(const id of ['power-assist','assist-boost','assist-save','assist-read'])$(id).disabled=true;
+        $('assist-feedback').textContent='';
+    }
+}
+function assistDisplay(j){if($('assist-section').hidden)return;assistData=j;const p=j.parameters||[],known=p.length===2&&p.every(x=>x.supported&&x.value!==null);
 if(known&&!assistDirty){$('power-assist').checked=!!p[0].value;$('assist-boost').value=p[1].value}
 $('assist-enabled-read').textContent=known?(p[0].value?'Enabled':'Disabled'):'Unknown';$('assist-boost-read').textContent=known?p[1].value:'Unknown';
 for(const k of ['power-assist','assist-boost','assist-save'])$(k).disabled=assistBusy||!known||!j.available;
 $('assist-read').disabled=assistBusy;if(!assistBusy)$('assist-feedback').textContent=j.message;}
 async function assistCached(){const r=await fetch('/api/assist',{cache:'no-store'});if(!r.ok)throw Error('PowerAssist settings unavailable');return r.json()}
-async function assistAction(path,body){if(assistBusy)return;let assistError='';assistBusy=true;$('assist-feedback').textContent='Waiting for inverter readback…';if(assistData)assistDisplay(assistData);
+async function assistAction(path,body){if(assistBusy||$('assist-section').hidden)return;let assistError='';assistBusy=true;$('assist-feedback').textContent='Waiting for inverter readback…';if(assistData)assistDisplay(assistData);
 try{const r=await fetch(path,{method:'POST',body});const j=await r.json();if(!r.ok)throw Error(j.error||'Request refused');
 let done=false;for(let i=0;i<20;i++){const status=await assistCached();assistDisplay(status);if(!['reading','writing','verifying'].includes(status.state)){if(status.state!=='done')throw Error(status.message);assistDirty=false;done=true;break}await new Promise(resolve=>setTimeout(resolve,1000))}if(!done)throw Error('Readback timed out; request was not repeated')}
 catch(e){assistError=e.message}finally{assistBusy=false;if(assistData)assistDisplay(assistData);if(assistError)$('assist-feedback').textContent=assistError}}
@@ -212,7 +223,7 @@ $('pv-disable').onclick=()=>{if(confirm(fmt('Raise AC-out to about 53 Hz for up 
 $('pv-restore').onclick=()=>pvPost(false,{disable:0});$('pv-settings').onsubmit=e=>{e.preventDefault();pvPost(true,{seconds:$('pv-seconds').value})};
 document.addEventListener('DOMContentLoaded',()=>{
     const panel=$('assist-panel');
-    function sync(){if(!document.hidden && panel.open && !assistBusy)assistCached().then(assistDisplay).catch(e=>$('assist-feedback').textContent=t(e.message))}
+    function sync(){if(!document.hidden && !$('assist-section').hidden && panel.open && !assistBusy)assistCached().then(assistDisplay).catch(e=>$('assist-feedback').textContent=t(e.message))}
     panel.addEventListener('toggle',sync);document.addEventListener('visibilitychange',sync);
     startPolling();
 },{once:true});

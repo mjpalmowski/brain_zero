@@ -21,6 +21,7 @@ struct View {
     bool can_equalize = false, can_interrupt = false;
     int aux_relay_raw = -1, aux_relay_bit = -1;
     const char *aux_relay = nullptr;
+    const char *ess_layout = "unavailable";
     int mode = -1, main_state = -1, charge_state = -1;
     float current = -1, minimum = -1, maximum = -1;
     char reason[128] = "Waiting for the inverter";

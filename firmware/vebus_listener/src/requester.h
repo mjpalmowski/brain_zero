@@ -355,6 +355,7 @@ class Requester {
     void observe_firmware(const uint8_t *p, size_t k);
     bool runtime_firmware_verified() const;
     void reset_ess_layout();
+    const char *ess_layout_status(int64_t now) const;
     bool ess_discovery_available(int64_t now) const;
     Kind ess_layout_job() const;
     const char *ess_layout_reply(const uint8_t *p, size_t k);
