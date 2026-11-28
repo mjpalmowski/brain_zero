@@ -19,8 +19,8 @@
     "if(r.status===401&&!leaving&&r.url.startsWith(location.origin+'/')){leaving=true;location.reload()}" \
     "return r};" \
     "const nav=document.currentScript.previousElementSibling;" \
-    "const path=location.pathname;const parent=path==='/multi'?'/inverter':" \
-    "(['/diagnostics','/firmware','/settings'].includes(path)||path.startsWith('/settings/'))?'/system':path;" \
+    "const path=location.pathname;const parent=" \
+    "(['/multi','/diagnostics','/firmware','/settings'].includes(path)||path.startsWith('/settings/'))?'/system':path;" \
     "const tab=Array.from(nav.querySelectorAll('.site-nav-links a')).find(a=>a.pathname===parent);" \
     "if(tab)tab.setAttribute('aria-current',path===parent?'page':'location');" \
     "})();</script>" BRAIN_ZERO_LOCALE_SCRIPT

@@ -7,10 +7,6 @@ static const char OPERATING_CSS[] PROGMEM = R"CSS(
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}main,header{max-width:850px;margin:auto;padding:16px}header{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 18px}h1{font-size:20px;margin:0}h2{font-size:16px;margin:0 0 12px}a{color:var(--a)}section{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:18px;margin-bottom:16px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}.row label{flex:1 1 220px}select,input,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 10px}input{width:100px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}.muted{font-size:13px;color:var(--muted)}#feedback{min-height:1.5em;overflow-wrap:anywhere}output{font-weight:600}.error{color:#d34836}
 section summary{cursor:pointer;font-size:16px;font-weight:600}section details[open]>summary{margin-bottom:12px}footer{color:var(--muted);font-size:13px}
 .aux-reading{float:inline-start;margin:0;margin-inline-end:.8em;line-height:2}
-.config-files{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px;align-items:center;background:var(--card);color:var(--a);border:1px solid var(--line);border-inline-start:4px solid currentColor;border-radius:10px;padding:14px 16px;margin-bottom:16px;text-decoration:none}
-.config-files strong{font-size:17px}.config-files small{grid-column:1;color:var(--muted);font-size:14px}
-.config-files::after{content:'';grid-column:2;grid-row:1/3;width:8px;height:8px;border-block-start:2px solid;border-inline-end:2px solid;transform:rotate(45deg)}
-[dir=rtl] .config-files::after{transform:rotate(-45deg)}.config-files:hover strong,.config-files:focus-visible strong{text-decoration:underline}
 .aux-info summary{display:flow-root list-item;width:fit-content;list-style-position:inside;color:var(--a);font-size:14px;line-height:2}
 .aux-info .contact-guide{clear:both;max-width:55ch;font-size:14px}
 .contact-guide p{margin:.5em 0}.contact-guide table{border-collapse:collapse}
@@ -74,7 +70,6 @@ BRAIN_ZERO_NAV
 R"HTML(
 <header><h1>Inverter controls</h1></header>
 <main><p id="availability" class="muted" role="status">Connecting…</p>
-<a class="config-files" href="/multi"><strong>MultiPlus ESS configuration files</strong><small>Download or upload a .rvsc file</small></a>
 <section><form id="ess-limit-form" data-setting="max_discharge"><h2><label for="ess-limit">Maximum inverter output from battery</label></h2>
 <div class="row"><input id="ess-limit" type="number" min="0" max="5000" step="1" placeholder="—" aria-describedby="ess-limit-help" disabled><span>W</span><button id="ess-limit-save" disabled>Save</button></div>
 <p class="muted" id="ess-limit-help">While connected to the grid, this limits the AC power supplied by the battery. The grid supplies the rest. Enter 0 to stop discharge or leave blank for no user limit.</p><p id="ess-limit-status" role="status" hidden></p></form></section>
