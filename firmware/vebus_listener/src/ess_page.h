@@ -53,9 +53,7 @@ R"HTML(
 <option value="0">Optimized (with BatteryLife)</option><option value="1">Optimized (without BatteryLife)</option>
 <option value="2">Keep batteries charged</option><option value="3">External control</option></select>
 <span class="hint" id="mode-hint"></span></div>
-<div class="row"><label class="name" for="min_soc">Minimum SOC (unless grid fails)</label><input type="number" id="min_soc" name="min_soc" min="0" max="100" step="1" required> %</div>
-<div class="row"><label class="name" for="grid_setpoint">Grid setpoint</label><input type="number" id="grid_setpoint" name="grid_setpoint" min="-5000" max="5000" step="1" required> W
-<span class="hint">+ imports from the grid, − exports, as in Venus.</span></div>
+<div class="row"><a href="/inverter#grid-support">Grid Support</a></div>
 <div class="row ext"><label class="name" for="ext_no_charge">Disable charge</label><input type="checkbox" id="ext_no_charge" name="ext_no_charge"></div>
 <div class="row ext"><label class="name" for="ext_no_feed_in">Disable feed-in and discharge</label><input type="checkbox" id="ext_no_feed_in" name="ext_no_feed_in"></div>
 </div>
@@ -86,9 +84,7 @@ R"HTML(</div>
 <div class="card">
 <div class="row"><label class="name"><input type="checkbox" data-limit="max_feed_in">Limit system feed-in</label><input type="number" id="max_feed_in" name="max_feed_in" min="0" max="5000" step="1"> W
 <span class="hint">Limits exports to the grid, including the grid setpoint.</span></div>
-<div class="row"><label class="name"><input type="checkbox" data-limit="max_import">Limit grid import</label><input type="number" id="max_import" name="max_import" min="0" max="5000" step="1"> W
-<select name="always_peak_shave" aria-label="peak shaving"><option value="0">above the minimum SOC only</option><option value="1">always</option></select>
-<span class="hint">Peak shaving: the battery covers what the house draws over the limit, and charging from the grid stays under it.</span></div>
+
 </div>
 <div class="bar"><button type="submit">Save</button><button type="button" id="reload">Discard changes</button><span id="msg" class="s"></span></div>
 </form>
@@ -99,7 +95,7 @@ const $=id=>document.getElementById(id),F=$("f"),E=k=>F.elements[k];
 const t=text=>typeof text==="string"?(window.bzText?.(text)??text):text;
 const fmt=(template,values)=>window.bzFormat?.(template,values)??template.replace(/\{(\w+)\}/g,(match,key)=>values[key]??match);
 const DAYS=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Every day","Weekdays","Weekends","Monthly, the 1st"];
-const LIMITS=["max_feed_in","max_import"];
+const LIMITS=["max_feed_in"];
 const MODE_HINT=["BatteryLife adjusts the discharge threshold based on recent charging and keeps it at or above the minimum SOC.",
 "Discharge stops at the minimum SOC. Slow charging from the grid starts five percentage points below it.",
 "Charges up to the configured limits and prevents discharge while the grid is available.",
@@ -129,8 +125,8 @@ R"HTML(function showVoltageHold(){E("voltage_hold_v").disabled=!E("voltage_hold_
 )HTML"
 #endif
 R"HTML(function fill(s){
-E("run").checked=!!s.run;E("mode").value=s.mode;E("min_soc").value=s.min_soc;
-E("grid_setpoint").value=s.grid_setpoint;E("ext_no_charge").checked=!!s.ext_no_charge;E("ext_no_feed_in").checked=!!s.ext_no_feed_in;
+E("run").checked=!!s.run;E("mode").value=s.mode;
+E("ext_no_charge").checked=!!s.ext_no_charge;E("ext_no_feed_in").checked=!!s.ext_no_feed_in;
 E("voltage_hold_enabled").checked=!!s.voltage_hold_cv;
 E("voltage_hold_v").value=s.voltage_hold_cv?(s.voltage_hold_cv/100).toFixed(2):"";
 )HTML"
@@ -140,7 +136,6 @@ R"HTML(E("voltage_release_v").value=s.voltage_release_cv?(s.voltage_release_cv/1
 #endif
 R"HTML(showVoltageHold();
 LIMITS.forEach(k=>{const on=s[k]>=0;limitBox(k).checked=on;if(on||E(k).value==="")E(k).value=on?s[k]:0;E(k).disabled=!on});
-E("always_peak_shave").value=s.always_peak_shave?1:0;
 s.schedules.forEach((w,j)=>{const p="s"+(j+1)+"_";E(p+"on").checked=!!w.on;E(p+"day").value=w.day;E(p+"start").value=hm(w.start);
 E(p+"duration").value=hm(w.duration);E(p+"soc").value=w.soc;E(p+"discharge").checked=!!w.discharge;E(p+"grid_after_target").checked=!!s.schedule_grid_after_target?.[j]});
 showMode()}
@@ -201,7 +196,7 @@ b.set("voltage_hold_cv",E("voltage_hold_enabled").checked?Math.round(E("voltage_
 R"HTML(b.set("voltage_release_cv",E("voltage_release_v").value===""?0:Math.round(E("voltage_release_v").valueAsNumber*100));
 )HTML"
 #endif
-R"HTML(["mode","min_soc","grid_setpoint","always_peak_shave"].forEach(k=>b.set(k,E(k).value.trim()));
+R"HTML(b.set("mode",E("mode").value);
 ["ext_no_charge","ext_no_feed_in"].forEach(k=>b.set(k,E(k).checked?1:0));
 LIMITS.forEach(k=>b.set(k,limitBox(k).checked?E(k).value.trim():-1));
 for(let i=1;i<=5;i++){const p="s"+i+"_";["on","discharge","grid_after_target"].forEach(k=>b.set(p+k,E(p+k).checked?1:0));["day","start","duration","soc"].forEach(k=>b.set(p+k,E(p+k).value.trim()))}

@@ -6,6 +6,7 @@ static const char OPERATING_CSS[] PROGMEM = R"CSS(
 @media(prefers-color-scheme:dark){:root{--bg:#101318;--card:#191e25;--ink:#e6e9ee;--line:#29303a;--muted:#98a2ae;--a:#6ea8fe}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}main,header{max-width:850px;margin:auto;padding:16px}header{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 18px}h1{font-size:20px;margin:0}h2{font-size:16px;margin:0 0 12px}a{color:var(--a)}section{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:18px;margin-bottom:16px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}.row label{flex:1 1 220px}select,input,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 10px}input{width:100px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}.muted{font-size:13px;color:var(--muted)}#feedback{min-height:1.5em;overflow-wrap:anywhere}output{font-weight:600}.error{color:#d34836}
 section summary{cursor:pointer;font-size:16px;font-weight:600}section details[open]>summary{margin-bottom:12px}footer{color:var(--muted);font-size:13px}
+#support-fields{border:0;padding:0;margin:0;min-width:0}#support-fields .row{margin-bottom:4px}#support-fields p{margin-top:0}#support-fields details{margin:12px 0}
 .aux-reading{float:inline-start;margin:0;margin-inline-end:.8em;line-height:2}
 .aux-info summary{display:flow-root list-item;width:fit-content;list-style-position:inside;color:var(--a);font-size:14px;line-height:2}
 .aux-info .contact-guide{clear:both;max-width:55ch;font-size:14px}
@@ -19,8 +20,8 @@ function feedback(id,message,failed=false){const el=$(id);el.hidden=!message;el.
 async function refresh(){if(refreshing)return;refreshing=true;try{const r=await fetch('/api/inverter',{cache:'no-store'});if(!r.ok)throw Error('Inverter status unavailable');state=await r.json();paintOperating(state);
 $('availability').textContent=t(state.reason);
 if(feedbackId && Date.now()>feedbackUntil)feedback(feedbackId,state.command.state==='idle'?'':state.command.message,state.command.state==='failed');
-}catch(e){if(typeof acDisplay==='function')acDisplay(null);if(typeof pvDisplay==='function')pvDisplay(null);if(typeof showPowerAssist==='function')showPowerAssist(false);const relay=$('aux-relay');if(relay)relay.textContent=t('Unknown');$('availability').textContent=fmt('Connection lost. {reason}',{reason:t(e.message)});document.querySelectorAll('main button:not(form[data-setting] button)').forEach(b=>b.disabled=true)}finally{refreshing=false}}
-async function command(key,value,target='feedback'){busy=true;feedbackId=target;document.querySelectorAll('main button:not(form[data-setting] button)').forEach(b=>b.disabled=true);try{const r=await fetch('/api/inverter',{method:'POST',body:new URLSearchParams({[key]:value})});const j=await r.json();feedback(target,j.message||j.error,!r.ok);feedbackUntil=Date.now()+2000}catch(e){feedback(target,e.message,true);feedbackUntil=Date.now()+5000}finally{busy=false;await refresh()}}
+}catch(e){if(typeof acDisplay==='function')acDisplay(null);if(typeof pvDisplay==='function')pvDisplay(null);if(typeof showPowerAssist==='function')showPowerAssist(false);const relay=$('aux-relay');if(relay)relay.textContent=t('Unknown');$('availability').textContent=fmt('Connection lost. {reason}',{reason:t(e.message)});document.querySelectorAll('main button:not(form[data-setting] button):not(#grid-support button)').forEach(b=>b.disabled=true)}finally{refreshing=false}}
+async function command(key,value,target='feedback'){busy=true;feedbackId=target;document.querySelectorAll('main button:not(form[data-setting] button):not(#grid-support button)').forEach(b=>b.disabled=true);try{const r=await fetch('/api/inverter',{method:'POST',body:new URLSearchParams({[key]:value})});const j=await r.json();feedback(target,j.message||j.error,!r.ok);feedbackUntil=Date.now()+2000}catch(e){feedback(target,e.message,true);feedbackUntil=Date.now()+5000}finally{busy=false;await refresh()}}
 async function readEssSettings(){
     const response=await fetch('/api/ess',{cache:'no-store'});
     if(!response.ok)throw Error();
@@ -55,8 +56,11 @@ function bindEssLimit(form,initialSettings){
         finally{input.disabled=button.disabled=false}
     };
 }
-const initialEssSettings=readEssSettings();
-document.querySelectorAll('form[data-setting]').forEach(form=>bindEssLimit(form,initialEssSettings));
+const limitForms=document.querySelectorAll('form[data-setting]');
+if(limitForms.length){
+    const initialEssSettings=readEssSettings();
+    limitForms.forEach(form=>bindEssLimit(form,initialEssSettings));
+}
 function startPolling(extra){
     let timer;
     function tick(){clearTimeout(timer);if(document.hidden)return;if(!busy)refresh();extra?.();timer=setTimeout(tick,1000)}
@@ -70,9 +74,19 @@ BRAIN_ZERO_NAV
 R"HTML(
 <header><h1>Inverter controls</h1></header>
 <main><p id="availability" class="muted" role="status">Connecting…</p>
-<section><form id="ess-limit-form" data-setting="max_discharge"><h2><label for="ess-limit">Maximum inverter output from battery</label></h2>
-<div class="row"><input id="ess-limit" type="number" min="0" max="5000" step="1" placeholder="—" aria-describedby="ess-limit-help" disabled><span>W</span><button id="ess-limit-save" disabled>Save</button></div>
-<p class="muted" id="ess-limit-help">While connected to the grid, this limits the AC power supplied by the battery. The grid supplies the rest. Enter 0 to stop discharge or leave blank for no user limit.</p><p id="ess-limit-status" role="status" hidden></p></form></section>
+<section id="grid-support" aria-labelledby="grid-title"><h2 id="grid-title">Grid Support</h2>
+<form id="support-form"><fieldset id="support-fields" disabled>
+<div class="row"><label for="grid-target">Target grid power</label><input id="grid-target" name="grid_setpoint" type="number" min="-5000" max="5000" step="1" required aria-describedby="target-help"> W</div>
+<p id="target-help" class="muted">+ imports from the grid, − exports, as in Venus.</p>
+<div class="row"><label for="support-power">Maximum battery support</label><input id="support-power" name="max_discharge" type="number" min="0" max="5000" step="1" placeholder="—" aria-describedby="support-help"> W</div>
+<p id="support-help" class="muted">While connected to the grid, this limits the AC power supplied by the battery. The grid supplies the rest. Enter 0 to stop discharge or leave blank for no user limit.</p>
+<div class="row"><label for="support-reserve">Battery reserve (minimum SOC)</label><input id="support-reserve" name="min_soc" type="number" min="0" max="100" step="0.1" required> %</div>
+<p id="reserve-help" class="muted"></p>
+<details><summary>Limit grid import</summary><div class="row"><label for="support-import">Grid import limit</label><input id="support-import" name="max_import" type="number" min="0" max="5000" step="1" placeholder="—" aria-describedby="import-help"> W</div>
+<p id="import-help" class="muted">Leave blank for no user limit.</p>
+<label for="support-peak">Peak shaving</label> <select id="support-peak" name="always_peak_shave"><option value="0">above the minimum SOC only</option><option value="1">always</option></select>
+<p class="muted">Peak shaving: the battery covers what the house draws over the limit, and charging from the grid stays under it.</p></details>
+<button type="submit" disabled>Save</button></fieldset><p id="support-status" role="status" hidden></p></form></section>
 <section><h2>Operating controls</h2>
 <form id="mode-form"><div class="row"><label for="mode">Operating mode<br><output id="reported-mode">Unknown</output></label><select id="mode"><option value="On">On</option><option value="Charger only">Charger only</option><option value="Inverter only">Inverter only</option><option value="Off">Off</option></select><button id="mode-send">Apply mode</button></div></form>
 <form id="current-form"><div class="row"><label for="current">AC input current limit<br><output id="reported-current">Unknown</output></label><input id="current" type="number" min="0" max="50" step="0.1" required><span>A</span><button id="current-send">Apply limit</button></div><p id="range" class="muted"></p></form>
@@ -100,6 +114,65 @@ R"HTML(
 <section><details><summary>VE.Bus maintenance</summary><div class="row"><button id="redetect_vebus" type="button">Redetect VE.Bus system</button><button id="restart_vebus" type="button">Restart VE.Bus system</button><button id="restart-controller" type="button">Restart brain_zero controller</button></div><p class="muted">Restarting VE.Bus interrupts the inverter's AC output. Restarting brain_zero briefly pauses local control. Redetection runs device discovery again.</p><p id="maintenance-feedback" role="status" aria-live="polite" hidden></p><p id="restart-feedback" role="status" aria-live="polite" hidden></p></details></section>
 <footer>For VE.Bus health, fault reports and detailed readback, open <a href="/diagnostics">Diagnostics</a>.</footer>
 </main><script src="/ui/operating.js"></script><script>
+const supportForm=$('support-form'),supportFields=$('support-fields');
+const supportInputs=Array.from(supportForm.querySelectorAll('[name]'));
+let supportSaved=null,supportSaving=false,supportReading=false,nextSupportRead=0,supportVersion=0;
+const supportModeHints=['BatteryLife adjusts the discharge threshold based on recent charging and keeps it at or above the minimum SOC.',
+    'Discharge stops at the minimum SOC. Slow charging from the grid starts five percentage points below it.',
+    'Charges up to the configured limits and prevents discharge while the grid is available.',
+    'Uses the grid setpoint and the controls below. The external controller manages SOC and schedules.'];
+function supportValue(input){
+    if(input.validity.badInput)return NaN;
+    if(input.value==='')return input.required?NaN:-1;
+    return Number(input.value);
+}
+function supportEdits(){
+    return supportInputs.filter(input=>supportValue(input)!==supportSaved[input.name]);
+}
+function updateSupportForm(){
+    const noImportLimit=$('support-import').value==='';
+    $('support-peak').disabled=noImportLimit;
+    const override=!noImportLimit && $('support-peak').value==='1' && supportSaved?.mode!==3;
+    $('reserve-help').textContent=t(override?'Peak shaving may use the battery below this reserve to limit grid import.':
+        supportModeHints[supportSaved?.mode]||'Minimum SOC (unless grid fails)');
+    supportForm.querySelector('button').disabled=!supportSaved||supportSaving||!supportEdits().some(input=>!input.disabled);
+}
+function fillSupport(settings,preserveEdits){
+    const edits=preserveEdits&&supportSaved?supportEdits():[];
+    for(const input of supportInputs){
+        const value=settings[input.name];
+        if(typeof value!=='number'||!Number.isFinite(value))throw Error('Controller unavailable');
+        if(!edits.includes(input))input.value=!input.required&&value===-1?'':String(value);
+    }
+    supportSaved=settings;
+    supportFields.disabled=false;
+    updateSupportForm();
+}
+async function pollSupport(){
+    if(supportSaving||supportReading||Date.now()<nextSupportRead)return;
+    nextSupportRead=Date.now()+10000;supportReading=true;
+    const version=supportVersion;
+    try{const settings=await readEssSettings();if(version===supportVersion)fillSupport(settings,true)}
+    catch{if(!supportSaved)feedback('support-status','Controller unavailable',true)}
+    finally{supportReading=false}
+}
+supportForm.oninput=()=>{feedback('support-status','');updateSupportForm()};
+supportForm.onsubmit=async e=>{
+    e.preventDefault();
+    if(!supportSaved||supportSaving||!supportForm.reportValidity())return;
+    const changes=new URLSearchParams();
+    for(const input of supportEdits())if(!input.disabled)changes.set(input.name,String(supportValue(input)));
+    if(!changes.size)return;
+    supportVersion++;supportSaving=true;supportFields.disabled=true;
+    try{
+        const r=await fetch('/api/ess',{method:'POST',body:changes}),reply=await r.json();
+        if(!r.ok||!reply.ok)throw Error(reply.error||'Request refused');
+        const saved=await readEssSettings();
+        for(const [key,value] of changes)if(saved[key]!==Number(value))throw Error('The controller readback differs from the settings submitted.');
+        fillSupport(saved,false);feedback('support-status','Saved');
+    }catch(error){feedback('support-status',error.message,true)}
+    finally{supportSaving=false;supportFields.disabled=false;updateSupportForm()}
+};
 let first=true;
 function paintOperating(state){showPowerAssist(state.ess_layout==='absent');$('aux-relay').textContent=t(state.aux_relay||'Unknown');acDisplay(state.ac_input);pvDisplay(state.pv_disable);$('reported-mode').textContent=t(state.mode_name);$('reported-current').textContent=state.current_a<0?'Unknown':fmt('{value} A',{value:state.current_a.toFixed(1)});
 if(first){if(state.mode>=4)$('mode').value=state.mode_name;if(state.current_a>=0){$('current').value=state.current_a;first=false}}
@@ -276,7 +349,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const panel=$('assist-panel');
     function sync(){if(!document.hidden && !$('assist-section').hidden && panel.open && !assistBusy)assistCached().then(assistDisplay).catch(e=>$('assist-feedback').textContent=t(e.message))}
     panel.addEventListener('toggle',sync);document.addEventListener('visibilitychange',sync);
-    startPolling();
+    startPolling(pollSupport);
 },{once:true});
 
 </script></body></html>)HTML";
