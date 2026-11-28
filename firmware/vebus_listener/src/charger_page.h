@@ -10,7 +10,7 @@ R"HTML(
 <main><p id="availability" class="muted" role="status">Connecting…</p>
 <section><form id="charge-power-form" data-setting="max_charge"><h2><label for="charge-power">Maximum battery charging power (W)</label></h2>
 <div class="row"><input id="charge-power" type="number" min="0" max="5000" step="1" placeholder="—" aria-describedby="charge-power-help" disabled><span>W</span><button id="charge-power-save" disabled>Save</button></div>
-<p class="muted" id="charge-power-help">Limits the power ESS requests for battery charging. Leave blank for no user limit.</p><p id="charge-power-status" role="status" hidden></p></form></section>
+<p class="muted" id="charge-power-help">Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.</p><p id="charge-power-status" role="status" hidden></p></form></section>
 <section><form id="ess-limit-form" data-setting="charge_input_da"><h2><label for="ess-limit">Total AC input current limit (A)</label></h2>
 <div class="row"><input id="ess-limit" type="number" min="0" max="100" step="0.1" placeholder="—" aria-describedby="ess-limit-help" disabled><span>A</span><button id="ess-limit-save" disabled>Save</button></div>
 <p class="muted" id="ess-limit-help">House loads have priority. Grid charging tapers as total AC input approaches this current and stops when the loads use it all. Leave blank to follow the MultiPlus AC input limit.</p><p id="ess-limit-status" role="status" hidden></p></form></section>
@@ -28,6 +28,23 @@ R"HTML(
 </main><script src="/ui/operating.js"></script><script>
 const voltageKeys=['absorption_voltage','float_voltage'];let chargerState,chargerTarget='',chargerBase=null,chargerDirty=false,chargerSending=false,chargerAwaiting=false,chargerPolling=false,chargerFeedbackUntil=0;
 const chargerNames={absorption_voltage:'Absorption voltage',float_voltage:'Float voltage'};
+async function saveChargePower(watts,status){
+    const r=await fetch('/api/charger/power',{method:'POST',body:new URLSearchParams({watts})});
+    const result=await r.json();
+    if(!r.ok||!result.ok)throw Error(result.error);
+    if(result.job<0)return;
+    feedback(status,'Reading the inverter before saving');
+    for(let attempt=0;attempt<40;attempt++){
+        await new Promise(resolve=>setTimeout(resolve,500));
+        const reply=await fetch('/api/charger',{cache:'no-store'});
+        if(!reply.ok)break;
+        const job=await reply.json();
+        if(job.job!==result.job)break;
+        if(job.state==='failed')throw Error(job.message);
+        if(job.state==='done'&&job.parameters.find(p=>p.key==='charge_current')?.value===result.amps)return;
+    }
+    throw Error('Could not verify the save. Reload to check the settings.');
+}
 function chargerDisplay(j){chargerState=j;const active=['reading','writing','verifying'].includes(j.state);
 if(chargerAwaiting&&!active&&(j.state==='done'||j.state==='failed')){chargerAwaiting=false;if(j.state==='done')chargerDirty=false}
 const target=j.nominal_voltage?`${j.product_id}/${j.firmware}/${j.nominal_voltage}`:'';
@@ -37,8 +54,8 @@ if(target!==chargerTarget||!valid){chargerTarget=target;chargerBase=null;charger
 const profile=$('charger-profile');profile.hidden=!target;profile.textContent=target?'· '+fmt('{value} {unit}',{value:j.nominal_voltage,unit:'V'}):'';
 if(valid&&!chargerDirty&&!active){for(const p of voltages)$(p.key).value=p.value.toFixed(2);chargerBase=j.parameters}
 for(const p of voltages){
-$('read-'+p.key).textContent=p.value===null?'Unknown':fmt(p.verified?'{value} {unit} � readback verified':'{value} {unit}',{value:p.value.toFixed(2),unit:'V'});
-if(p.supported){$(p.key).min=p.minimum;$(p.key).max=p.maximum;$(p.key).step=p.step;$('range-'+p.key).textContent=fmt('{minimum}�{maximum} {unit}',{minimum:p.minimum,maximum:p.maximum,unit:'V'})}else $('range-'+p.key).textContent='Range unavailable';$(p.key).disabled=chargerSending||active||!j.available||!valid}
+$('read-'+p.key).textContent=p.value===null?'Unknown':fmt(p.verified?'{value} {unit} · readback verified':'{value} {unit}',{value:p.value.toFixed(2),unit:'V'});
+if(p.supported){$(p.key).min=p.minimum;$(p.key).max=p.maximum;$(p.key).step=p.step;$('range-'+p.key).textContent=fmt('{minimum}–{maximum} {unit}',{minimum:p.minimum,maximum:p.maximum,unit:'V'})}else $('range-'+p.key).textContent='Range unavailable';$(p.key).disabled=chargerSending||active||!j.available||!valid}
 $('charger-save').disabled=busy||chargerSending||active||!j.available||!valid||!chargerBase;$('charger-read').disabled=busy||chargerSending||active;
 $('charger-availability').textContent=t(j.reason);if(Date.now()>chargerFeedbackUntil){$('charger-feedback').textContent=j.saving&&j.changes?fmt('{message} ({confirmed}/{total} changes read back)',{message:t(j.message),confirmed:j.confirmed,total:j.changes}):t(j.message);$('charger-feedback').className=j.state==='failed'?'error':''}}
 async function pollCharger(){if(chargerPolling)return;chargerPolling=true;try{const r=await fetch('/api/charger',{cache:'no-store'});if(!r.ok)throw Error('Charger settings unavailable');chargerDisplay(await r.json())}catch(e){$('charger-availability').textContent=e.message;$('charger-save').disabled=true;$('charger-read').disabled=true;for(const k of voltageKeys)$(k).disabled=true}finally{chargerPolling=false}}

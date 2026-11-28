@@ -947,6 +947,49 @@ bool listener_charger_read(char *why, size_t cap) {
     return ok;
 }
 
+// Persist the ESS ceiling before queuing the verified inverter change, so closing
+// the browser cannot interrupt the save and a bus failure still leaves ESS bounded.
+bool listener_charge_power(int watts, int &amps, int64_t &job, char *why, size_t cap) {
+    charger::Change change{};
+    charger::View initial;
+    if (watts >= 0) {
+        xSemaphoreTake(state_lock, portMAX_DELAY);
+        const auto now = esp_timer_get_time();
+        initial = requester.charger_view(now);
+        const auto &reading = decoder.state().bat_v;
+        const float volts = reading.t >= requester.controls_invalidated_at() && reading.t <= now && fresh(reading, now, POWER_FRESH_US)
+            ? reading.v : NAN;
+        xSemaphoreGive(state_lock);
+        if (!charger::power_change(initial, watts, volts, change, why, cap)) return false;
+    }
+    auto settings = ess_settings;
+    settings.max_charge_w = watts;
+    if (prefs.putBytes("settings", &settings, ESS_SETTINGS_BYTES) != ESS_SETTINGS_BYTES) {
+        snprintf(why, cap, "Charging power could not be saved");
+        return false;
+    }
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    ess_settings.max_charge_w = watts;
+    decide_now = true;
+    bool ok = true;
+    if (watts >= 0) {
+        const auto now = esp_timer_get_time();
+        const auto current = requester.charger_view(now);
+        ok = current.status.product_id == initial.status.product_id &&
+             current.status.firmware == initial.status.firmware &&
+             current.status.nominal_voltage == initial.status.nominal_voltage;
+        if (ok) ok = requester.set_charger(now, change, why, cap);
+        if (ok) {
+            job = now;
+            amps = change.raw[charger::CURRENT];
+        } else {
+            snprintf(why, cap, "ESS power saved. Inverter current unconfirmed. Retry when ready.");
+        }
+    }
+    xSemaphoreGive(state_lock);
+    return ok;
+}
+
 bool listener_charger_set(const charger::Change &change, char *why, size_t cap) {
     xSemaphoreTake(state_lock, portMAX_DELAY);
     bool ok = requester.set_charger(esp_timer_get_time(), change, why, cap);

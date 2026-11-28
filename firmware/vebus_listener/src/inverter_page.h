@@ -42,9 +42,13 @@ function bindEssLimit(form,initialSettings){
         const value=input.value===''?-1:Math.round(input.valueAsNumber*scale);
         input.disabled=button.disabled=true;
         try{
-            const response=await fetch('/api/ess',{method:'POST',body:new URLSearchParams({[key]:value})});
-            const result=await response.json();
-            if(!response.ok||!result.ok)throw Error(result.error||'Could not verify the save. Reload to check the settings.');
+            if(key==='max_charge'){
+                await saveChargePower(value,status);
+            }else{
+                const response=await fetch('/api/ess',{method:'POST',body:new URLSearchParams({[key]:value})});
+                const result=await response.json();
+                if(!response.ok||!result.ok)throw Error(result.error||'Could not verify the save. Reload to check the settings.');
+            }
             if((await readEssSettings())[key]!==value)throw Error('Could not verify the save. Reload to check the settings.');
             feedback(status,'Saved');
         }catch(error){feedback(status,error.message||'Could not verify the save. Reload to check the settings.',true)}

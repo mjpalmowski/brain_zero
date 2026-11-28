@@ -63,6 +63,26 @@ bool schema_ok(int i, const Parameter &p, Profile profile, uint8_t nominal_volta
     uint16_t minimum, maximum;
     return parameter_bounds(i, p, profile, nominal_voltage, minimum, maximum);
 }
+bool power_change(const View &view, int watts, float volts, Change &change, char *why, size_t cap) {
+    const auto &s = view.status;
+    if (!view.available) {
+        snprintf(why, cap, "%s", view.reason);
+        return false;
+    }
+    if (s.profile != Profile::CHARGER || !s.nominal_voltage || !isfinite(volts) ||
+        volts < s.nominal_voltage * 0.70f || volts > s.nominal_voltage * 1.4f) {
+        snprintf(why, cap, "Fresh inverter battery voltage required");
+        return false;
+    }
+    if (watts < 0 || watts > 5000) return false;
+    for (int i = 0; i < COUNT; ++i) {
+        change.raw[i] = change.expected[i] = s.parameter[i].raw;
+    }
+    change.raw[CURRENT] = static_cast<uint16_t>(ceil(watts / double(volts)));
+    uint8_t order[COUNT];
+    return plan(s.parameter, change, order, why, cap, Profile::CHARGER, s.nominal_voltage) >= 0;
+}
+
 bool parse(const char *current, const char *absorption, const char *floating, const char *base,
            Change &out, char *why, size_t cap) {
     auto fail = [&](const char *s) { if (cap) snprintf(why, cap, "%s", s); return false; };
@@ -159,6 +179,7 @@ size_t to_json(const View &v, char *out, size_t cap) {
         v.available ? "true" : "false", v.reason, stage_name(s.stage), s.saving ? "true" : "false", s.message,
         s.changes, s.writes, s.confirmations);
     if (s.nominal_voltage) add("%u", unsigned(s.nominal_voltage)); else add("null");
+    add(",\"job\":%lld", static_cast<long long>(s.started));
     add(",\"product_id\":");
     if (s.product_id) add("%u", unsigned(s.product_id)); else add("null");
     add(",\"firmware\":");

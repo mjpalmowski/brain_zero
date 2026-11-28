@@ -83,6 +83,7 @@ void listener_ess(web::EssView &out);            // main.cpp: the ESS settings a
 bool listener_inverter_command(const char *key, const char *value, char *why, size_t cap);
 void listener_charger(charger::View &out);
 bool listener_charger_read(char *why, size_t cap);
+bool listener_charge_power(int watts, int &amps, int64_t &job, char *why, size_t cap);
 bool listener_charger_set(const charger::Change &change, char *why, size_t cap);
 void listener_assist(charger::View &out);
 bool listener_assist_read(char *why, size_t cap);
@@ -713,6 +714,21 @@ void handle_charger_post(ControlExchange &io) {
     o.str(ok ? "Reading current settings before saving; wait for inverter readback" : why);
     o.add("}");
     io.send(ok ? 202 : 409, "application/json", json);
+}
+
+void handle_charge_power(ControlExchange &io) {
+    Fields fields(io);
+    long watts = 0;
+    int amps = -1;
+    int64_t job = -1;
+    char why[160] = "Invalid charging power", json[256];
+    bool ok = io.args() == 1 && fields.get_long("watts", &watts, -1, ess::HARD_MAX_W) &&
+              listener_charge_power(int(watts), amps, job, why, sizeof why);
+    Out o(json, sizeof json);
+    o.add("{\"ok\":%s,\"amps\":%d,\"job\":%lld,\"error\":", tf(ok), amps, static_cast<long long>(job));
+    o.str(ok ? "" : why);
+    o.add("}");
+    io.send(ok ? (job < 0 ? 200 : 202) : 409, "application/json", json);
 }
 
 void handle_charger_read(ControlExchange &io) {
@@ -1949,6 +1965,7 @@ const ControlRoute CONTROL_ROUTES[] = {
     {"bms", handle_bms_get, handle_bms_post},
 #endif
     {"inverter", handle_inverter_get, handle_inverter_post},
+    {"charger/power", nullptr, handle_charge_power},
     {"charger", handle_charger_get, handle_charger_post},
     {"charger/read", nullptr, handle_charger_read},
     {"assist", handle_assist_get, handle_assist_post},

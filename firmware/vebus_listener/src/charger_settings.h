@@ -47,6 +47,7 @@ const char *stage_name(Stage stage);
 bool schema_ok(int index, const Parameter &p, Profile profile, uint8_t nominal_voltage = 0);
 // Parse the form's encoding. The connected device's descriptor and voltage class
 // establish the range in plan().
+bool power_change(const View &view, int watts, float battery_v, Change &change, char *why, size_t cap);
 bool parse(const char *current, const char *absorption, const char *floating, const char *base,
            Change &out, char *why, size_t cap);
 bool parse_assist(const char *enabled, const char *boost, const char *base, Change &out, char *why, size_t cap);

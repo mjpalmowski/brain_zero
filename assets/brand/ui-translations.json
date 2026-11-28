@@ -803,6 +803,7 @@
     "Saved charger settings confirmed by inverter readback",
     "Saved time zone",
     "Saving changed charger settings",
+    "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.",
     "Schedule grid setting storage failed",
     "Schedule storage failed",
     "Schedule {slot}. After reaching the target, supply loads from grid until End",
@@ -2766,7 +2767,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · teruglees geverifieer",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "Wanneer jy watt stoor, word die omskakelaar se laaistroom volgens die batteryspanning ingestel. As jy die veld leegmaak, word slegs die ESS-kraglimiet verwyder."
     },
     "cs": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -4150,7 +4152,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · zpětně ověřeno",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "Uložením výkonu ve wattech se také nastaví nabíjecí proud měniče podle napětí baterie. Vymazáním pole se odstraní pouze omezení výkonu ESS."
     },
     "da": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -5534,7 +5537,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · tilbagelæsning bekræftet",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "Når du gemmer effekten i watt, indstilles inverterens ladestrøm også ud fra batterispændingen. Et tomt felt fjerner kun ESS-effektgrænsen."
     },
     "de": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" Stroke-dasharray=\"0 100\"/>",
@@ -6918,7 +6922,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · Rücklesung verifiziert",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "Beim Speichern der Leistung in Watt wird auch der Ladestrom des Wechselrichters anhand der Batteriespannung eingestellt. Ein leeres Feld hebt nur die ESS-Leistungsbegrenzung auf."
     },
     "es": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" trazo-dasharray=\"0 100\"/>",
@@ -8302,7 +8307,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · lectura verificada",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "Al guardar la potencia en vatios, también se ajusta la corriente de carga del inversor según la tensión de la batería. Al borrar el campo solo se elimina el límite de potencia del ESS."
     },
     "fr": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" Stroke-dasharray=\"0 100\"/>",
@@ -9686,7 +9692,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · relecture vérifiée",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "Enregistrer la puissance en watts règle aussi le courant de charge du convertisseur en fonction de la tension de la batterie. Effacer le champ supprime uniquement la limite de puissance de l’ESS."
     },
     "it": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" ictus-dasharray=\"0 100\"/>",
@@ -11070,7 +11077,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · rilettura verificata",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "Salvando la potenza in watt si imposta anche la corrente di carica dell’inverter in base alla tensione della batteria. Svuotando il campo si elimina solo il limite di potenza ESS."
     },
     "ja": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" ストローク-dasharray=\"0 100\"/>",
@@ -12454,7 +12462,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · リードバック検証済み",
       "{value} · {status}": "{value}・{status}",
-      "{value} · {status} · {age}": "{value}・{status}・{age}"
+      "{value} · {status} · {age}": "{value}・{status}・{age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "電力（W）を保存すると、バッテリー電圧に基づいてインバーターの充電電流も設定されます。空欄で保存すると、ESS の電力制限だけが解除されます。"
     },
     "nl": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength = \"100\" stroke-dasharray = \"0 100\"/>",
@@ -13838,7 +13847,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · teruglezen geverifieerd",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "Bij het opslaan van het vermogen in watt wordt ook de laadstroom van de omvormer ingesteld op basis van de accuspanning. Een leeg veld verwijdert alleen de ESS-vermogenslimiet."
     },
     "pl": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" udar-dasharray=\"0 100\"/>",
@@ -15222,7 +15232,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · odczyt zweryfikowany",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "Zapisanie mocy w watach ustawia również prąd ładowania falownika na podstawie napięcia akumulatora. Wyczyszczenie pola usuwa tylko limit mocy ESS."
     },
     "pt": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" acidente vascular cerebral-dasharray=\"0 100\"/>",
@@ -16606,7 +16617,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · leitura verificada",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "Ao guardar a potência em watts, a corrente de carga do inversor também é definida com base na tensão da bateria. Limpar o campo remove apenas o limite de potência do ESS."
     },
     "ru": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\"stroke-dasharray=\"0 100\"/>",
@@ -17990,7 +18002,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · обратная связь проверена",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "При сохранении мощности в ваттах ток заряда инвертора также задаётся по напряжению аккумулятора. Очистка поля снимает только ограничение мощности ESS."
     },
     "ro": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -19374,7 +19387,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · readback verificat",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "Salvarea puterii în wați setează și curentul de încărcare al invertorului în funcție de tensiunea bateriei. Golirea câmpului elimină doar limita de putere ESS."
     },
     "sv": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -20758,7 +20772,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · återläsning verifierad",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "När du sparar effekten i watt ställs även växelriktarens laddström in utifrån batterispänningen. Ett tomt fält tar bara bort effektgränsen för ESS."
     },
     "th": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dashharray=\"0 100\"/>",
@@ -22142,7 +22157,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · ยืนยันการอ่านกลับแล้ว",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "เมื่อบันทึกกำลังไฟเป็นวัตต์ ระบบจะตั้งค่ากระแสชาร์จของอินเวอร์เตอร์ตามแรงดันแบตเตอรี่ด้วย การล้างช่องนี้จะยกเลิกเฉพาะขีดจำกัดกำลังไฟของ ESS"
     },
     "tr": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength = \"100\" vuruş-dasharray = \"0 100\"/>",
@@ -23526,7 +23542,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · tekrar okuma doğrulandı",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "Watt cinsinden gücü kaydettiğinizde akü gerilimine göre invertörün şarj akımı da ayarlanır. Alanı boşaltmak yalnızca ESS güç sınırını kaldırır."
     },
     "uk": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -24910,7 +24927,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · повторне читання перевірено",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "Під час збереження потужності у ватах струм заряджання інвертора також встановлюється за напругою акумулятора. Очищення поля знімає лише обмеження потужності ESS."
     },
     "zh_CN": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "“pathLength =“100”行程dasharray =“0 100”/>",
@@ -26294,7 +26312,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · 回读已验证",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "保存以瓦为单位的功率时，也会根据电池电压设置逆变器的充电电流。清空此栏只会取消 ESS 功率限制。"
     },
     "ar": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength = \"100\" السكتة الدماغية-dasharray = \"0 100\"/>",
@@ -27678,7 +27697,8 @@
       "{value} {unit}": "{value} {unit}",
       "{value} {unit} · readback verified": "{value} {unit} · تم التحقق من القراءة",
       "{value} · {status}": "{value} · {status}",
-      "{value} · {status} · {age}": "{value} · {status} · {age}"
+      "{value} · {status} · {age}": "{value} · {status} · {age}",
+      "Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.": "يؤدي حفظ القدرة بالواط أيضًا إلى ضبط تيار شحن العاكس بناءً على جهد البطارية. يؤدي إفراغ الحقل إلى إزالة حد قدرة ESS فقط."
     }
   },
   "source": "Venus OS nomenclature from venus-language-terms.json, with project terms and reviewed machine-assisted interface translations."
