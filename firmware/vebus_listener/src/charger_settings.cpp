@@ -63,22 +63,43 @@ bool schema_ok(int i, const Parameter &p, Profile profile, uint8_t nominal_volta
     uint16_t minimum, maximum;
     return parameter_bounds(i, p, profile, nominal_voltage, minimum, maximum);
 }
+// VE.Bus reports the battery voltage in hundredths of a volt. Integer arithmetic
+// keeps the advertised maximum and the rounded-up current consistent at the boundary.
+static int charge_centivolts(const View &view, float volts) {
+    const int nominal = view.status.nominal_voltage;
+    if (!view.available || view.status.profile != Profile::CHARGER || !nominal || !isfinite(volts) ||
+        volts < nominal * 0.70f || volts > nominal * 1.4f) return 0;
+    return int(lroundf(volts * 100));
+}
+
+static int max_charge_w(const View &view, int cv) {
+    uint16_t low, high;
+    const auto &s = view.status;
+    if (!cv || !parameter_bounds(CURRENT, s.parameter[CURRENT], s.profile, s.nominal_voltage, low, high)) return -1;
+    const int watts = high * cv / 100;
+    constexpr int charger_page_ceiling_w = 3500;
+    return watts < charger_page_ceiling_w ? watts : charger_page_ceiling_w;
+}
+
 bool power_change(const View &view, int watts, float volts, Change &change, char *why, size_t cap) {
     const auto &s = view.status;
     if (!view.available) {
         snprintf(why, cap, "%s", view.reason);
         return false;
     }
-    if (s.profile != Profile::CHARGER || !s.nominal_voltage || !isfinite(volts) ||
-        volts < s.nominal_voltage * 0.70f || volts > s.nominal_voltage * 1.4f) {
+    const int cv = charge_centivolts(view, volts);
+    if (!cv) {
         snprintf(why, cap, "Fresh inverter battery voltage required");
         return false;
     }
-    if (watts < 0 || watts > 5000) return false;
+    if (watts < 0 || watts > max_charge_w(view, cv)) {
+        snprintf(why, cap, "A requested value is outside the inverter's supported range");
+        return false;
+    }
     for (int i = 0; i < COUNT; ++i) {
         change.raw[i] = change.expected[i] = s.parameter[i].raw;
     }
-    change.raw[CURRENT] = static_cast<uint16_t>(ceil(watts / double(volts)));
+    change.raw[CURRENT] = static_cast<uint16_t>((watts * 100 + cv - 1) / cv);
     uint8_t order[COUNT];
     return plan(s.parameter, change, order, why, cap, Profile::CHARGER, s.nominal_voltage) >= 0;
 }
@@ -179,6 +200,11 @@ size_t to_json(const View &v, char *out, size_t cap) {
         v.available ? "true" : "false", v.reason, stage_name(s.stage), s.saving ? "true" : "false", s.message,
         s.changes, s.writes, s.confirmations);
     if (s.nominal_voltage) add("%u", unsigned(s.nominal_voltage)); else add("null");
+    if (!assist) {
+        const int maximum = max_charge_w(v, charge_centivolts(v, v.battery_v));
+        if (maximum >= 0) add(",\"max_power_w\":%d", maximum);
+        else add(",\"max_power_w\":null");
+    }
     add(",\"job\":%lld", static_cast<long long>(s.started));
     add(",\"product_id\":");
     if (s.product_id) add("%u", unsigned(s.product_id)); else add("null");

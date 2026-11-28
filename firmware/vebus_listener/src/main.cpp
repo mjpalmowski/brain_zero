@@ -936,7 +936,11 @@ bool listener_inverter_command(const char *key, const char *value, char *why, si
 
 void listener_charger(charger::View &v) {
     xSemaphoreTake(state_lock, portMAX_DELAY);
-    v = requester.charger_view(esp_timer_get_time());
+    const auto now = esp_timer_get_time();
+    v = requester.charger_view(now);
+    const auto &reading = decoder.state().bat_v;
+    if (reading.t >= requester.controls_invalidated_at() && reading.t <= now && fresh(reading, now, POWER_FRESH_US))
+        v.battery_v = reading.v;
     xSemaphoreGive(state_lock);
 }
 
@@ -953,14 +957,8 @@ bool listener_charge_power(int watts, int &amps, int64_t &job, char *why, size_t
     charger::Change change{};
     charger::View initial;
     if (watts >= 0) {
-        xSemaphoreTake(state_lock, portMAX_DELAY);
-        const auto now = esp_timer_get_time();
-        initial = requester.charger_view(now);
-        const auto &reading = decoder.state().bat_v;
-        const float volts = reading.t >= requester.controls_invalidated_at() && reading.t <= now && fresh(reading, now, POWER_FRESH_US)
-            ? reading.v : NAN;
-        xSemaphoreGive(state_lock);
-        if (!charger::power_change(initial, watts, volts, change, why, cap)) return false;
+        listener_charger(initial);
+        if (!charger::power_change(initial, watts, initial.battery_v, change, why, cap)) return false;
     }
     auto settings = ess_settings;
     settings.max_charge_w = watts;

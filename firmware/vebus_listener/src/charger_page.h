@@ -9,7 +9,8 @@ R"HTML(
 <header><h1>Charger</h1></header>
 <main><p id="availability" class="muted" role="status">Connecting…</p>
 <section><form id="charge-power-form" data-setting="max_charge"><h2><label for="charge-power">Maximum battery charging power (W)</label></h2>
-<div class="row"><input id="charge-power" type="number" min="0" max="5000" step="1" placeholder="—" aria-describedby="charge-power-help" disabled><span>W</span><button id="charge-power-save" disabled>Save</button></div>
+<div class="row"><input id="charge-power" type="number" min="0" step="1" placeholder="—" aria-describedby="charge-power-help charge-power-range" disabled><span>W</span><button id="charge-power-save" disabled>Save</button></div>
+<p class="muted" id="charge-power-range">Range unavailable</p>
 <p class="muted" id="charge-power-help">Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.</p><p id="charge-power-status" role="status" hidden></p></form></section>
 <section><form id="ess-limit-form" data-setting="charge_input_da"><h2><label for="ess-limit">Total AC input current limit (A)</label></h2>
 <div class="row"><input id="ess-limit" type="number" min="0" max="100" step="0.1" placeholder="—" aria-describedby="ess-limit-help" disabled><span>A</span><button id="ess-limit-save" disabled>Save</button></div>
@@ -28,7 +29,24 @@ R"HTML(
 </main><script src="/ui/operating.js"></script><script>
 const voltageKeys=['absorption_voltage','float_voltage'];let chargerState,chargerTarget='',chargerBase=null,chargerDirty=false,chargerSending=false,chargerAwaiting=false,chargerPolling=false,chargerFeedbackUntil=0;
 const chargerNames={absorption_voltage:'Absorption voltage',float_voltage:'Float voltage'};
+function showPowerRange(j){
+    const maximum=j?.max_power_w, input=$('charge-power');
+    if(Number.isInteger(maximum)&&maximum>=0){
+        input.max=maximum;
+        $('charge-power-range').textContent=fmt('Please enter {maximum} W or less.',{maximum});
+    }else{
+        input.removeAttribute('max');
+        $('charge-power-range').textContent=t('Range unavailable');
+    }
+    validatePowerInput();
+}
+function validatePowerInput(){
+    const input=$('charge-power');
+    input.setCustomValidity(input.validity.rangeOverflow ? $('charge-power-range').textContent : '');
+}
+$('charge-power').addEventListener('input',validatePowerInput);
 async function saveChargePower(watts,status){
+    if(watts>=0&&!$('charge-power').hasAttribute('max'))throw Error(t('Range unavailable'));
     const r=await fetch('/api/charger/power',{method:'POST',body:new URLSearchParams({watts})});
     const result=await r.json();
     if(!r.ok||!result.ok)throw Error(result.error);
@@ -45,7 +63,7 @@ async function saveChargePower(watts,status){
     }
     throw Error('Could not verify the save. Reload to check the settings.');
 }
-function chargerDisplay(j){chargerState=j;const active=['reading','writing','verifying'].includes(j.state);
+function chargerDisplay(j){showPowerRange(j);chargerState=j;const active=['reading','writing','verifying'].includes(j.state);
 if(chargerAwaiting&&!active&&(j.state==='done'||j.state==='failed')){chargerAwaiting=false;if(j.state==='done')chargerDirty=false}
 const target=j.nominal_voltage?`${j.product_id}/${j.firmware}/${j.nominal_voltage}`:'';
 const voltages=j.parameters.filter(p=>voltageKeys.includes(p.key));
@@ -58,7 +76,7 @@ $('read-'+p.key).textContent=p.value===null?'Unknown':fmt(p.verified?'{value} {u
 if(p.supported){$(p.key).min=p.minimum;$(p.key).max=p.maximum;$(p.key).step=p.step;$('range-'+p.key).textContent=fmt('{minimum}–{maximum} {unit}',{minimum:p.minimum,maximum:p.maximum,unit:'V'})}else $('range-'+p.key).textContent='Range unavailable';$(p.key).disabled=chargerSending||active||!j.available||!valid}
 $('charger-save').disabled=busy||chargerSending||active||!j.available||!valid||!chargerBase;$('charger-read').disabled=busy||chargerSending||active;
 $('charger-availability').textContent=t(j.reason);if(Date.now()>chargerFeedbackUntil){$('charger-feedback').textContent=j.saving&&j.changes?fmt('{message} ({confirmed}/{total} changes read back)',{message:t(j.message),confirmed:j.confirmed,total:j.changes}):t(j.message);$('charger-feedback').className=j.state==='failed'?'error':''}}
-async function pollCharger(){if(chargerPolling)return;chargerPolling=true;try{const r=await fetch('/api/charger',{cache:'no-store'});if(!r.ok)throw Error('Charger settings unavailable');chargerDisplay(await r.json())}catch(e){$('charger-availability').textContent=e.message;$('charger-save').disabled=true;$('charger-read').disabled=true;for(const k of voltageKeys)$(k).disabled=true}finally{chargerPolling=false}}
+async function pollCharger(){if(chargerPolling)return;chargerPolling=true;try{const r=await fetch('/api/charger',{cache:'no-store'});if(!r.ok)throw Error('Charger settings unavailable');chargerDisplay(await r.json())}catch(e){showPowerRange(null);$('charger-availability').textContent=e.message;$('charger-save').disabled=true;$('charger-read').disabled=true;for(const k of voltageKeys)$(k).disabled=true}finally{chargerPolling=false}}
 async function postCharger(path,body){chargerSending=true;$('charger-save').disabled=$('charger-read').disabled=true;try{const r=await fetch(path,{method:'POST',body});const j=await r.json();$('charger-feedback').textContent=j.message||j.error;$('charger-feedback').className=r.ok?'':'error';chargerFeedbackUntil=Date.now()+1500;if(r.ok)chargerAwaiting=true}catch(e){$('charger-feedback').textContent='Connection lost; read from inverter before retrying';chargerFeedbackUntil=Date.now()+5000}finally{chargerSending=false;await pollCharger()}}
 for(const k of voltageKeys)$(k).addEventListener('input',()=>chargerDirty=true);
 $('charger-form').onsubmit=e=>{e.preventDefault();if(!chargerState?.available||!chargerBase)return;const a=Number($('absorption_voltage').value),f=Number($('float_voltage').value);if(f>a){$('charger-feedback').textContent='Float voltage must not exceed absorption voltage';chargerFeedbackUntil=Date.now()+4000;return}
@@ -77,7 +95,7 @@ for(const k of ['equalize','stop_equalize_absorption','stop_equalize_float'])$(k
 document.addEventListener('DOMContentLoaded',()=>{
     const panel=$('charger-panel');let due=0;
     function pollSettings(){
-        if(!document.hidden && (chargerAwaiting || (panel.open && (Date.now()>=due || ['reading','writing','verifying'].includes(chargerState?.state))))){
+        if(!document.hidden && (Date.now()>=due || chargerAwaiting || (panel.open && ['reading','writing','verifying'].includes(chargerState?.state)))){
             due=Date.now()+15000;pollCharger();
         }
     }

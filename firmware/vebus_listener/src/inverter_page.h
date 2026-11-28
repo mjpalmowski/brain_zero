@@ -32,7 +32,7 @@ function bindEssLimit(form,initialSettings){
     const key=form.dataset.setting, scale=key==='charge_input_da'?10:1;
     initialSettings.then(settings=>{
         const value=settings[key];
-        if(!Number.isInteger(value)||value < -1||value > Number(input.max)*scale)throw Error();
+        if(!Number.isInteger(value)||value < -1||value > (key==='max_charge'?5000:Number(input.max)*scale))throw Error();
         input.value=value<0?'':value/scale;
         input.disabled=button.disabled=false;
     }).catch(()=>feedback(status,'Controller unavailable',true));

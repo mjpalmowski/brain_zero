@@ -39,6 +39,7 @@ struct View {
     Status status;
     bool available = false;
     int64_t now = 0;
+    float battery_v = 0;
     char reason[128] = "Waiting for charger settings";
 };
 uint8_t setting_id(int index, Profile profile = Profile::CHARGER);

@@ -22,6 +22,13 @@ int main(){
     assert(!charger::power_change(v,5000,52.70f,c,why,sizeof why));
     assert(!charger::power_change(v,3000,NAN,c,why,sizeof why));
     assert(!charger::power_change(v,3000,12,c,why,sizeof why));
+    assert(charger::power_change(v,3500,53.3f,c,why,sizeof why) && c.raw[0]==66);
+    assert(!charger::power_change(v,3501,53.3f,c,why,sizeof why));
+    assert(charger::power_change(v,3360,48.0f,c,why,sizeof why) && c.raw[0]==70);
+    assert(!charger::power_change(v,3361,48.0f,c,why,sizeof why));
+    p[0].maximum=35;
+    assert(charger::power_change(v,1865,53.3f,c,why,sizeof why) && c.raw[0]==35);
+    assert(!charger::power_change(v,1866,53.3f,c,why,sizeof why));
     p[0].access=1;
     assert(!charger::power_change(v,3000,52.70f,c,why,sizeof why));
 }
