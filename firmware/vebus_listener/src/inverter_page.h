@@ -23,7 +23,7 @@ function feedback(id,message,failed=false){const el=$(id);el.hidden=!message;el.
 async function refresh(){if(refreshing)return;refreshing=true;try{const r=await fetch('/api/inverter',{cache:'no-store'});if(!r.ok)throw Error('Inverter status unavailable');state=await r.json();paintOperating(state);
 $('availability').textContent=t(state.reason);
 if(feedbackId && Date.now()>feedbackUntil)feedback(feedbackId,state.command.state==='idle'?'':state.command.message,state.command.state==='failed');
-}catch(e){if(typeof acDisplay==='function')acDisplay(null);if(typeof showPowerAssist==='function')showPowerAssist(false);const relay=$('aux-relay');if(relay)relay.textContent=t('Unknown');$('availability').textContent=fmt('Connection lost. {reason}',{reason:t(e.message)});document.querySelectorAll('main button:not(form[data-setting] button)').forEach(b=>b.disabled=true)}finally{refreshing=false}}
+}catch(e){if(typeof acDisplay==='function')acDisplay(null);if(typeof pvDisplay==='function')pvDisplay(null);if(typeof showPowerAssist==='function')showPowerAssist(false);const relay=$('aux-relay');if(relay)relay.textContent=t('Unknown');$('availability').textContent=fmt('Connection lost. {reason}',{reason:t(e.message)});document.querySelectorAll('main button:not(form[data-setting] button)').forEach(b=>b.disabled=true)}finally{refreshing=false}}
 async function command(key,value,target='feedback'){busy=true;feedbackId=target;document.querySelectorAll('main button:not(form[data-setting] button)').forEach(b=>b.disabled=true);try{const r=await fetch('/api/inverter',{method:'POST',body:new URLSearchParams({[key]:value})});const j=await r.json();feedback(target,j.message||j.error,!r.ok);feedbackUntil=Date.now()+2000}catch(e){feedback(target,e.message,true);feedbackUntil=Date.now()+5000}finally{busy=false;await refresh()}}
 async function readEssSettings(){
     const response=await fetch('/api/ess',{cache:'no-store'});
@@ -101,7 +101,7 @@ R"HTML(
 <form id="assist-form"><div class="row"><label><input id="power-assist" type="checkbox" style="width:18px" disabled>PowerAssist enabled<br><output id="assist-enabled-read">Unknown</output></label></div>
 <div class="row"><label for="assist-boost">Assist current boost factor<br><output id="assist-boost-read">Unknown</output></label><input id="assist-boost" type="number" min="0.25" max="3.5" step="0.0625" disabled required></div>
 <div class="row"><button id="assist-save" disabled>Save PowerAssist settings</button><button id="assist-read" type="button">Read from inverter</button></div></form><p id="assist-feedback" role="status" aria-live="polite">Read the settings to edit them.</p></details></section>
-<section><details id="pv-panel"><summary>Temporarily disable AC PV <small id="pv-status" class="muted" role="status">Waiting for readback…</small></summary><p class="muted">Confirmed Ignore AC operation only. Raises AC-out to about 53 Hz, affecting every connected appliance. Restores automatically on timeout, reconnection, charging or a protection event. Readback confirms the inverter flag; solar restart may take longer.</p><p id="pv-blocked" class="muted" hidden></p><div class="row"><button id="pv-disable" disabled>Disable AC PV</button><button id="pv-restore" disabled>Restore PV now</button></div><form id="pv-settings"><div class="row"><label>Restore after (seconds)<input id="pv-seconds" type="number" min="10" max="300" step="1" required></label><button id="pv-save" disabled>Save duration</button></div></form><p id="pv-feedback" role="status"></p></details></section>
+<section id="pv-section" hidden><details id="pv-panel"><summary>Temporarily disable AC PV <small id="pv-status" class="muted" role="status">Waiting for readback…</small></summary><p class="muted">Confirmed Ignore AC operation only. Raises AC-out to about 53 Hz, affecting every connected appliance. Restores automatically on timeout, reconnection, charging or a protection event. Readback confirms the inverter flag; solar restart may take longer.</p><p id="pv-blocked" class="muted" hidden></p><div class="row"><button id="pv-disable" hidden disabled>Disable AC PV</button><button id="pv-restore" hidden disabled>Restore PV now</button></div><form id="pv-settings"><div class="row"><label>Restore after (seconds)<input id="pv-seconds" type="number" min="10" max="300" step="1" required></label><button id="pv-save" disabled>Save duration</button></div></form><p id="pv-feedback" role="status"></p></details></section>
 <section><details><summary>VE.Bus maintenance</summary><div class="row"><button id="redetect_vebus" type="button">Redetect VE.Bus system</button><button id="restart_vebus" type="button">Restart VE.Bus system</button><button id="restart-controller" type="button">Restart brain_zero controller</button></div><p class="muted">Restarting VE.Bus interrupts the inverter's AC output. Restarting brain_zero briefly pauses local control. Redetection runs device discovery again.</p><p id="maintenance-feedback" role="status" aria-live="polite" hidden></p><p id="restart-feedback" role="status" aria-live="polite" hidden></p></details></section>
 <footer>For VE.Bus health, fault reports and detailed readback, open <a href="/diagnostics">Diagnostics</a>.</footer>
 </main><script src="/ui/operating.js"></script><script>
@@ -215,12 +215,68 @@ $('ac-settings').onsubmit=e=>{
     e.preventDefault();
     acPost($('ac-save'),true,Object.fromEntries(Object.entries(acFields).map(([key,input])=>[key,input.value])));
 };
-let pvPending=null,pvData,pvBusy=false,pvDirty=false,pvBase;
-function pvDisplay(j){if(!j)return;pvData=j;const phase={disabled:'PV restriction confirmed',enabled:'PV restriction cleared',disabling:'Disabling PV',restoring:'Restoring PV',unavailable:'PV control unavailable',initializing:'Waiting for PV readback'};$('pv-status').textContent=[t(phase[j.phase]),j.requested?fmt('{seconds}s remaining',{seconds:j.remaining_s}):''].filter(Boolean).join(' · ');const detail=j.transport?.error||(!j.requested&&!j.can_enable?j.blocked:'');$('pv-blocked').textContent=t(detail);$('pv-blocked').hidden=!detail;if(pvPending!==null&&j.transport?.verified&&j.disabled===pvPending){$('pv-feedback').textContent='';pvPending=null}if(!pvDirty){$('pv-seconds').value=j.settings.seconds;pvBase=j.revision}$('pv-disable').disabled=pvBusy||pvDirty||!j.can_enable;$('pv-restore').disabled=pvBusy;$('pv-save').disabled=pvBusy||!pvDirty;}
-$('pv-seconds').oninput=()=>{pvDirty=true;if(pvData)pvDisplay(pvData)};
-async function pvPost(settings,fields){if(pvBusy||!pvData)return;pvBusy=true;pvDisplay(pvData);try{const r=await fetch('/api/pv-disable'+(settings?'/settings':''),{method:'POST',body:new URLSearchParams({...fields,base:settings?pvBase:pvData.revision})});const j=await r.json();$('pv-feedback').textContent=j.message||j.error;pvPending=r.ok&&!settings?!!fields.disable:null;if(r.ok&&settings)pvDirty=false}catch(e){$('pv-feedback').textContent='Outcome unknown; check readback before retrying'}finally{pvBusy=false;await refresh();if(state)pvDisplay(state.pv_disable)}}
-$('pv-disable').onclick=()=>{if(confirm(fmt('Raise AC-out to about 53 Hz for up to {seconds} seconds? This stops compatible solar and affects connected appliances.',{seconds:pvData.settings.seconds})))pvPost(false,{disable:1})};
-$('pv-restore').onclick=()=>pvPost(false,{disable:0});$('pv-settings').onsubmit=e=>{e.preventDefault();pvPost(true,{seconds:$('pv-seconds').value})};
+let pvData=null,pvBusy=false,pvDirty=false,pvBase,pvExpiry;
+function pvDisplay(j){
+    if(pvBusy)return;
+    clearTimeout(pvExpiry);
+    pvData=j||null;
+    if(j)pvExpiry=setTimeout(()=>pvDisplay(null),5000);
+    pvRender();
+}
+function pvRender(){
+    const j=pvData;
+    const start=j?.can_enable===true;
+    const restore=j?.requested===true || (j?.transport?.supported===true && j.disabled===true);
+    const section=$('pv-section');
+    section.hidden=!start&&!restore;
+    if(section.hidden){
+        $('pv-panel').open=false;
+        pvDirty=false;
+        $('pv-feedback').textContent='';
+    }
+    $('pv-disable').hidden=!start;
+    $('pv-restore').hidden=!restore;
+    $('pv-settings').hidden=!start;
+    $('pv-disable').disabled=!start||pvDirty;
+    $('pv-restore').disabled=!restore;
+    if(section.hidden)return;
+    const phases={disabled:'PV restriction confirmed',enabled:'PV restriction cleared',disabling:'Disabling PV',restoring:'Restoring PV',unavailable:'PV control unavailable',initializing:'Waiting for PV readback'};
+    $('pv-status').textContent=[t(phases[j.phase]),j.requested?fmt('{seconds}s remaining',{seconds:j.remaining_s}):''].filter(Boolean).join(' · ');
+    $('pv-blocked').textContent=t(j.transport.error);$('pv-blocked').hidden=!j.transport.error;
+    if(!start || pvBase!==j.revision)pvDirty=false;
+    if(!pvDirty){$('pv-seconds').value=j.settings.seconds;pvBase=j.revision}
+    $('pv-disable').disabled=!start||pvDirty;
+    $('pv-save').hidden=!pvDirty;
+    $('pv-save').disabled=!start||!pvDirty||!$('pv-seconds').validity.valid;
+}
+$('pv-seconds').oninput=()=>{
+    if(!pvData)return;
+    pvDirty=$('pv-seconds').valueAsNumber!==pvData.settings.seconds;
+    pvRender();
+};
+async function pvPost(button,settings,fields){
+    if(pvBusy||!pvData||$('pv-section').hidden||button.hidden||button.disabled)return;
+    const base=settings?pvBase:pvData.revision;
+    pvBusy=true;clearTimeout(pvExpiry);
+    for(const id of ['pv-disable','pv-restore','pv-save','pv-seconds'])$(id).disabled=true;
+    try{
+        const r=await fetch('/api/pv-disable'+(settings?'/settings':''),{method:'POST',body:new URLSearchParams({...fields,base})});
+        const j=await r.json();
+        $('pv-feedback').textContent=r.ok&&!settings?'':t(j.message||j.error);
+        if(r.ok&&settings)pvDirty=false;
+    }catch(e){$('pv-feedback').textContent=t('Outcome unknown; check readback before retrying')}
+    finally{
+        pvData=null;pvBusy=false;$('pv-seconds').disabled=false;
+        await refresh();
+    }
+}
+$('pv-disable').onclick=()=>{
+    if(pvData?.can_enable && confirm(fmt('Raise AC-out to about 53 Hz for up to {seconds} seconds? This stops compatible solar and affects connected appliances.',{seconds:pvData.settings.seconds})))
+        pvPost($('pv-disable'),false,{disable:1});
+};
+$('pv-restore').onclick=()=>pvPost($('pv-restore'),false,{disable:0});
+$('pv-settings').onsubmit=e=>{e.preventDefault();pvPost($('pv-save'),true,{seconds:$('pv-seconds').value})};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pvDisplay(null)});
 document.addEventListener('DOMContentLoaded',()=>{
     const panel=$('assist-panel');
     function sync(){if(!document.hidden && !$('assist-section').hidden && panel.open && !assistBusy)assistCached().then(assistDisplay).catch(e=>$('assist-feedback').textContent=t(e.message))}

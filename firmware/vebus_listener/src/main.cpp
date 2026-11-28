@@ -1028,7 +1028,9 @@ size_t listener_ac_input_json(char *out,size_t cap) {
 }
 size_t listener_pv_json(char *out,size_t cap){
     pvdisable::Runtime r;pvdisable::Wire w;
-    xSemaphoreTake(state_lock,portMAX_DELAY);r=pv_disable;w=requester.pv_wire();r.now=esp_timer_get_time();xSemaphoreGive(state_lock);
+    xSemaphoreTake(state_lock,portMAX_DELAY);r=pv_disable;w=requester.pv_wire();r.now=esp_timer_get_time();
+    r.can_enable = r.can_enable && !requester.firmware_gate(r.now) && w.ready(r.now);
+    xSemaphoreGive(state_lock);
     return pvdisable::to_json(r,w,out,cap);
 }
 bool listener_pv_request(bool disable,uint32_t base,char *why,size_t cap){
