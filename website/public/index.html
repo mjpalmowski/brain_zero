@@ -64,12 +64,18 @@
         <thead><tr><th scope="col">MultiPlus-II model</th><th scope="col">Firmware</th><th scope="col">Verification</th></tr></thead>
         <tbody>
           <tr><th scope="row">48/5000/70-50</th><td><code>2623563</code></td><td>Verified on hardware</td></tr>
-          <tr><th scope="row">48/5000/70-50</th><td><code>2623556</code></td><td>ESS replay only</td></tr>
+          <tr><th scope="row">48/5000/70-50</th><td><code>2623570</code></td><td>ESS verified on hardware. Three charger settings tested in simulation with preview .19.</td></tr>
+          <tr><th scope="row">48/5000/70-50</th><td><code>2623498</code>, <code>2623552</code>, <code>2623556</code>, <code>2623558</code></td><td>Preview .19 · ESS and three charger settings tested in simulation</td></tr>
           <tr><th scope="row">48/3000/35-32</th><td><code>2629556</code></td><td>Simulator tested</td></tr>
+          <tr><th scope="row">48/3000/35-2x32</th><td><code>2628459</code></td><td>ESS, settings and Assistant changes tested in simulation</td></tr>
+          <tr><th scope="row">48/3000/35-32</th><td><code>2629551</code>, <code>2629552</code>, <code>2629558</code>, <code>2699502</code>, <code>2699508</code>, <code>2699552</code>, <code>2699562</code></td><td>Preview .19 · ESS and three charger settings tested in simulation</td></tr>
           <tr><th scope="row">24/3000/70-32</th><td><code>2611552</code></td><td>Simulator tested</td></tr>
           <tr><th scope="row">48/4k5/55-32</th><td><code>2601560</code></td><td>Simulator tested</td></tr>
+          <tr><th scope="row">24/5000/120-50</th><td><code>2615498</code></td><td>Preview .19 · ESS and three charger settings tested in simulation</td></tr>
+          <tr><th scope="row">48/10000/140-100</th><td><code>2627508</code></td><td>Preview .19 · ESS and three charger settings tested in simulation</td></tr>
         </tbody>
       </table>
+      <p class="compatibility-help">Development firmware <strong>20261128.19</strong> adds settings-file changes for absorption voltage, float voltage and maximum charge current on the indicated revisions. Each change is checked against the limits read from your inverter. ESS requires an active ESS Assistant.</p>
       <div class="compatibility-contribute">
         <p><strong>Inverter/firmware not supported?</strong> Submit your inverter data from inside brain_zero and we’ll work on adding support.</p>
         <p class="compatibility-help">In the brain_zero web app, open <strong>System → Inverter settings → Submit to developer</strong>. Your controller reads a sanitized compatibility profile and submits it directly.</p>

@@ -148,6 +148,7 @@ struct AssistantFixture {
     unsigned unit_queries = 0, version_queries = 0;
     uint8_t version_variant = 0, version_marker = 0, version_reserved = 0x1D;
     uint8_t unit_model = 0x2F, unit_role = 0;
+    bool assistants_disabled = false;
     size_t version_reply_size = 0;
 
     AssistantFixture() {
@@ -184,6 +185,7 @@ static uint8_t play_cycle(Requester &r, int64_t s, uint16_t flags, uint8_t *sent
             ++assistant->unit_queries;
             q[5] = assistant->unit_model;
             q[13] |= assistant->unit_role;
+            if (assistant->assistants_disabled) q[13] |= 0xF0;
             if (!assistant->standalone) q[6] = 2;
         }
         m = vebus::build_frame(0x83, 0x83, 0xFE, nr++, q, size, g, sizeof g);
@@ -459,14 +461,15 @@ static void test_48_3000_ess() {
     CHECK(r.ess_discovered_ram(now) == 131 && !r.ess_setpoint_ram() && r.ess_firmware_gate(now));
 }
 
-static void test_mp2_ess_profile(uint32_t firmware, uint8_t version_marker, uint8_t header) {
+static void test_mp2_ess_profile(uint32_t firmware, uint8_t version_marker, uint8_t header, bool charger_file_only = false) {
     constexpr int64_t start = 815000000;
     constexpr int cycles = 320;
     const uint8_t setpoint = header + 1, flags = header + 2;
-    enum class Case { Valid, WrongRevision, WrongVariant, ShortReply, WrongModel, MultiUnit, UnitRole, NoAssistant };
+    enum class Case { Valid, WrongRevision, WrongVariant, ShortReply, WrongModel, MultiUnit, UnitRole, NoAssistant, Disabled };
     const Case cases[] = {Case::Valid, Case::WrongRevision, Case::WrongVariant, Case::ShortReply,
-                          Case::WrongModel, Case::MultiUnit, Case::UnitRole, Case::NoAssistant};
+                          Case::WrongModel, Case::MultiUnit, Case::UnitRole, Case::NoAssistant, Case::Disabled};
     for (Case scenario : cases) {
+        if (scenario == Case::Disabled && !charger_file_only) continue;
         Requester r;
         AssistantFixture fixture;
         // Reproduce the RAM layout and reply variant from the isolated Venus test.
@@ -475,6 +478,7 @@ static void test_mp2_ess_profile(uint32_t firmware, uint8_t version_marker, uint
         if (scenario != Case::NoAssistant) fixture.ram[header] = 0x0052;
         fixture.ram[flags] = 0x3000;
         fixture.version_marker = version_marker;
+        fixture.assistants_disabled = scenario == Case::Disabled;
         if (scenario == Case::WrongVariant) fixture.version_variant = 1;
         if (scenario == Case::ShortReply) fixture.version_reply_size = 12;
         if (scenario == Case::WrongModel) fixture.unit_model = 0x02;
@@ -486,7 +490,7 @@ static void test_mp2_ess_profile(uint32_t firmware, uint8_t version_marker, uint
         hear_cycle(r, start - CYCLE);
         r.target(true, -100, 4);
         const bool valid = scenario == Case::Valid;
-        const uint32_t reply = scenario == Case::WrongRevision ? firmware + 1 : firmware;
+        const uint32_t reply = scenario == Case::WrongRevision ? (firmware / 1000) * 1000 + 999 : firmware;
         const unsigned writes = check_assistant_writes(r, fixture, start, cycles, reply,
                                                         valid ? setpoint : 0, valid ? header + 3 : 0);
         const int64_t now = start + cycles * CYCLE;
@@ -1530,6 +1534,27 @@ int main() {
     test_48_3000_ess();
     test_mp2_ess_profile(2611552, 0x3F, 137);
     test_mp2_ess_profile(2601560, 0x42, 137);
+    struct Profile { uint32_t firmware; uint8_t marker; };
+    const Profile qualified[] = {
+        {2615498, 0x3B},
+        {2623498, 0x3B},
+        {2623552, 0x3F},
+        {2623556, 0x40},
+        {2623558, 0x41},
+        {2623570, 0x43},
+        {2627508, 0x3C},
+        {2629551, 0x3F},
+        {2629552, 0x3F},
+        {2629558, 0x41},
+        {2699502, 0x3B},
+        {2699508, 0x3C},
+        {2699552, 0x3F},
+        {2699562, 0x43},
+    };
+    for (const Profile &profile : qualified) {
+        for (uint8_t header : {uint8_t(130), uint8_t(137)})
+            test_mp2_ess_profile(profile.firmware, profile.marker, header, true);
+    }
     test_legacy_459_ess();
     test_read_only_assistant_discovery();
     test_settings_inspection();

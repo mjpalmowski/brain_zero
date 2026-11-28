@@ -12,10 +12,13 @@
 
 namespace vebus {
 
+enum class FileWrites { None, Charger, Full };
+
 struct InverterWriteProfile {
     const uint8_t *version;
     uint8_t version_bytes, model;
-    bool rvsc, other_runtime;
+    FileWrites settings;
+    bool other_runtime;
 };
 
 namespace {
@@ -29,6 +32,7 @@ constexpr uint8_t TESTED_VERSION[] = {0x4B, 0x08, 0x28, 0x00, 0x08, 0x1D, 0x00, 
 // All listed profiles permit ESS only after the live standalone and Assistant checks.
 constexpr uint8_t VERSION_2629556[] = {0xB4, 0x1F, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x40, 0x10};
 constexpr uint8_t VERSION_2623556[] = {0x44, 0x08, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x40, 0x10};
+constexpr uint8_t VERSION_2623570[] = {0x52, 0x08, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x43, 0x10};
 // 24/3000 identity from a checksum-valid owner export, ESS checked in the isolated Venus replay.
 constexpr uint8_t VERSION_2611552[] = {0x60, 0xD9, 0x27, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3F, 0x10};
 // 48/4k5 identity and isolated ESS evidence from the same owner-export workflow.
@@ -36,13 +40,39 @@ constexpr uint8_t VERSION_2601560[] = {0x58, 0xB2, 0x27, 0x00, 0x08, 0x1D, 0x00,
 // Genuine legacy export identity, exercised unchanged against isolated stock
 // Venus. The two bytes present in modern identities are unknown, not zero.
 constexpr uint8_t VERSION_2628459[] = {0x6B, 0x1B, 0x28, 0x00, 0x08, 0x0D, 0x00, 0x00};
+// Standalone 230 V firmware replies from checksum-verified owner exports.
+constexpr uint8_t VERSION_2615498[] = {0xCA, 0xE8, 0x27, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3B, 0x10};
+constexpr uint8_t VERSION_2623498[] = {0x0A, 0x08, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3B, 0x10};
+constexpr uint8_t VERSION_2623552[] = {0x40, 0x08, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3F, 0x10};
+constexpr uint8_t VERSION_2623558[] = {0x46, 0x08, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x41, 0x10};
+constexpr uint8_t VERSION_2627508[] = {0xB4, 0x17, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3C, 0x10};
+constexpr uint8_t VERSION_2629551[] = {0xAF, 0x1F, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3F, 0x10};
+constexpr uint8_t VERSION_2629552[] = {0xB0, 0x1F, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3F, 0x10};
+constexpr uint8_t VERSION_2629558[] = {0xB6, 0x1F, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x41, 0x10};
+constexpr uint8_t VERSION_2699502[] = {0xEE, 0x30, 0x29, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3B, 0x10};
+constexpr uint8_t VERSION_2699508[] = {0xF4, 0x30, 0x29, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3C, 0x10};
+constexpr uint8_t VERSION_2699552[] = {0x20, 0x31, 0x29, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3F, 0x10};
+constexpr uint8_t VERSION_2699562[] = {0x2A, 0x31, 0x29, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x43, 0x10};
 constexpr InverterWriteProfile WRITE_PROFILES[] = {
-    {TESTED_VERSION, sizeof TESTED_VERSION, 0x2F, true, true},    // 48/5000, 2623563
-    {VERSION_2629556, sizeof VERSION_2629556, 0x2F, true, false}, // 48/3000
-    {VERSION_2623556, sizeof VERSION_2623556, 0x2F, false, false}, // 48/5000, ESS only
-    {VERSION_2611552, sizeof VERSION_2611552, 0x2F, true, false}, // 24/3000
-    {VERSION_2601560, sizeof VERSION_2601560, 0x2F, true, false}, // 48/4k5
-    {VERSION_2628459, sizeof VERSION_2628459, 0x2F, true, false}, // legacy 48/3000; exact eight-byte identity
+    {TESTED_VERSION, sizeof TESTED_VERSION, 0x2F, FileWrites::Full, true},    // 48/5000, 2623563
+    {VERSION_2629556, sizeof VERSION_2629556, 0x2F, FileWrites::Full, false}, // 48/3000
+    {VERSION_2623556, sizeof VERSION_2623556, 0x2F, FileWrites::Charger, false},
+    {VERSION_2623570, sizeof VERSION_2623570, 0x2F, FileWrites::Charger, false},
+    {VERSION_2611552, sizeof VERSION_2611552, 0x2F, FileWrites::Full, false}, // 24/3000
+    {VERSION_2601560, sizeof VERSION_2601560, 0x2F, FileWrites::Full, false}, // 48/4k5
+    {VERSION_2628459, sizeof VERSION_2628459, 0x2F, FileWrites::Full, false}, // legacy 48/3000; exact eight-byte identity
+    {VERSION_2615498, sizeof VERSION_2615498, 0x2F, FileWrites::Charger, false},
+    {VERSION_2623498, sizeof VERSION_2623498, 0x2F, FileWrites::Charger, false},
+    {VERSION_2623552, sizeof VERSION_2623552, 0x2F, FileWrites::Charger, false},
+    {VERSION_2623558, sizeof VERSION_2623558, 0x2F, FileWrites::Charger, false},
+    {VERSION_2627508, sizeof VERSION_2627508, 0x2F, FileWrites::Charger, false},
+    {VERSION_2629551, sizeof VERSION_2629551, 0x2F, FileWrites::Charger, false},
+    {VERSION_2629552, sizeof VERSION_2629552, 0x2F, FileWrites::Charger, false},
+    {VERSION_2629558, sizeof VERSION_2629558, 0x2F, FileWrites::Charger, false},
+    {VERSION_2699502, sizeof VERSION_2699502, 0x2F, FileWrites::Charger, false},
+    {VERSION_2699508, sizeof VERSION_2699508, 0x2F, FileWrites::Charger, false},
+    {VERSION_2699552, sizeof VERSION_2699552, 0x2F, FileWrites::Charger, false},
+    {VERSION_2699562, sizeof VERSION_2699562, 0x2F, FileWrites::Charger, false},
 };
 const InverterWriteProfile *match_write_profile(const uint8_t *version, size_t len) {
     for (const auto &profile : WRITE_PROFILES) {
@@ -602,8 +632,9 @@ const char *Requester::ess_layout_reply(const uint8_t *p, size_t k) {
             (write_profile_ && (p[5] != write_profile_->model ||
                                 (!write_profile_->other_runtime && (p[13] & 0x0F)))))
             return "ESS requires a recognized standalone VE.Bus unit layout";
-        if (write_profile_ && write_profile_->version_bytes == sizeof VERSION_2628459 && (p[13] >> 4) != 0x0E)
-            return "ESS requires active Assistants; the legacy inverter reports they are disabled";
+        if (write_profile_ && (write_profile_->version_bytes == sizeof VERSION_2628459 ||
+                               write_profile_->settings == FileWrites::Charger) && (p[13] >> 4) != 0x0E)
+            return "ESS requires active Assistants on this inverter";
         ess_header_ = ASSISTANTS;
         return nullptr;
     }
@@ -1259,6 +1290,22 @@ bool Requester::start_write(int64_t now, const WritePlan &plan, const char **why
              (r.unit_info[8] & 0x0F) || r.unit_info[9] ||
              !memcmp(r.unit_id, broadcast, sizeof broadcast)))
             w = "Settings writes require a single standalone MultiPlus-II";
+        if (!w && write_profile_->settings == FileWrites::Charger) {
+            if (plan.assistants || plan.disable_assistants || plan.retain_assistants || plan.restart ||
+                plan.access_only || plan.required_access || plan.access.count)
+                w = "This firmware supports only unprotected charger settings in a settings file";
+            for (int i = 0; !w && i < plan.settings; ++i) {
+                const unsigned id = plan.setting_id[i];
+                if (id < 2 || id > 4) {
+                    w = "Only absorption voltage, float voltage and charge current are verified on this firmware";
+                    break;
+                }
+                const auto &setting = r.s[id];
+                const uint16_t value = plan.setting_value[i];
+                if (setting.state != READ_OK || setting.access || value < setting.min || value > setting.max)
+                    w = "The requested charger setting is outside the current inverter's writable limits";
+            }
+        }
         if (!w && legacy && plan.assistants) {
             // Independently validate the complete plan, even if a caller skips
             // the file checker. Only the Assistant-presence nibble may change.
@@ -1641,7 +1688,7 @@ const char *Requester::firmware_gate(int64_t now) const {
 }
 
 const char *Requester::settings_write_firmware_gate(int64_t now) const {
-    if (write_profile_ && write_profile_->rvsc && sync_t0_ >= 0 && now >= sync_t0_ && now - sync_t0_ < LINK_STALE_US)
+    if (write_profile_ && write_profile_->settings != FileWrites::None && sync_t0_ >= 0 && now >= sync_t0_ && now - sync_t0_ < LINK_STALE_US)
         return nullptr;
     return firmware_gate(now);
 }
