@@ -664,7 +664,7 @@ void handle_ac_input_post(ControlExchange &io, bool settings){
         if(ok){c.minutes=minutes;ok=listener_ac_input_config(c,base,why,sizeof why);}
     }else{ok=ok&&io.args()==2&&io.hasArg("ignore")&&decimal_u32(io.arg("ignore").c_str(),value)&&value<=1;
         if(ok)ok=listener_ac_input_request(value,base,why,sizeof why);}
-    Out o(json,sizeof json);o.add("{\"ok\":%s,\"%s\":",tf(ok),ok?"message":"error");o.str(ok?(settings?"Protection settings saved":"Requested; actual inverter readback follows"):why);o.add("}");
+    Out o(json,sizeof json);o.add("{\"ok\":%s,\"%s\":",tf(ok),ok?"message":"error");o.str(ok&&settings?"Protection settings saved":why);o.add("}");
     io.send(ok?202:409,"application/json",json);
 }
 void handle_pv_get() {

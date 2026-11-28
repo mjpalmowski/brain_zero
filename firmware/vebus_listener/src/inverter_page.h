@@ -23,7 +23,7 @@ function feedback(id,message,failed=false){const el=$(id);el.hidden=!message;el.
 async function refresh(){if(refreshing)return;refreshing=true;try{const r=await fetch('/api/inverter',{cache:'no-store'});if(!r.ok)throw Error('Inverter status unavailable');state=await r.json();paintOperating(state);
 $('availability').textContent=t(state.reason);
 if(feedbackId && Date.now()>feedbackUntil)feedback(feedbackId,state.command.state==='idle'?'':state.command.message,state.command.state==='failed');
-}catch(e){const relay=$('aux-relay');if(relay)relay.textContent=t('Unknown');$('availability').textContent=fmt('Connection lost. {reason}',{reason:t(e.message)});document.querySelectorAll('main button:not(form[data-setting] button)').forEach(b=>b.disabled=true)}finally{refreshing=false}}
+}catch(e){if(typeof acDisplay==='function')acDisplay(null);const relay=$('aux-relay');if(relay)relay.textContent=t('Unknown');$('availability').textContent=fmt('Connection lost. {reason}',{reason:t(e.message)});document.querySelectorAll('main button:not(form[data-setting] button)').forEach(b=>b.disabled=true)}finally{refreshing=false}}
 async function command(key,value,target='feedback'){busy=true;feedbackId=target;document.querySelectorAll('main button:not(form[data-setting] button)').forEach(b=>b.disabled=true);try{const r=await fetch('/api/inverter',{method:'POST',body:new URLSearchParams({[key]:value})});const j=await r.json();feedback(target,j.message||j.error,!r.ok);feedbackUntil=Date.now()+2000}catch(e){feedback(target,e.message,true);feedbackUntil=Date.now()+5000}finally{busy=false;await refresh()}}
 async function readEssSettings(){
     const response=await fetch('/api/ess',{cache:'no-store'});
@@ -89,8 +89,14 @@ R"HTML(
 <tbody><tr><th scope="row">Energised</th><td>Closed</td><td>Open</td></tr>
 <tr><th scope="row">De-energised</th><td>Open</td><td>Closed</td></tr></tbody></table></div></details>
 <p id="feedback" role="status" aria-live="polite" hidden></p></section>
-<section><details id="ac-panel"><summary>Ignore AC input <small id="ac-status" class="muted" role="status">Waiting for readback…</small></summary><p class="muted">Timed battery operation with ESS active. Charging windows, low battery and stale data reconnect automatically. A higher ESS reserve takes precedence.</p><div class="row"><button id="ac-ignore" type="button" disabled>Ignore AC input</button><button id="ac-reconnect" type="button" disabled>Reconnect grid</button></div>
-<form id="ac-settings"><div class="row"><label>Reconnect SOC (%)<input id="ac-soc" type="number" min="0" max="95" step="1" required></label><label>Backup voltage (V)<input id="ac-voltage" type="number" min="48" max="56" step="0.1" required></label><label>Maximum duration (min)<input id="ac-minutes" type="number" min="1" max="240" step="1" required></label><button id="ac-save">Save protection</button></div></form><p id="ac-feedback" role="status"></p></details></section>
+<section><details id="ac-panel"><summary>Temporary battery power <small id="ac-status" class="muted" role="status">Waiting for grid readback</small></summary>
+<p id="ac-help" aria-live="polite"></p>
+<button id="ac-ignore" type="button" aria-describedby="ac-help" hidden>Use battery now</button>
+<button id="ac-reconnect" type="button" aria-describedby="ac-help" hidden>Return to grid</button>
+<details id="ac-limits" hidden><summary>Automatic return to grid</summary>
+<form id="ac-settings"><p class="muted">Return to the grid when any limit below is reached. Saving limits does not start a session.</p>
+<div class="row"><label>Battery charge (%)<input id="ac-soc" type="number" min="0" max="95" step="1" required></label><label>Battery voltage (V)<input id="ac-voltage" type="number" min="48" max="56" step="0.1" required></label><label>Maximum duration (min)<input id="ac-minutes" type="number" min="1" max="240" step="1" required></label></div>
+<button id="ac-save" hidden>Save</button></form></details><p id="ac-feedback" role="status" hidden></p></details></section>
 <section><details id="assist-panel"><summary>PowerAssist settings</summary><p class="muted">Stored inverter settings. Reads are explicit; saving changes only the supported PowerAssist flag or boost factor and checks inverter readback.</p>
 <form id="assist-form"><div class="row"><label><input id="power-assist" type="checkbox" style="width:18px" disabled>PowerAssist enabled<br><output id="assist-enabled-read">Unknown</output></label></div>
 <div class="row"><label for="assist-boost">Assist current boost factor<br><output id="assist-boost-read">Unknown</output></label><input id="assist-boost" type="number" min="0.25" max="3.5" step="0.0625" disabled required></div>
@@ -129,18 +135,75 @@ for(const k of ['power-assist','assist-boost'])$(k).oninput=()=>assistDirty=true
 $('assist-read').onclick=()=>{if(!assistDirty||confirm(t('Discard PowerAssist edits and read stored settings?'))){assistDirty=false;assistAction('/api/assist/read')}};
 $('assist-form').onsubmit=e=>{e.preventDefault();if(!assistData||assistBusy)return;const p=assistData.parameters;if(!confirm(t('Save PowerAssist settings and verify inverter readback?')))return;assistAction('/api/assist',new URLSearchParams({power_assist:$('power-assist').checked?'1':'0',boost_factor:$('assist-boost').value,base:p.map(x=>x.raw).join(',')}))};
 $('restart-controller').onclick=async()=>{if(!confirm(t('Restart brain_zero? Local control will pause briefly.')))return;try{const r=await fetch('/api/system',{method:'POST',body:new URLSearchParams({reboot:'PRESS'})});const j=await r.json();feedback('restart-feedback',j.message||j.error,!r.ok)}catch(e){feedback('restart-feedback','Restart outcome unknown. Refresh before retrying.',true)}};
-let acData,acDirty=false,acBusy=false,acBase;
-function acDisplay(j){if(!j)return;acData=j;
-const phase={connected:'Grid connected',islanded:'Running from battery',disconnecting:'Switching to battery',reconnecting:'Reconnecting to grid',unavailable:'AC input control unavailable',unsupported:'AC input control unsupported',initializing:'Waiting for grid readback'};
-const battery=j.soc==null?t('Battery SOC unavailable'):fmt('Battery {soc}% · Reconnect at {floor}%',{soc:j.soc,floor:j.effective_soc_floor});
-$('ac-status').textContent=[t(phase[j.phase]),t(j.reason),battery,j.requested?fmt('{seconds}s remaining',{seconds:j.remaining_s}):''].filter(Boolean).join(' · ');
-if(!acDirty){$('ac-soc').value=j.settings.reconnect_soc;$('ac-voltage').value=j.settings.reconnect_v;$('ac-minutes').value=j.settings.minutes;acBase=j.revision}
-$('ac-ignore').disabled=acBusy||acDirty||!j.can_enable;$('ac-reconnect').disabled=acBusy;$('ac-save').disabled=acBusy;}
-for(const k of ['ac-soc','ac-voltage','ac-minutes'])$(k).oninput=()=>acDirty=true;
-async function acPost(settings,fields){if(acBusy||!acData)return;acBusy=true;acDisplay(acData);try{const r=await fetch('/api/ac-input'+(settings?'/settings':''),{method:'POST',body:new URLSearchParams({...fields,base:settings?acBase:acData.revision})});const j=await r.json();$('ac-feedback').textContent=j.message||j.error;if(r.ok&&settings)acDirty=false;}catch(e){$('ac-feedback').textContent='Outcome unknown; check readback before retrying'}finally{acBusy=false;await refresh();acDisplay(state.ac_input)}}
-$('ac-ignore').onclick=()=>{if(confirm(t('Use the battery for AC-out loads until the protection floor, a charging window or the duration limit?')))acPost(false,{ignore:1})};
-$('ac-reconnect').onclick=()=>acPost(false,{ignore:0});
-$('ac-settings').onsubmit=e=>{e.preventDefault();acPost(true,{reconnect_soc:$('ac-soc').value,reconnect_v:$('ac-voltage').value,minutes:$('ac-minutes').value})};
+let acData=null,acBusy=false,acDirty=false,acBase,acExpiry;
+const acFields={reconnect_soc:$('ac-soc'),reconnect_v:$('ac-voltage'),minutes:$('ac-minutes')};
+const acPhases={connected:'Grid connected',islanded:'Running from battery',disconnecting:'Switching to battery',
+    reconnecting:'Waiting for grid readback',unavailable:'AC input control unavailable',unsupported:'AC input control unsupported',initializing:'Waiting for grid readback'};
+function acDisplay(j){
+    if(acBusy)return;
+    clearTimeout(acExpiry);
+    acData=j||null;
+    if(j)acExpiry=setTimeout(()=>acDisplay(null),5000);
+    if(j && acDirty && acBase!==j.revision){
+        acDirty=false;
+        feedback('ac-feedback','AC-input settings changed; reload before saving',true);
+    }
+    if(j && !acDirty){
+        for(const [key,input] of Object.entries(acFields))input.value=j.settings[key];
+        acBase=j.revision;
+    }
+    acRender();
+}
+function acRender(){
+    const j=acData,phase=j?.phase;
+    const active=j?.requested && ['disconnecting','islanded'].includes(phase);
+    const connected=phase==='connected' && j.grid_connected===true && j.ignored===false;
+    const edit=connected && !j.requested && j.transport?.verified;
+    const start=edit && j.can_enable && !acDirty;
+    $('ac-status').textContent=t(acPhases[phase]||'Waiting for grid readback');
+    $('ac-ignore').hidden=acBusy||!start;
+    $('ac-reconnect').hidden=acBusy||!active;
+    $('ac-limits').hidden=!edit;
+    for(const input of Object.values(acFields))input.disabled=acBusy||!edit;
+    $('ac-save').hidden=acBusy||!edit||!acDirty||!$('ac-settings').checkValidity();
+    let help='';
+    if(active){
+        help=t('Return to grid ends this session and lets ESS use the grid again.');
+        help+=' '+fmt('{seconds}s remaining',{seconds:j.remaining_s});
+    }else if(connected && j.can_enable){
+        help=fmt('Your loads will run on battery power for up to {minutes} min. Grid power returns sooner at {soc}% or {volts} V, or when charging starts.',{minutes:j.settings.minutes,soc:j.effective_soc_floor,volts:j.settings.reconnect_v});
+    }else if(connected){
+        help=t(j.start_blocked||'Wait for confirmed grid connection, fresh SOC above floor + 2%, and idle controls');
+    }else if(phase==='reconnecting'){
+        help=t('Waiting for the inverter to confirm grid power.');
+    }
+    $('ac-help').textContent=help;
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)acDisplay(null)});
+$('ac-settings').oninput=()=>{
+    if(!acData)return;
+    acDirty=Object.entries(acFields).some(([key,input])=>input.valueAsNumber!==acData.settings[key]);
+    if(!acDirty)acBase=acData.revision;
+    acRender();
+};
+async function acPost(button,settings,fields){
+    if(!acData||acBusy||button.hidden||button.disabled)return;
+    const base=settings?acBase:acData.revision;
+    acBusy=true;clearTimeout(acExpiry);acRender();feedback('ac-feedback','');
+    try{
+        const r=await fetch('/api/ac-input'+(settings?'/settings':''),{method:'POST',body:new URLSearchParams({...fields,base})});
+        const reply=await r.json();
+        if(!r.ok||!reply.ok)throw Error(reply.error||'Request refused');
+        if(settings){acDirty=false;feedback('ac-feedback',reply.message)}
+    }catch(e){feedback('ac-feedback',e.message||'Outcome unknown; check readback before retrying',true)}
+    finally{acBusy=false;acDisplay(null);await refresh()}
+}
+$('ac-ignore').onclick=()=>{if(confirm($('ac-help').textContent))acPost($('ac-ignore'),false,{ignore:1})};
+$('ac-reconnect').onclick=()=>acPost($('ac-reconnect'),false,{ignore:0});
+$('ac-settings').onsubmit=e=>{
+    e.preventDefault();
+    acPost($('ac-save'),true,Object.fromEntries(Object.entries(acFields).map(([key,input])=>[key,input.value])));
+};
 let pvPending=null,pvData,pvBusy=false,pvDirty=false,pvBase;
 function pvDisplay(j){if(!j)return;pvData=j;const phase={disabled:'PV restriction confirmed',enabled:'PV restriction cleared',disabling:'Disabling PV',restoring:'Restoring PV',unavailable:'PV control unavailable',initializing:'Waiting for PV readback'};$('pv-status').textContent=[t(phase[j.phase]),j.requested?fmt('{seconds}s remaining',{seconds:j.remaining_s}):''].filter(Boolean).join(' · ');const detail=j.transport?.error||(!j.requested&&!j.can_enable?j.blocked:'');$('pv-blocked').textContent=t(detail);$('pv-blocked').hidden=!detail;if(pvPending!==null&&j.transport?.verified&&j.disabled===pvPending){$('pv-feedback').textContent='';pvPending=null}if(!pvDirty){$('pv-seconds').value=j.settings.seconds;pvBase=j.revision}$('pv-disable').disabled=pvBusy||pvDirty||!j.can_enable;$('pv-restore').disabled=pvBusy;$('pv-save').disabled=pvBusy||!pvDirty;}
 $('pv-seconds').oninput=()=>{pvDirty=true;if(pvData)pvDisplay(pvData)};

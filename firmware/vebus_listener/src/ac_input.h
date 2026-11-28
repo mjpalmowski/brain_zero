@@ -93,7 +93,7 @@ struct Inputs {
     int64_t now=0;
     bool owner=false, busy=false, ess_running=false, mode_on=false, telemetry=false;
     bool soc_valid=false, voltage_valid=false, overload=false, charging=false, clock_ready=true;
-    bool voltage_hold=false;
+    bool voltage_hold=false, scheduled=false;
     float soc=0, voltage=0, soc_floor=0;
     int main_state=-1;
     int64_t main_at=-1;
@@ -186,13 +186,17 @@ inline size_t to_json(const Runtime &r, const Wire &w, char *out, size_t cap) {
     char soc[32]="null",voltage[32]="null";
     if(r.latest.soc_valid)snprintf(soc,sizeof soc,"%.1f",r.latest.soc);
     if(r.latest.voltage_valid)snprintf(voltage,sizeof voltage,"%.2f",r.latest.voltage);
+    const char *blocked = r.guard(r.latest);
+    if (r.latest.scheduled && blocked && !strcmp(blocked,"Charging takes priority: accepting grid"))
+        blocked = "Scheduled charging is using the grid.";
     int n=snprintf(out,cap,"{\"revision\":%u,\"requested\":%s,\"ignored\":%s,\"grid_connected\":%s,"
+        "\"start_blocked\":\"%s\","
         "\"phase\":\"%s\",\"reason\":\"%s\",\"can_enable\":%s,\"soc\":%s,\"soc_source\":\"%s\",\"battery_voltage\":%s,"
         "\"effective_soc_floor\":%.1f,\"remaining_s\":%ld,\"settings\":{\"reconnect_soc\":%.0f,\"reconnect_v\":%.1f,\"minutes\":%u},"
         "\"transport\":{\"supported\":%s,\"firmware\":%u,\"raw_status\":%d,\"age_s\":%.1f,\"verified\":%s,\"acknowledged\":%s,"
         "\"writes\":%u,\"acks\":%u,\"reads\":%u,\"error\":\"%s\"}}",
         r.revision,r.requested?"true":"false",a<0?"null":a?"true":"false",r.grid<0?"null":r.grid?"true":"false",
-        r.phase,r.reason,r.can_enable?"true":"false",soc,r.latest.soc_source,voltage,r.floor,
+        blocked?blocked:"",r.phase,r.reason,r.can_enable?"true":"false",soc,r.latest.soc_source,voltage,r.floor,
         long(r.requested && r.expires>r.latest.now?(r.expires-r.latest.now)/1000000:0),r.config.reconnect_soc,r.config.reconnect_v,r.config.minutes,
         w.supported?"true":"false",w.firmware,w.raw,w.status_at<0?-1.0:(r.latest.now-w.status_at)/1e6,
         w.verified?"true":"false",w.ack?"true":"false",w.writes,w.acknowledgements,w.reads,w.error);

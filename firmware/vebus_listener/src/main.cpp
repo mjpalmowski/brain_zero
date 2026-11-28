@@ -576,7 +576,8 @@ bool run_policy(int64_t now, char *line, size_t cap) {
     ai.overload=(in.power_valid && fabsf(in.acout_w)>4000) ||
         (st.device_state_t>=0 && now-st.device_state_t<3000000 && (st.device_state<4 || st.device_state>9));
     ai.voltage_hold = decision.voltage_hold;
-    ai.charging=decision.schedule>=0 || decision.charging || transient_charge.active(now) ||
+    ai.scheduled=decision.schedule>=0;
+    ai.charging=ai.scheduled || decision.charging || transient_charge.active(now) ||
         ess_settings.mode==ess::Mode::KEEP_CHARGED || system_restart_at>=0;
     bool timed = transient_charge.active(now);
     for(const auto &slot:ess_settings.schedule)timed=timed||slot.enabled;
@@ -1020,7 +1021,9 @@ void listener_system(uint32_t &boot_id, bool &pending, const char *&message) {
 }
 size_t listener_ac_input_json(char *out,size_t cap) {
     acinput::Runtime r;acinput::Wire w;
-    xSemaphoreTake(state_lock,portMAX_DELAY);r=ac_input;w=requester.ac_input_wire();r.latest.now=esp_timer_get_time();xSemaphoreGive(state_lock);
+    xSemaphoreTake(state_lock,portMAX_DELAY);r=ac_input;w=requester.ac_input_wire();r.latest.now=esp_timer_get_time();
+    r.can_enable = r.can_enable && !requester.firmware_gate(r.latest.now) && w.ready(r.latest.now);
+    xSemaphoreGive(state_lock);
     return acinput::to_json(r,w,out,cap);
 }
 size_t listener_pv_json(char *out,size_t cap){
@@ -1054,9 +1057,16 @@ bool listener_ac_input_request(bool ignore,uint32_t base,char *why,size_t cap) {
     const auto &wire = requester.ac_input_wire();
     if (!blocked && ignore && !wire.wanted && !wire.ready(now))
         blocked = "Wait for confirmed grid connection, fresh SOC above floor + 2%, and idle controls";
+    const bool changed = ignore != ac_input.requested;
     const bool ok = !blocked && ac_input.request(ignore,base,wire,why,cap);
     if (blocked) snprintf(why, cap, "%s", blocked);
-    if(ok){requester.ac_input_target(ac_input.requested);decide_now=true;}
+    if(ok){
+        if(changed){requester.ac_input_target(ac_input.requested);decide_now=true;}
+        const char *message = ignore ? "Switching to battery" : "Reconnecting to grid";
+        if(!changed && !ignore && ac_input.grid==1 && wire.actual(now)==0)message="Grid connected";
+        if(!changed && ignore && !strcmp(ac_input.phase,"islanded"))message="Running from battery";
+        snprintf(why,cap,"%s",message);
+    }
     xSemaphoreGive(state_lock);return ok;
 }
 bool listener_ac_input_config(const acinput::Config &c,uint32_t base,char *why,size_t cap) {
