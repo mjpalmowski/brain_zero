@@ -1,0 +1,62 @@
+{
+ "date": "2026-11-29",
+ "installation": "single MultiPlus-II 48/5000/70-50, firmware 2623570, ESS active (Assistant 5)",
+ "controller_build": "console-preview-20261129.3-ble",
+ "sampling": "brain_zero /api every 0.5 s from the signed-in page",
+ "tests": [
+  {
+   "control": "Charger page charging power",
+   "action": "re-save 3500 W",
+   "result": "range shown (0-3500 W, 0-70 A); 67 A requested; fresh readback matched; no EEPROM write",
+   "pass": true
+  },
+  {
+   "control": "AC input current limit",
+   "action": "50 -> 16 -> 50 A",
+   "result": "each confirmed by the inverter within 1.5 s, one send",
+   "pass": true
+  },
+  {
+   "control": "Operating mode",
+   "action": "On -> Charger only -> On",
+   "result": "wire modes 5 then 7 confirmed within 1.5 s; AC-out 237 V uninterrupted; grid carried loads in Charger only; ESS resumed at ~0 W grid",
+   "pass": true
+  },
+  {
+   "control": "Ignore AC (Use battery now)",
+   "action": "request at t=47.6 s",
+   "result": "VE.Bus state 9->4 by t=48.2 s, phase islanded at t=48.8 s; RAM 0x0B cycled 0x4090/0x0090/0xC090/0x8090 (bit 0x10 set); AC-out 228.7-231.6 V, loads 520-700 W uninterrupted; AC-in 0-5 W",
+   "pass": true
+  },
+  {
+   "control": "PV disable while islanded",
+   "action": "request at t=113.2 s",
+   "result": "confirmed disabled at t=113.8 s; ESS flag word 0x2004 -> 0x200C (bit 0x0008), 1 write/1 ack; restored automatically at t=173.7 s after the 60 s duration (0x2004, 2 writes/2 acks)",
+   "pass": true
+  },
+  {
+   "control": "Return to grid",
+   "action": "release at ~t=202.0 s",
+   "result": "ignore bit cleared at t=202.5 s; relay closed (VE.Bus 4->8, inverter V = mains 236.97 V) at t=208.3 s (~6.3 s); brain_zero grid acceptance confirmed at t=211.3 s and ESS resumed (setpoint 15 W); ESS no-charge/no-feed-in guard held only during the 3 s confirmation",
+   "pass": true
+  }
+ ],
+ "not_tested": [
+  "equalize/absorption/float (lithium batteries)",
+  "VE.Bus restart/redetect (AC-out interruption)",
+  "PowerAssist changes"
+ ],
+ "reference_563": {
+  "ignore_ac_disconnect_s": 2.06,
+  "reconnect_s": 14.3,
+  "source": "out/ignore-ac-capture-20261101 (Venus-initiated, ESS active)"
+ },
+ "final_state": {
+  "mode": "On",
+  "ac_limit_a": 50,
+  "ess": "writing, grid setpoint 15 W, flags 0x2004",
+  "ac_input": "connected",
+  "pv": "enabled",
+  "update_gate_safe": true
+ }
+}
