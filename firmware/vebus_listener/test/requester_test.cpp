@@ -516,7 +516,8 @@ static void test_mp2_ess_profile(uint32_t firmware, uint8_t version_marker, uint
         const bool known_signature = scenario != Case::WrongRevision && scenario != Case::WrongVariant &&
                                      scenario != Case::ShortReply;
         CHECK((!r.settings_write_firmware_gate(now)) == (known_signature && settings_writes));
-        CHECK(r.firmware_gate(now));
+        // Runtime controls are qualified on 570; every other listed revision stays settings-only.
+        CHECK((!r.firmware_gate(now)) == (known_signature && firmware == 2623570));
         if (valid) {
             CHECK(writes >= 2 && !r.ess_firmware_gate(now) && r.ess_setpoint_ram() == setpoint);
             if (firmware == 2623570) {

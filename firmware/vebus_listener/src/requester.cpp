@@ -19,7 +19,8 @@ struct InverterWriteProfile {
     const uint8_t *version;
     uint8_t version_bytes, model;
     FileWrites settings;
-    bool other_runtime;
+    bool other_runtime;  // 2623563 only: longer version replies, unit role nibble, settings layout check
+    bool live_writes;    // mode, input limit, charge state, PV disable, PowerAssist, restart
 };
 
 namespace {
@@ -55,25 +56,27 @@ constexpr uint8_t VERSION_2699508[] = {0xF4, 0x30, 0x29, 0x00, 0x08, 0x1D, 0x00,
 constexpr uint8_t VERSION_2699552[] = {0x20, 0x31, 0x29, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3F, 0x10};
 constexpr uint8_t VERSION_2699562[] = {0x2A, 0x31, 0x29, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x43, 0x10};
 constexpr InverterWriteProfile WRITE_PROFILES[] = {
-    {TESTED_VERSION, sizeof TESTED_VERSION, 0x2F, FileWrites::Full, true},    // 48/5000, 2623563
-    {VERSION_2629556, sizeof VERSION_2629556, 0x2F, FileWrites::Full, false}, // 48/3000
-    {VERSION_2623556, sizeof VERSION_2623556, 0x2F, FileWrites::Expanded, false},
-    {VERSION_2623570, sizeof VERSION_2623570, 0x2F, FileWrites::Expanded, false},
-    {VERSION_2611552, sizeof VERSION_2611552, 0x2F, FileWrites::Full, false}, // 24/3000
-    {VERSION_2601560, sizeof VERSION_2601560, 0x2F, FileWrites::Full, false}, // 48/4k5
-    {VERSION_2628459, sizeof VERSION_2628459, 0x2F, FileWrites::Full, false}, // legacy 48/3000; exact eight-byte identity
-    {VERSION_2615498, sizeof VERSION_2615498, 0x2F, FileWrites::Expanded, false},
-    {VERSION_2623498, sizeof VERSION_2623498, 0x2F, FileWrites::Expanded, false},
-    {VERSION_2623552, sizeof VERSION_2623552, 0x2F, FileWrites::Expanded, false},
-    {VERSION_2623558, sizeof VERSION_2623558, 0x2F, FileWrites::Expanded, false},
-    {VERSION_2627508, sizeof VERSION_2627508, 0x2F, FileWrites::Expanded, false},
-    {VERSION_2629551, sizeof VERSION_2629551, 0x2F, FileWrites::Expanded, false},
-    {VERSION_2629552, sizeof VERSION_2629552, 0x2F, FileWrites::Expanded, false},
-    {VERSION_2629558, sizeof VERSION_2629558, 0x2F, FileWrites::Expanded, false},
-    {VERSION_2699502, sizeof VERSION_2699502, 0x2F, FileWrites::Expanded, false},
-    {VERSION_2699508, sizeof VERSION_2699508, 0x2F, FileWrites::Expanded, false},
-    {VERSION_2699552, sizeof VERSION_2699552, 0x2F, FileWrites::Expanded, false},
-    {VERSION_2699562, sizeof VERSION_2699562, 0x2F, FileWrites::Expanded, false},
+    {TESTED_VERSION, sizeof TESTED_VERSION, 0x2F, FileWrites::Full, true, true},    // 48/5000, 2623563
+    {VERSION_2629556, sizeof VERSION_2629556, 0x2F, FileWrites::Full, false, false}, // 48/3000
+    {VERSION_2623556, sizeof VERSION_2623556, 0x2F, FileWrites::Expanded, false, false},
+    // Runtime controls on 570: stock Venus sends the identical mode, input-limit, charge-state and
+    // ESS-flag frames on the isolated simulator (docs/evidence/2026-11-29/live-controls.md). Ignore AC stays 563-only.
+    {VERSION_2623570, sizeof VERSION_2623570, 0x2F, FileWrites::Expanded, false, true},
+    {VERSION_2611552, sizeof VERSION_2611552, 0x2F, FileWrites::Full, false, false}, // 24/3000
+    {VERSION_2601560, sizeof VERSION_2601560, 0x2F, FileWrites::Full, false, false}, // 48/4k5
+    {VERSION_2628459, sizeof VERSION_2628459, 0x2F, FileWrites::Full, false, false}, // legacy 48/3000; exact eight-byte identity
+    {VERSION_2615498, sizeof VERSION_2615498, 0x2F, FileWrites::Expanded, false, false},
+    {VERSION_2623498, sizeof VERSION_2623498, 0x2F, FileWrites::Expanded, false, false},
+    {VERSION_2623552, sizeof VERSION_2623552, 0x2F, FileWrites::Expanded, false, false},
+    {VERSION_2623558, sizeof VERSION_2623558, 0x2F, FileWrites::Expanded, false, false},
+    {VERSION_2627508, sizeof VERSION_2627508, 0x2F, FileWrites::Expanded, false, false},
+    {VERSION_2629551, sizeof VERSION_2629551, 0x2F, FileWrites::Expanded, false, false},
+    {VERSION_2629552, sizeof VERSION_2629552, 0x2F, FileWrites::Expanded, false, false},
+    {VERSION_2629558, sizeof VERSION_2629558, 0x2F, FileWrites::Expanded, false, false},
+    {VERSION_2699502, sizeof VERSION_2699502, 0x2F, FileWrites::Expanded, false, false},
+    {VERSION_2699508, sizeof VERSION_2699508, 0x2F, FileWrites::Expanded, false, false},
+    {VERSION_2699552, sizeof VERSION_2699552, 0x2F, FileWrites::Expanded, false, false},
+    {VERSION_2699562, sizeof VERSION_2699562, 0x2F, FileWrites::Expanded, false, false},
 };
 const InverterWriteProfile *match_write_profile(const uint8_t *version, size_t len) {
     for (const auto &profile : WRITE_PROFILES) {
@@ -98,6 +101,9 @@ constexpr ChargerProfile CHARGER_PROFILES[] = {
     {CLASSIC_12V_VERSION, 0x2609, 0x02, 12},
     {CLASSIC_24V_VERSION, 0x2614, 0x02, 24},
     {TESTED_VERSION, 0x2623, 0x2F, 48},
+    // Settings 2, 3 and 4 written by stock Venus and the brain_zero uploader with full readback on the
+    // genuine 570 descriptors (docs/evidence/2026-11-28 and 2026-11-29).
+    {VERSION_2623570, 0x2623, 0x2F, 48},
 };
 const ChargerProfile *charger_profile(const uint8_t *p, size_t k) {
     if (k < 3 + sizeof TESTED_VERSION) return nullptr;
@@ -621,13 +627,13 @@ void Requester::invalidate_runtime_controls(const char *message, bool preserve_i
 }
 
 bool Requester::runtime_firmware_verified() const {
-    return write_profile_ && write_profile_->other_runtime;
+    return write_profile_ && write_profile_->live_writes;
 }
 
 void Requester::observe_firmware(const uint8_t *p, size_t k) {
     const uint32_t firmware = u16(p, 3) | (uint32_t)u16(p, 5) << 16;
     const auto *writes = match_write_profile(p + 3, k - 3);
-    const bool verified = writes && writes->other_runtime;
+    const bool verified = writes && writes->live_writes;
     const uint32_t family = firmware / 100000;
     // Victron's ESS Assistant supports 26/27 processors from revision 422.
     // The documented long Winmon reply carries four version bytes and two reserved bytes.
@@ -644,9 +650,12 @@ void Requester::observe_firmware(const uint8_t *p, size_t k) {
     }
     if (!ac_input_.version_known || ac_input_.firmware != firmware || runtime_firmware_verified() != verified) {
         ac_input_.reply(acinput::Wire::VERSION, p, k, now_);
-        if (!verified) {
+        // Ignore AC switches the transfer relay through the ESS Assistant; only 563 is qualified on hardware.
+        const bool ignore_ac = verified && writes && writes->version == TESTED_VERSION;
+        if (!ignore_ac) {
             ac_input_.supported = false;
-            ac_input_.error = "Writes are not verified for this inverter firmware";
+            ac_input_.error = verified ? "Ignore AC is not verified for this inverter firmware"
+                                       : "Writes are not verified for this inverter firmware";
         }
     }
     ac_input_.status_only = writes && writes->version == VERSION_2623570;

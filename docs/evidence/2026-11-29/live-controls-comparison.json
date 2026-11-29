@@ -1,0 +1,296 @@
+[
+ {
+  "fixture": "2601560",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2611552",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2615498-07c07fbe",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2623498-b421965d",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2623552-5e6ba77e",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2623556-c30b6bf1",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2623558-a5681756",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2623563",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2623570-b8162401",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2627508-8cb2f3db",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2629551-22f6e4b3",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2629551-5f9682dd",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2629552-714b8e91",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2629552-f8191f31",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2629556",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2629558-26b99d0e",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2699502-1a32d2df",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2699508-8ec1c18a",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2699552-ada9451e",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2699552-bfabf22f",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ },
+ {
+  "fixture": "2699562-9397a4a5",
+  "venus_ready": true,
+  "Mode": "ok",
+  "CurrentLimit": "ok",
+  "IgnoreAcIn1": "n/a",
+  "Disable": "ok",
+  "VebusSetChargeState": "ok",
+  "adjustable": [
+   1,
+   1
+  ],
+  "no_persistent_writes": true
+ }
+]
