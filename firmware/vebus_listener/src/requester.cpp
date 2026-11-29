@@ -659,7 +659,9 @@ void Requester::observe_firmware(const uint8_t *p, size_t k) {
                                        : "Writes are not verified for this inverter firmware";
         }
     }
-    ac_input_.status_only = writes && writes->version == VERSION_2623570;
+    // 570 without live writes only reads the ignore flag. Once Ignore AC is supported, the normal
+    // release-and-verify readback applies; status-only would never accept the grid after that release.
+    ac_input_.status_only = !verified && writes && writes->version == VERSION_2623570;
     inverter_firmware_ = firmware;
     write_profile_ = writes;
     ess_discovery_supported_ = ess_discovery;

@@ -527,10 +527,25 @@ static void test_mp2_ess_profile(uint32_t firmware, uint8_t version_marker, uint
         if (valid) {
             CHECK(writes >= 2 && !r.ess_firmware_gate(now) && r.ess_setpoint_ram() == setpoint);
             if (firmware == 2623570) {
-                // Live writes enable Ignore AC on 570. Without an ignore request it only releases.
+                // Live writes enable Ignore AC on 570. Without an ignore request it only releases, and the
+                // verified release must let the grid be accepted, or ESS waits for a verified AC input.
                 const auto &wire = r.ac_input_wire();
-                CHECK(wire.supported && !wire.wanted && wire.writes >= 1 && wire.sent_value == 0 &&
-                      ac_releases == unsigned(wire.writes));
+                CHECK(wire.supported && !wire.status_only && !wire.wanted && wire.writes >= 1 &&
+                      wire.sent_value == 0 && ac_releases == unsigned(wire.writes));
+                CHECK(wire.verified && wire.actual(now) == 0);
+                acinput::Inputs ac;
+                acinput::Runtime runtime;
+                ac.telemetry = true;
+                ac.main_state = 8;
+                ac.now = ac.main_at = now;
+                runtime.update(ac,wire);
+                CHECK(runtime.grid != 1);
+                ac.now = ac.main_at = now + 3000000;
+                runtime.update(ac,wire);
+                CHECK(runtime.grid == 1 && !runtime.can_enable);
+                ac.main_state = 5;
+                runtime.update(ac,wire);
+                CHECK(runtime.grid != 1);
             }
             CHECK(fixture.ram[setpoint] == uint16_t(-100) && fixture.ram[flags] == 0x3004);
             CHECK(r.ctl_stats().acked && r.ctl_stats().flag_acks && fixture.read_after_write[flags]);
