@@ -55,29 +55,29 @@ constexpr uint8_t VERSION_2699502[] = {0xEE, 0x30, 0x29, 0x00, 0x08, 0x1D, 0x00,
 constexpr uint8_t VERSION_2699508[] = {0xF4, 0x30, 0x29, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3C, 0x10};
 constexpr uint8_t VERSION_2699552[] = {0x20, 0x31, 0x29, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3F, 0x10};
 constexpr uint8_t VERSION_2699562[] = {0x2A, 0x31, 0x29, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x43, 0x10};
+// live_writes: stock Venus sends brain_zero's exact mode, input-limit, charge-state and ESS-flag frames on
+// every simulated fixture (docs/evidence/2026-11-29/live-controls.md); 563 and 570 also passed live tests
+// including Ignore AC. Legacy 2628459 waits for its own live-controls simulation.
 constexpr InverterWriteProfile WRITE_PROFILES[] = {
     {TESTED_VERSION, sizeof TESTED_VERSION, 0x2F, FileWrites::Full, true, true},    // 48/5000, 2623563
-    {VERSION_2629556, sizeof VERSION_2629556, 0x2F, FileWrites::Full, false, false}, // 48/3000
-    {VERSION_2623556, sizeof VERSION_2623556, 0x2F, FileWrites::Expanded, false, false},
-    // Runtime controls on 570: stock Venus sends the identical mode, input-limit, charge-state and
-    // ESS-flag frames on the isolated simulator (docs/evidence/2026-11-29/live-controls.md). Ignore AC is enabled
-    // for the live test on the installation; 563 was verified on hardware with ESS active.
+    {VERSION_2629556, sizeof VERSION_2629556, 0x2F, FileWrites::Full, false, true}, // 48/3000
+    {VERSION_2623556, sizeof VERSION_2623556, 0x2F, FileWrites::Expanded, false, true},
     {VERSION_2623570, sizeof VERSION_2623570, 0x2F, FileWrites::Expanded, false, true},
-    {VERSION_2611552, sizeof VERSION_2611552, 0x2F, FileWrites::Full, false, false}, // 24/3000
-    {VERSION_2601560, sizeof VERSION_2601560, 0x2F, FileWrites::Full, false, false}, // 48/4k5
+    {VERSION_2611552, sizeof VERSION_2611552, 0x2F, FileWrites::Full, false, true}, // 24/3000
+    {VERSION_2601560, sizeof VERSION_2601560, 0x2F, FileWrites::Full, false, true}, // 48/4k5
     {VERSION_2628459, sizeof VERSION_2628459, 0x2F, FileWrites::Full, false, false}, // legacy 48/3000; exact eight-byte identity
-    {VERSION_2615498, sizeof VERSION_2615498, 0x2F, FileWrites::Expanded, false, false},
-    {VERSION_2623498, sizeof VERSION_2623498, 0x2F, FileWrites::Expanded, false, false},
-    {VERSION_2623552, sizeof VERSION_2623552, 0x2F, FileWrites::Expanded, false, false},
-    {VERSION_2623558, sizeof VERSION_2623558, 0x2F, FileWrites::Expanded, false, false},
-    {VERSION_2627508, sizeof VERSION_2627508, 0x2F, FileWrites::Expanded, false, false},
-    {VERSION_2629551, sizeof VERSION_2629551, 0x2F, FileWrites::Expanded, false, false},
-    {VERSION_2629552, sizeof VERSION_2629552, 0x2F, FileWrites::Expanded, false, false},
-    {VERSION_2629558, sizeof VERSION_2629558, 0x2F, FileWrites::Expanded, false, false},
-    {VERSION_2699502, sizeof VERSION_2699502, 0x2F, FileWrites::Expanded, false, false},
-    {VERSION_2699508, sizeof VERSION_2699508, 0x2F, FileWrites::Expanded, false, false},
-    {VERSION_2699552, sizeof VERSION_2699552, 0x2F, FileWrites::Expanded, false, false},
-    {VERSION_2699562, sizeof VERSION_2699562, 0x2F, FileWrites::Expanded, false, false},
+    {VERSION_2615498, sizeof VERSION_2615498, 0x2F, FileWrites::Expanded, false, true},
+    {VERSION_2623498, sizeof VERSION_2623498, 0x2F, FileWrites::Expanded, false, true},
+    {VERSION_2623552, sizeof VERSION_2623552, 0x2F, FileWrites::Expanded, false, true},
+    {VERSION_2623558, sizeof VERSION_2623558, 0x2F, FileWrites::Expanded, false, true},
+    {VERSION_2627508, sizeof VERSION_2627508, 0x2F, FileWrites::Expanded, false, true},
+    {VERSION_2629551, sizeof VERSION_2629551, 0x2F, FileWrites::Expanded, false, true},
+    {VERSION_2629552, sizeof VERSION_2629552, 0x2F, FileWrites::Expanded, false, true},
+    {VERSION_2629558, sizeof VERSION_2629558, 0x2F, FileWrites::Expanded, false, true},
+    {VERSION_2699502, sizeof VERSION_2699502, 0x2F, FileWrites::Expanded, false, true},
+    {VERSION_2699508, sizeof VERSION_2699508, 0x2F, FileWrites::Expanded, false, true},
+    {VERSION_2699552, sizeof VERSION_2699552, 0x2F, FileWrites::Expanded, false, true},
+    {VERSION_2699562, sizeof VERSION_2699562, 0x2F, FileWrites::Expanded, false, true},
 };
 const InverterWriteProfile *match_write_profile(const uint8_t *version, size_t len) {
     for (const auto &profile : WRITE_PROFILES) {
@@ -105,6 +105,23 @@ constexpr ChargerProfile CHARGER_PROFILES[] = {
     // Settings 2, 3 and 4 written by stock Venus and the brain_zero uploader with full readback on the
     // genuine 570 descriptors (docs/evidence/2026-11-28 and 2026-11-29).
     {VERSION_2623570, 0x2623, 0x2F, 48},
+    // The other live-write profiles: settings 2, 3 and 4 qualified by the settings matrix on each genuine fixture.
+    {VERSION_2629556, 0x2629, 0x2F, 48},
+    {VERSION_2623556, 0x2623, 0x2F, 48},
+    {VERSION_2611552, 0x2611, 0x2F, 24},
+    {VERSION_2601560, 0x2601, 0x2F, 48},
+    {VERSION_2615498, 0x2615, 0x2F, 24},
+    {VERSION_2623498, 0x2623, 0x2F, 48},
+    {VERSION_2623552, 0x2623, 0x2F, 48},
+    {VERSION_2623558, 0x2623, 0x2F, 48},
+    {VERSION_2627508, 0x2627, 0x2F, 48},
+    {VERSION_2629551, 0x2629, 0x2F, 48},
+    {VERSION_2629552, 0x2629, 0x2F, 48},
+    {VERSION_2629558, 0x2629, 0x2F, 48},
+    {VERSION_2699502, 0x2699, 0x2F, 48},
+    {VERSION_2699508, 0x2699, 0x2F, 48},
+    {VERSION_2699552, 0x2699, 0x2F, 48},
+    {VERSION_2699562, 0x2699, 0x2F, 48},
 };
 const ChargerProfile *charger_profile(const uint8_t *p, size_t k) {
     if (k < 3 + sizeof TESTED_VERSION) return nullptr;

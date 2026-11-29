@@ -13,7 +13,7 @@ struct Config {
     uint16_t version = 1, minutes = 30;
     float reconnect_soc = 10, reconnect_v = legacy_nominal_v() * 25.f / 24;
 };
-// Only 2623563 has a qualified Ignore AC transport.
+// The requester enables Ignore AC only for live-write profiles; the reconnect range follows the model's battery voltage.
 inline bool valid(const Config &c, unsigned nominal = legacy_nominal_v()) {
     return c.version == 1 && c.minutes >= 1 && c.minutes <= 240 && isfinite(c.reconnect_soc) &&
         c.reconnect_soc >= 0 && c.reconnect_soc <= 95 && isfinite(c.reconnect_v) && nominal && c.reconnect_v >= nominal &&
@@ -72,7 +72,7 @@ struct Wire {
                 firmware=uint32_t(p[3])|uint32_t(p[4])<<8|uint32_t(p[5])<<16|uint32_t(p[6])<<24;
                 version_known=true;
                 // This project/capture is the single-input MultiPlus-II 48/5000 family.
-                supported=firmware/1000==2623 && firmware%1000>=502;
+                supported=multiplus_ii::find(firmware)!=nullptr;
                 error=supported?"":"Unsupported inverter firmware for Ignore AC";
             } else if (version_tries>=3) { version_known=true; error="Inverter firmware could not be verified"; }
         } else if (j==WRITE) {

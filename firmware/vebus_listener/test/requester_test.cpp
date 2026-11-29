@@ -333,7 +333,7 @@ static unsigned check_assistant_writes(Requester &r, AssistantFixture &fixture, 
         const uint8_t command = play_cycle(r, first_cycle + i * CYCLE, 4, p, firmware, &fixture);
         if (command == 0x37 && p[4] == 0x17) {
             // Ignore AC on a live-write profile: start-up sends a release (0x17 = 0), never an enable.
-            CHECK(firmware == 2623570 && p[0] == 0 && p[3] == 0 && p[5] == 0 && p[6] == 0);
+            CHECK(p[0] == 0 && p[3] == 0 && p[5] == 0 && p[6] == 0);
             if (ac_releases) ++*ac_releases;
         } else if (command == 0x37) {
             CHECK(setpoint && fixture.unit_queries && fixture.read[end] &&
@@ -373,7 +373,7 @@ static void test_assistant_discovery() {
         r.target(true, 300, 6);
         CHECK(check_assistant_writes(r, fixture, start, cycles, firmware, setpoint, end) >= 2);
         CHECK(r.ess_setpoint_ram() == setpoint && !r.ess_firmware_gate(start + cycles * CYCLE));
-        CHECK((r.firmware_gate(start + cycles * CYCLE) != nullptr) == (firmware == 2623556));
+        CHECK(!r.firmware_gate(start + cycles * CYCLE));  // 556 and 563 are both live-write profiles
         CHECK(r.ctl_stats().acked > 0 && r.ctl_stats().flag_acks == 1);
         CHECK(fixture.ram[setpoint] == 300 && fixture.ram[setpoint + 1] == 0x2006);
         CHECK(fixture.read_after_write[setpoint + 1] && r.multi_flags() == 0x2006);
@@ -452,7 +452,7 @@ static void test_48_3000_ess() {
             r.target(true, target.watts, target.flags);
             CHECK(check_assistant_writes(r, fixture, now, cycles, firmware, setpoint, end) >= 2);
             now += cycles * CYCLE;
-            CHECK(!r.ess_firmware_gate(now) && r.firmware_gate(now));
+            CHECK(!r.ess_firmware_gate(now) && !r.firmware_gate(now));  // 48/3000 2629556: ESS and live controls
             CHECK(r.ess_setpoint_ram() == setpoint && r.ctl_stats().acked > before.acked);
             CHECK(r.ctl_stats().flag_acks == before.flag_acks + 1);
             CHECK((int16_t)fixture.ram[setpoint] == target.wire_watts);
@@ -514,7 +514,7 @@ static void test_mp2_ess_profile(uint32_t firmware, uint8_t version_marker, uint
         r.target(true, -100, 4);
         const bool valid = scenario == Case::Valid;
         const uint32_t reply = scenario == Case::WrongRevision ? (firmware / 1000) * 1000 + 999 : firmware;
-        if (firmware == 2623570) r.ac_input_target(false);
+        r.ac_input_target(false);
         unsigned ac_releases = 0;
         const unsigned writes = check_assistant_writes(r, fixture, start, cycles, reply,
                                                         valid ? setpoint : 0, valid ? header + 3 : 0, &ac_releases);
@@ -522,12 +522,12 @@ static void test_mp2_ess_profile(uint32_t firmware, uint8_t version_marker, uint
         const bool known_signature = scenario != Case::WrongRevision && scenario != Case::WrongVariant &&
                                      scenario != Case::ShortReply;
         CHECK((!r.settings_write_firmware_gate(now)) == (known_signature && settings_writes));
-        // Runtime controls are qualified on 570; every other listed revision stays settings-only.
-        CHECK((!r.firmware_gate(now)) == (known_signature && firmware == 2623570));
+        // Every listed revision is qualified for live controls once its identity is known.
+        CHECK((!r.firmware_gate(now)) == known_signature);
         if (valid) {
             CHECK(writes >= 2 && !r.ess_firmware_gate(now) && r.ess_setpoint_ram() == setpoint);
-            if (firmware == 2623570) {
-                // Live writes enable Ignore AC on 570. Without an ignore request it only releases, and the
+            {
+                // Live writes enable Ignore AC. Without an ignore request it only releases, and the
                 // verified release must let the grid be accepted, or ESS waits for a verified AC input.
                 const auto &wire = r.ac_input_wire();
                 CHECK(wire.supported && !wire.status_only && !wire.wanted && wire.writes >= 1 &&
