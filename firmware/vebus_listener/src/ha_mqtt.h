@@ -40,12 +40,14 @@ bool validate(const Settings &s, char *why, size_t cap);
 
 // Who this listener is, for the discovery messages.
 struct Ids {
+    ess::ModelLimits limits;
     char node[32] = "vebus_listener";  // unique per board: vebus_listener_<last three MAC bytes>
     char version[32] = "";             // firmware build
     char url[48] = "";                 // the dashboard, http://<address>/
 };
 
 int entity_count();
+bool model_number(int index);
 // Discovery message i: its topic and JSON (or an empty payload with `remove`, which deletes the entity
 // from Home Assistant). False past the last entity, or if a buffer is too small.
 bool discovery(int i, const Settings &s, const Ids &ids, bool remove, char *topic, size_t tcap, char *payload,

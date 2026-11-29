@@ -56,6 +56,7 @@ const rvsc::Check &Uploader::preview(const vebus::Requester::SettingsRead &read,
 
 bool Uploader::start(vebus::Requester &r, int64_t now, const char **why, bool access_only) {
     const char *w = state_ == EMPTY ? "no file loaded" : busy() ? "a file is already being written" : nullptr;
+    if (!w && !r.settings_allowed()) w = "Monitor only blocks inverter settings changes";
     if (!w && access_only && !file_.credentials.count) w = "no embedded credentials to test";
     if (!w && !r.read_settings(now)) w = "the Multi cannot be read now (the controller off, a test run, or a read or "
                                          "write running)";

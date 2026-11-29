@@ -10,6 +10,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "multiplus_ii.h"
 
 namespace vebus {
 
@@ -103,6 +104,15 @@ struct State {
         // Require the live RAM descriptor to agree with the qualified profile.
         if (raw < 0 || inverter_firmware != 2623563 || inverter_firmware_at == NEVER || bit != 5) return nullptr;
         return (raw & (1u << bit)) ? "Energised" : "De-energised";
+    }
+    const multiplus_ii::Model *electrical_model(int64_t now) const {
+        return bus_fresh(now) && inverter_firmware_at >= 0 && inverter_firmware_at <= now
+            ? multiplus_ii::electrical_model(inverter_firmware) : nullptr;
+    }
+    int reported_input_da(int64_t now) const {
+        return bus_fresh(now) && limit_max_a.t >= 0 && now >= limit_max_a.t &&
+               now - limit_max_a.t < 5000000 && limit_max_a.v >= 0 && limit_max_a.v <= 100
+            ? int(limit_max_a.v * 10 + 0.5f) : -1;
     }
     bool bus_fresh(int64_t now) const {
         return last_multi != NEVER && now >= last_multi && now - last_multi < 5000000;

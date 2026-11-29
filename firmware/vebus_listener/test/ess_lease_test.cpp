@@ -194,7 +194,38 @@ int main() {
         bus.limit_a.t = bus.limit_max_a.t = bus.acin_w.t = bus.acout_w.t = START;
         bus.limit_a.v = bus.limit_max_a.v = 50;
         bus.acin_w.v = -4600;
+        bus.inverter_firmware=2623563; bus.inverter_firmware_at=START;
         assert(ess::ac_budget(bus, START, START, true).feeder_w == 11500);
+        {
+            auto updated = bus;
+            updated.inverter_firmware = 2623570;
+            auto s = settings();
+            s.converter_cap = true;
+            s.max_charge_w = 3000;
+            s.schedule[0].soc = 60;
+            ess::Policy policy;
+            auto in = inputs();
+            in.soc_settled = true;
+            const auto budget = ess::ac_budget(updated, START, START, true);
+            in.ac_budget_w = budget.feeder_w;
+            in.charging_import_w = budget.charging_import_w;
+            in.local.tm_hour = 23;
+            in.local.tm_min = 29;
+            assert(policy.decide(s, in, 0).schedule == -1);
+            in.local.tm_min = 30;
+            auto d = policy.decide(s, in, 0);
+            assert(d.schedule == 0 && d.write && d.charging && d.target_w == -3500);
+            in.local.tm_wday++;
+            in.local.tm_mday++;
+            in.local.tm_yday++;
+            in.local.tm_hour = 5;
+            in.local.tm_min = 29;
+            in.soc = 60;
+            d = policy.decide(s, in, 0);
+            assert(d.schedule == 0 && !d.charging && d.grid_hold);
+            in.local.tm_min = 30;
+            assert(policy.decide(s, in, 0).schedule == -1);
+        }
         auto fractional = ess::ac_budget(bus, START, START, true, 375);
         assert(fractional.feeder_w == 11500 && fractional.charging_import_w == 8625);
         assert(ess::ac_budget(bus, START, START, true, 700).charging_import_w == 11500);

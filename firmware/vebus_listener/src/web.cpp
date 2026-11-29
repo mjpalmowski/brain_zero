@@ -1,4 +1,12 @@
 #include "web.h"
+#ifdef BRAIN_ZERO_MP2_BENCH
+#include "mp2_bench_preflight.h"
+#include "mp2_bench_store.h"
+#include <mbedtls/sha256.h>
+const char *listener_mp2_bench_observation();
+#endif
+#include "bus_recorder.h"
+#include <memory>
 #include "factory_data.h"
 #include "security_log.h"
 #include "local_network.h"
@@ -76,9 +84,12 @@
 void listener_state(vebus::State &out, faults::Report *report); // cached decoded state and report
 const warnings::History &listener_warning_history(); // same Arduino loop as the HTTP handlers
 const warnings::Live &listener_warning_status();
+bool listener_reset_low_heat();
 void listener_diagnostics(diagnostics::Cache &out); // strictly cached, no queued reads
 bool listener_fault_report_read(char *why,size_t cap);
 size_t listener_tx_json(char *out, size_t cap);  // main.cpp: "\"tx\":{...},\"ctl\":{...}", our own requests
+ess::ModelLimits listener_model_limits();
+const char *listener_set_inverter_access(unsigned value);
 void listener_ess(web::EssView &out);            // main.cpp: the ESS settings and what they do
 bool listener_inverter_command(const char *key, const char *value, char *why, size_t cap);
 void listener_charger(charger::View &out);
@@ -92,6 +103,8 @@ void listener_system(uint32_t &boot_id, bool &pending, const char *&message);
 bool listener_restart(char *why, size_t cap);
 bool listener_wifi_restart();
 bool listener_firmware_allowed();
+unsigned listener_update_mode(const char **unavailable);
+const char *listener_set_update_mode(bool enable);
 const char *listener_firmware_problem();
 const char *listener_firmware_download_begin();
 void listener_firmware_download_end();
@@ -1126,7 +1139,7 @@ void maintenance_json(Out &o) {
 
 #endif
 void firmware_reply(int code, const char *why = nullptr) {
-    char json[768];
+    char json[1024];
     Out o(json, sizeof json);
     o.add("{\"ok\":%s", tf(!why));
     if (why) {
@@ -1147,6 +1160,10 @@ void firmware_reply(int code, const char *why = nullptr) {
               s.running_offset, unsigned(s.max_bytes), unsigned(s.staged_bytes),
               tf(listener_firmware_allowed()), tf(s.staged), tf(s.trial), tf(pending), tf(firmware_release_job::busy()));
         o.str(s.token);
+        const char *unavailable = nullptr;
+        const auto remaining = listener_update_mode(&unavailable);
+        o.add(",\"update_mode_s\":%u,\"update_mode_reason\":", remaining);
+        o.str(unavailable ? unavailable : "");
         o.add(",\"message\":"); o.str(s.message);
 #ifdef BRAIN_ZERO_BLE
         o.add(",\"bluetooth_allocated\":%s,\"maintenance\":",tf(battery_ble::allocated()));maintenance_json(o);
@@ -1288,6 +1305,58 @@ void finish_firmware_upload() {
     firmware_reply(why ? 400 : 200, why);
 }
 
+#ifdef BRAIN_ZERO_MP2_BENCH
+// A separate route keeps inverter images out of both ESP OTA slots. Consume
+// one file as a stream; the callback has no access to the VE.Bus transmitter.
+struct BenchImageCheck {
+    mbedtls_sha256_context hash{};
+    size_t received = 0;
+    bool started = false, failed = false, matched = false;
+    void reset() {
+        mbedtls_sha256_free(&hash);
+        mbedtls_sha256_init(&hash);
+        received = 0;
+        started = failed = matched = false;
+    }
+} bench_image;
+mp2_bench::Store bench_store;
+
+void check_mp2_image_chunk() {
+    auto &job = bench_image;
+    const auto &up = server.upload();
+    if (!firmware_host() || !same_origin()) { job.failed = true; return; }
+    if (up.status == UPLOAD_FILE_START) {
+        if (job.started || job.failed) { job.failed = true; return; }
+        job.started = true;
+        job.failed = mbedtls_sha256_starts_ret(&job.hash, 0) != 0;
+        if (server.uri().endsWith("/stage") && !job.failed)
+            job.failed = strcmp(listener_mp2_bench_observation(), "source_confirmed") || !bench_store.begin();
+    } else if (up.status == UPLOAD_FILE_ABORTED) {
+        job.reset();
+    } else if (job.started && !job.failed && up.status == UPLOAD_FILE_WRITE) {
+        job.failed = up.currentSize > mp2_bench::image_size - job.received ||
+                     mbedtls_sha256_update_ret(&job.hash, up.buf, up.currentSize) != 0;
+        if (server.uri().endsWith("/stage") && !job.failed)
+            job.failed = !bench_store.append(job.received, up.buf, up.currentSize);
+        if (!job.failed) job.received += up.currentSize;
+    } else if (job.started && !job.failed && up.status == UPLOAD_FILE_END) {
+        uint8_t digest[32];
+        if (job.received != mp2_bench::image_size || mbedtls_sha256_finish_ret(&job.hash, digest) != 0) return;
+        job.matched = mp2_bench::matches_image(job.received, digest);
+    }
+}
+void finish_mp2_image_check() {
+    const bool ok = bench_image.started && !bench_image.failed && bench_image.matched &&
+                    (!server.uri().endsWith("/stage") || bench_store.verified());
+    bench_image.reset();
+    char result[155];
+    snprintf(result, sizeof result, "{\"image_matches\":%s,\"observation\":\"%s\",\"programming_available\":false}",
+             tf(ok), listener_mp2_bench_observation());
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(ok ? 200 : 400, "application/json", result);
+}
+#endif
+
 void firmware_action(firmware_ota::Action action) {
     const char *why = firmware_access();
     if (!why && firmware_release_job::busy()) why = OTA_BUSY;
@@ -1310,6 +1379,17 @@ void send_state(ControlExchange &io, bool diagnostic) {
     }
     listener_ess(view);
     Out e(out + n - 1, CONTROL_BODY_BYTES - n + 1);
+    e.add(",\"battery_soc_source\":");
+    e.str(view.external_soc_label ? view.external_soc_label : "Inverter SOC");
+    e.add(",\"battery_soc\":");
+    if (view.external_soc_label) {
+        if (view.external_soc_age_s >= 0) e.add("[%.2f,%.2f]", view.external_soc_value, view.external_soc_age_s);
+        else e.add("null");
+    } else if (s.soc.t != vebus::NEVER && now >= s.soc.t) {
+        e.add("[%.2f,%.2f]", s.soc.v, (now - s.soc.t) / 1e6);
+    } else {
+        e.add("null");
+    }
     if (overview) {
         e.add(",\"ctl\":{\"state\":"); e.str(view.ctl);
         e.add("},\"ess\":{\"run\":%s,\"schedule\":%d,\"setpoint_w\":%d,\"mode_name\":",
@@ -1347,9 +1427,9 @@ void send_state(ControlExchange &io, bool diagnostic) {
     const bool sustain_known = report.firmware == faults::TESTED_FIRMWARE && report.valid_bits > 1 && sustain_age >= 0;
     // Native Venus mk2-dbus maps FF bit 1 to SustainMode. This is cached readback only.
     const auto &live = listener_warning_status();
-    e.add(",\"warning_status\":{\"led_code\":%d,\"leds_known\":%s,\"levels\":[%d,%d,%d,%d],"
+    e.add(",\"warning_status\":{\"low_heat\":%u,\"led_code\":%d,\"leds_known\":%s,\"levels\":[%d,%d,%d,%d],"
           "\"mains_lost\":%s,\"sustain\":%s,\"sustain_age_s\":%.1f,\"history_revision\":%u,\"extra_levels\":[",
-          live.led_code, tf(live.leds_known), live.levels[0], live.levels[1],
+          unsigned(view.low_heat), live.led_code, tf(live.leds_known), live.levels[0], live.levels[1],
           live.levels[2], live.levels[3],
           live.mains_lost < 0 ? "null" : tf(live.mains_lost != 0),
           sustain_known ? tf(report.extended_flags & 2u) : "null", sustain_known ? sustain_age : -1.f,
@@ -1432,8 +1512,12 @@ void handle_fault_report_read() {
 
 void ess_json(Out &o) {
     listener_ess(view);
-    o.add("{\"settings\":");
+    o.add("{\"inverter_access\":%u,\"settings\":", view.access);
     settings_json(view.settings, o);
+    const auto &l = view.limits;
+    o.add(",\"limits\":{\"grid_w\":%d,\"discharge_w\":%d,\"charge_w\":%d,\"input_da\":%d,\"min_cv\":%d,\"max_cv\":%d,\"continuous_w\":%d,\"peak_s\":%d,\"warning_support_w\":%d,\"low_heat\":%u,\"heat_reset_ready\":%s}",
+          l.grid_w,l.discharge_w,l.charge_w,l.input_da,l.min_cv,l.max_cv,l.continuous_w,
+          l.discharge_w > l.continuous_w ? ess::GRID_PEAK_SECONDS : 0,view.warning_support_w,unsigned(view.low_heat),tf(view.heat_reset_ready));
     o.add(",\"status\":");
     status_json(view, o);
     o.add("}");
@@ -1787,7 +1871,7 @@ void handle_bms_get(ControlExchange &io) {
     const auto &bank=snapshot->bank;
     battery_control::View guard;listener_bms_guard(guard);
     Out o(control_body,CONTROL_BODY_BYTES);
-    o.add("{\"settings\":{\"enabled\":%s,\"jk_address\":",tf(cfg.ble.enabled));o.str(cfg.ble.jk_address);
+    o.add("{\"max_charge_w\":%d,\"settings\":{\"enabled\":%s,\"jk_address\":",listener_model_limits().charge_w,tf(cfg.ble.enabled));o.str(cfg.ble.jk_address);
     o.add(",\"pace_address\":");o.str(cfg.ble.pace_address);
     o.add(",\"jk_capacity_ah\":%.2f,\"pace_capacity_ah\":%.2f,\"soc_source\":%u,\"charge_guard\":%s,\"max_soc\":%u,\"max_cell_mv\":%u,\"max_delta_mv\":%u,\"limited_charge_w\":%u}",
           cfg.ble.jk_capacity_ah,cfg.ble.pace_capacity_ah,unsigned(cfg.control.soc_source),tf(cfg.control.charge_guard),cfg.control.max_soc,cfg.control.max_cell_mv,cfg.control.max_delta_mv,cfg.control.limited_charge_w);
@@ -1812,7 +1896,7 @@ void handle_bms_post(ControlExchange &io) {
     if(f.get_long("max_soc",&value,0,100))cfg.control.max_soc=uint8_t(value);
     if(f.get_long("max_cell_mv",&value,0,4500))cfg.control.max_cell_mv=uint16_t(value);
     if(f.get_long("max_delta_mv",&value,0,1000))cfg.control.max_delta_mv=uint16_t(value);
-    if(f.get_long("limited_charge_w",&value,0,5000))cfg.control.limited_charge_w=uint16_t(value);
+    if(f.get_long("limited_charge_w",&value,0,ess::HARD_MAX_W))cfg.control.limited_charge_w=uint16_t(value);
     if(unknown || f.bad[0])snprintf(why,sizeof why,"Invalid battery setting");
     else if(cfg.control.soc_source==battery_control::SocSource::BANK && cfg.ble.pace_capacity_ah<=0)snprintf(why,sizeof why,"Set the PACE capacity before selecting combined SOC");
     else if(listener_bms_set(cfg,why,sizeof why)){handle_bms_get(io);return;}
@@ -1867,7 +1951,7 @@ void handle_ess_lease_post(ControlExchange &io) {
         else error=listener_ess_lease_clear(id.c_str());
     } else {
         if(io.args()!=3 || !fields.get_long("ttl_s",&ttl,5,60) ||
-           !fields.get_long("charge_w",&watts,0,5000) || fields.bad[0])error="The request was refused.";
+           !fields.get_long("charge_w",&watts,0,ess::HARD_MAX_W) || fields.bad[0])error="The request was refused.";
         else error=listener_ess_lease_set(id.c_str(),uint32_t(ttl),int(watts));
     }
     if(error) {
@@ -2150,6 +2234,23 @@ void begin() {
     });
     private_route("/charger", HTTP_GET, [] { server.send_P(200, "text/html", CHARGER_HTML); });
     private_route("/api/device", HTTP_GET, handle_device);
+    private_route("/api/device/inverter-access", HTTP_POST, [] {
+        const String value = server.arg("access");
+        if (value.length() != 1 || value[0] < '0' || value[0] > '2') {
+            console_error(400, "Unknown inverter access mode");
+            return;
+        }
+        if (const char *error = listener_set_inverter_access(value[0] - '0')) console_error(409, error);
+        else {
+            settings_changed();
+            server.send(200, "application/json", "{\"ok\":true}");
+        }
+    });
+    private_route("/api/device/grid-support/reset-heat", HTTP_POST, [] {
+        if (!same_origin()) { console_error(403, "Open the controller using its local address."); return; }
+        if (!listener_reset_low_heat()) { console_error(409, "Reset unavailable"); return; }
+        server.send(200,"application/json","{\"ok\":true}");
+    });
     private_route("/api/device/language", HTTP_POST, [] { settings_changed(); handle_language(); });
     private_route("/api/device/timezones", HTTP_GET, [] {
         server.send_P(200, "application/json", controller_time::names_json());
@@ -2167,6 +2268,33 @@ void begin() {
     private_route("/", HTTP_GET, handle_root);
     private_route("/diagnostics",HTTP_GET,[]{server.send_P(200,"text/html",DIAGNOSTICS_HTML);});
     private_route("/api/diagnostics",HTTP_GET,handle_diagnostics_get);
+    private_route("/api/diagnostics/record",HTTP_POST,[] {
+        uint32_t id;
+        int status = bus_recorder::begin(id);
+        if (status != 200) { console_error(status, status == 409 ? "A recording is running." : "Insufficient free memory."); return; }
+        server.send(200,"text/plain",String(id));
+    });
+    private_route("/api/diagnostics/record",HTTP_GET,[] {
+        uint32_t id = server.arg("id").toInt(), cursor = server.arg("cursor").toInt();
+        std::unique_ptr<bus_recorder::Row[]> rows(new(std::nothrow) bus_recorder::Row[bus_recorder::BATCH]);
+        bus_recorder::Page page;
+        if (!rows) { console_error(503,"Insufficient free memory."); return; }
+        if (!bus_recorder::read(id,cursor,page,rows.get())) { console_error(409,"Recording expired or cursor invalid."); return; }
+        String csv;
+        if (!csv.reserve((page.next-page.first)*96 + 32)) { console_error(503,"Insufficient free memory."); return; }
+        char line[112];
+        for (uint32_t i=page.first; i<page.next; ++i) {
+            const auto &r = rows[i-page.first];
+            int n=snprintf(line,sizeof(line),"%lu,%lu,%02X%02X,%02X,%u,%u,", (unsigned long)i,
+                (unsigned long)r.offset_us,r.addr0,r.addr1,r.type,r.sequence,r.wire_bytes);
+            for (uint8_t j=0; j<r.telemetry_bytes; ++j) n+=snprintf(line+n,sizeof(line)-n,"%02X",r.telemetry[j]);
+            line[n++]='\n'; line[n]=0; csv+=line;
+        }
+        server.sendHeader("Cache-Control","no-store");
+        server.sendHeader("X-First",String(page.first)); server.sendHeader("X-Next",String(page.next));
+        server.sendHeader("X-Total",String(page.total)); server.sendHeader("X-Finished",page.finished ? "1" : "0");
+        server.send(200,"text/csv",csv);
+    });
 #ifdef BRAIN_ZERO_BLE
     private_route("/api/diagnostics/crash",HTTP_GET,[]{
         if(!same_origin()){console_error(403,"Open the controller using its local address.");return;}
@@ -2194,10 +2322,27 @@ void begin() {
         firmware_release_reply(200);
     });
     private_route("/api/firmware/release/check", HTTP_POST, firmware_release_check);
+#ifdef BRAIN_ZERO_MP2_BENCH
+    private_route("/api/firmware/mp2/preflight", HTTP_POST, finish_mp2_image_check, check_mp2_image_chunk);
+    private_route("/api/firmware/mp2/stage", HTTP_POST, finish_mp2_image_check, check_mp2_image_chunk);
+    private_route("/api/firmware/mp2/stage", HTTP_GET, [] {
+        server.sendHeader("Cache-Control", "no-store");
+        server.send(200, "application/json", bench_store.verified()
+            ? "{\"stored_image_verified\":true,\"target\":2623570,\"programming_available\":false}"
+            : "{\"stored_image_verified\":false,\"programming_available\":false}");
+    });
+#endif
     private_route("/api/firmware/release/stage", HTTP_POST, firmware_release_stage);
 #ifdef BRAIN_ZERO_BLE
     private_route("/api/firmware/release/cancel",HTTP_POST,firmware_release_cancel);
 #endif
+    private_route("/api/firmware/update-mode", HTTP_POST, [] {
+        if (const char *why = firmware_access()) { firmware_reply(403, why); return; }
+        const String enabled = server.arg("enabled");
+        if (enabled != "0" && enabled != "1") { firmware_reply(400, "Choose On or Off."); return; }
+        const char *why = listener_set_update_mode(enabled == "1");
+        firmware_reply(why ? 409 : 200, why);
+    });
     private_route("/api/firmware/upload", HTTP_POST, finish_firmware_upload, firmware_upload_chunk);
     private_route("/api/firmware/install", HTTP_POST, [] { firmware_action(firmware_ota::Action::INSTALL); });
     private_route("/api/firmware/rollback", HTTP_POST, [] { firmware_action(firmware_ota::Action::ROLLBACK); });
@@ -2292,6 +2437,9 @@ void loop() {
         }
         if (!uint32_t(served_ip)) { server.begin(); served_ip = WiFi.softAPIP(); }
         server.handleClient();
+#ifdef BRAIN_ZERO_MP2_BENCH
+        if (bench_image.started || bench_image.failed) bench_image.reset();
+#endif
         if (upload_len) { vebus::erase_secret(settings_file, upload_len); upload_len = 0; }
         if (firmware_upload.seen) {
             if (firmware_upload.owns) firmware_ota::discard("Firmware upload interrupted. Choose the file again.");
@@ -2350,6 +2498,9 @@ void loop() {
     if (has_ip) {
         refresh_mdns(ip, now);
         server.handleClient();
+#ifdef BRAIN_ZERO_MP2_BENCH
+        if (bench_image.started || bench_image.failed) bench_image.reset();
+#endif
         if (upload_len) {
             vebus::erase_secret(settings_file, upload_len);
             upload_len = 0;

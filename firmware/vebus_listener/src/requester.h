@@ -94,7 +94,14 @@ struct SocSync {
 
 class Requester {
   public:
+    enum class Access : uint8_t { MONITOR, SETTINGS, CONTROL };
+    Access access() const { return access_; }
+    bool runtime_allowed() const { return access_ == Access::CONTROL; }
+    bool settings_allowed() const { return access_ != Access::MONITOR; }
+    const char *access_change_problem(Access next, int64_t now) const;
+    void set_access(Access next);
     void external_battery(bool valid,float soc,float extra_current_a){
+        if (!runtime_allowed()) return;
         external_soc_valid_=valid;external_soc_raw_=int(soc*2+0.5f);
         extra_current_raw_=int(extra_current_a*10+0.5f);external_battery_enabled_=true;
     }
@@ -170,6 +177,7 @@ class Requester {
     bool read_charger(int64_t now, char *why, size_t cap, charger::Profile profile = charger::Profile::CHARGER);
     void watch_charger(int64_t now); // background refresh after supported firmware is identified
     bool set_charger(int64_t now, const charger::Change &change, char *why, size_t cap, charger::Profile profile = charger::Profile::CHARGER);
+    int reported_charge_max_a(int64_t now) const;
     charger::View charger_view(int64_t now, charger::Profile profile = charger::Profile::CHARGER) const;
     // Allow-listed, read-only RAM/metadata probe; ESS writes retain priority.
     static constexpr int METER_COUNT = 22;
@@ -333,6 +341,8 @@ class Requester {
         KINDS
     };
     void note(const char *fmt, ...);
+    Access access_ = Access::CONTROL;
+    bool permitted(Kind kind) const;
     bool test_job(int64_t now, Kind *kind);
     bool control_job(int64_t now, Kind *kind);
     bool alarm_poll() const { return by_control_ && (kind_ == ALARM_CAPABILITY || kind_ == ALARM_STATUS); }
@@ -438,6 +448,8 @@ class Requester {
     // the bus as heard
     int last_nr_ = -1;
     int64_t sync_t0_ = -1, prev_sync_t0_ = -1;  // starts of the Multi's last two sync frames
+    bool ess_flags_need_release_ = false;
+    bool uncertain_claim_ = false;
     bool clean_ = false;                        // no bad frame since the last sync
     int64_t first_heard_ = -1, last_other_ = -1;  // first frame heard; last valid frame not our own
     int64_t other_end_ = -1;                    // end of the last frame from another master

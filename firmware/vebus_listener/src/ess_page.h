@@ -41,10 +41,16 @@ R"HTML(
 <header><h1>ESS settings</h1><a href="/diagnostics">Diagnostics</a></header>
 <main>
 <p id="status" role="status">Loading ESS status…</p>
-<form id="f" autocomplete="off" novalidate>
-<h2>This ESP32</h2>
+<h2>Inverter access</h2>
 <div class="card">
-<div class="row"><label class="name" for="run">Run ESS from this ESP32</label><input type="checkbox" id="run" name="run">
+<label for="inverter-access">Mode</label>
+<select id="inverter-access" disabled><option value="0">Monitor only</option><option value="1">Monitor and change settings</option><option value="2">Control my inverter</option></select>
+<p id="access-help" class="s"></p><button type="button" id="save-access" disabled>Save</button>
+<span id="access-message" role="status"></span></div>
+<form id="f" autocomplete="off" novalidate><fieldset id="ess-fields" style="border:0;padding:0;margin:0" disabled>
+<h2>ESS control</h2>
+<div class="card">
+<div class="row"><label class="name" for="run">Start ESS</label><input type="checkbox" id="run" name="run">
 <span class="hint">The controller yields to Venus when it detects an MK3 master.</span></div>
 </div>
 <h2>ESS mode</h2>
@@ -71,23 +77,23 @@ R"HTML(<span class="hint">Surplus solar on AC-out can still charge the battery.<
 )HTML"
 #endif
 R"HTML(</div>
-<div class="row"><label class="name" for="voltage_hold_v">Switch to grid at</label><input type="number" id="voltage_hold_v" name="voltage_hold_v" min="8" max="80" step="0.01" placeholder="V" required disabled> V
-<span class="hint" id="voltage-hold-status">Waiting for controller status</span></div>
+<div class="row"><label class="name" for="voltage_hold_v">Switch to grid at</label><input type="number" id="voltage_hold_v" name="voltage_hold_v" step="0.01" placeholder="V" required disabled> V
+<span class="hint" id="voltage-range"></span><span class="hint" id="voltage-hold-status">Waiting for controller status</span></div>
 )HTML"
 #ifdef BRAIN_ZERO_BLE
-R"HTML(<div class="row"><label class="name" for="voltage_release_v">Switch back above</label><input type="number" id="voltage_release_v" name="voltage_release_v" min="8" max="80" step="0.01" placeholder="V" disabled> V
+R"HTML(<div class="row"><label class="name" for="voltage_release_v">Switch back above</label><input type="number" id="voltage_release_v" name="voltage_release_v" step="0.01" placeholder="V" disabled> V
 <span class="hint">Leave blank to wait for the next charge window. To resume battery use sooner, enter a voltage. The battery must stay above it for 30 seconds.</span></div>
 )HTML"
 #endif
 R"HTML(</div>
 <h2>Limits</h2>
 <div class="card">
-<div class="row"><label class="name"><input type="checkbox" data-limit="max_feed_in">Limit system feed-in</label><input type="number" id="max_feed_in" name="max_feed_in" min="0" max="5000" step="1"> W
+<div class="row"><label class="name"><input type="checkbox" data-limit="max_feed_in">Limit system feed-in</label><input type="number" id="max_feed_in" name="max_feed_in" min="0" step="1"> W
 <span class="hint">Limits exports to the grid, including the grid setpoint.</span></div>
 
 </div>
 <div class="bar"><button type="submit">Save</button><button type="button" id="reload">Discard changes</button><span id="msg" class="s"></span></div>
-</form>
+</fieldset></form>
 </main>
 
 <script>
@@ -96,6 +102,14 @@ const t=text=>typeof text==="string"?(window.bzText?.(text)??text):text;
 const fmt=(template,values)=>window.bzFormat?.(template,values)??template.replace(/\{(\w+)\}/g,(match,key)=>values[key]??match);
 const DAYS=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Every day","Weekdays","Weekends","Monthly, the 1st"];
 const LIMITS=["max_feed_in"];
+let loadedThresholds={};
+function unchangedLegacyValue(input){
+    if(input.validity.badInput || input.value==="")return false;
+    if(input.name==="max_feed_in")return limitBox("max_feed_in").checked && input.valueAsNumber===loadedThresholds.max_feed_in;
+    if(!E("voltage_hold_enabled").checked || !loadedThresholds.voltage_hold_cv)return false;
+    const key={voltage_hold_v:"voltage_hold_cv",voltage_release_v:"voltage_release_cv"}[input.name];
+    return key && Math.round(input.valueAsNumber*100)===loadedThresholds[key];
+}
 const MODE_HINT=["BatteryLife adjusts the discharge threshold based on recent charging and keeps it at or above the minimum SOC.",
 "Discharge stops at the minimum SOC. Slow charging from the grid starts five percentage points below it.",
 "Charges up to the configured limits and prevents discharge while the grid is available.",
@@ -125,6 +139,7 @@ R"HTML(function showVoltageHold(){E("voltage_hold_v").disabled=!E("voltage_hold_
 )HTML"
 #endif
 R"HTML(function fill(s){
+loadedThresholds=s;
 E("run").checked=!!s.run;E("mode").value=s.mode;
 E("ext_no_charge").checked=!!s.ext_no_charge;E("ext_no_feed_in").checked=!!s.ext_no_feed_in;
 E("voltage_hold_enabled").checked=!!s.voltage_hold_cv;
@@ -144,7 +159,7 @@ function highlightSchedule(slot){
 for(let i=1;i<=5;i++){const row=$("r"+i),active=slot==i-1;row.classList.toggle("active",active);row.setAttribute("aria-current",String(active))}}
 function live(st,s){
 const controlling=st.run&&st.ctl==="writing",slot=controlling?st.schedule:-1;
-const status=[t(!st.run?"ESS is off":controlling?"ESS active":st.ctl==="paused"?"Venus (MK3) is in control":"Waiting for inverter control")];
+const status=[t(st.ctl==="paused"?"Venus (MK3) is in control":savedAccess===0?"Monitor only":savedAccess===1?"Monitor and change settings":!st.run?"ESS is off":controlling?"ESS active":"Waiting for inverter control")];
 if(slot>=0)status.push(fmt("Charge window {slot}",{slot:slot+1}));
 if(controlling&&st.grid_hold)status.push(t("Grid hold requested"));
 else if(controlling&&st.charging)status.push(t("Charging requested"));
@@ -173,10 +188,42 @@ async function detectTimeZone(status){
         // A failed detection should not interrupt ESS status or settings.
     }
 }
+const accessSelect=$("inverter-access"),applyAccess=$("save-access");
+let savedAccess=null;
+function showAccess(){
+    const hints=["Read measurements and download settings. With a GX connected, downloads use only free bus cycles.",
+        "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.",
+        "Allow ESS schedules, Grid Support, manual controls and stored settings changes."];
+    $("access-help").textContent=t(hints[Number(accessSelect.value)]);
+    applyAccess.disabled=savedAccess===null || Number(accessSelect.value)===savedAccess;
+}
+accessSelect.onchange=showAccess;
+applyAccess.onclick=async()=>{
+    accessSelect.disabled=applyAccess.disabled=true;
+    try{
+        const r=await fetch("/api/device/inverter-access",{method:"POST",body:new URLSearchParams({access:accessSelect.value})});
+        const j=await r.json();if(!r.ok)throw Error(j.error||"Could not save settings.");
+        await load(true);$("access-message").textContent=t("Saved");
+    }catch(e){$("access-message").textContent=t(e.message)}
+    finally{accessSelect.disabled=false;showAccess()}
+};
 async function load(full){
     const response=await fetch("/api/ess",{cache:"no-store"});
     if(!response.ok)throw Error("ESS request failed");
-    const {settings,status}=await response.json();
+    const {settings,status,limits,inverter_access}=await response.json();
+    if (full || savedAccess!==inverter_access) {
+        savedAccess=inverter_access;
+        accessSelect.value=String(savedAccess);accessSelect.disabled=false;
+        $("ess-fields").disabled=savedAccess!==2;showAccess();
+    }
+    for(const key of ["voltage_hold_v","voltage_release_v"]){
+        const e=E(key);if(!e)continue;
+        e.min=limits.min_cv/100;e.max=limits.max_cv/100;
+    }
+    $("voltage-range").textContent=limits.min_cv?fmt("{minimum}–{maximum} {unit}",{minimum:limits.min_cv/100,maximum:limits.max_cv/100,unit:"V"}):t("Range unavailable");
+    E("max_feed_in").max=limits.grid_w;
+    limitBox("max_feed_in").disabled=limits.grid_w<0 && settings.max_feed_in<0;
+    E("voltage_hold_enabled").disabled=!limits.min_cv&&!settings.voltage_hold_cv;
     detectTimeZone(status);
     if(full)fill(settings);
     live(status,settings);
@@ -187,13 +234,13 @@ E("mode").addEventListener("change",showMode);
 E("voltage_hold_enabled").addEventListener("change",showVoltageHold);
 LIMITS.forEach(k=>limitBox(k).addEventListener("change",()=>{E(k).disabled=!limitBox(k).checked}));
 F.addEventListener("submit",async e=>{e.preventDefault();
-const bad=[...F.elements].find(x=>!x.disabled&&x.willValidate&&!x.checkValidity());
+const bad=[...F.elements].find(x=>!x.disabled&&x.willValidate&&!x.checkValidity()&&!unchangedLegacyValue(x));
 if(bad){bad.focus();$("msg").textContent="check the highlighted field";return}
 const b=new URLSearchParams();b.set("run",E("run").checked?1:0);
 b.set("voltage_hold_cv",E("voltage_hold_enabled").checked?Math.round(E("voltage_hold_v").valueAsNumber*100):0);
 )HTML"
 #ifdef BRAIN_ZERO_BLE
-R"HTML(b.set("voltage_release_cv",E("voltage_release_v").value===""?0:Math.round(E("voltage_release_v").valueAsNumber*100));
+R"HTML(b.set("voltage_release_cv",!E("voltage_hold_enabled").checked||E("voltage_release_v").value===""?0:Math.round(E("voltage_release_v").valueAsNumber*100));
 )HTML"
 #endif
 R"HTML(b.set("mode",E("mode").value);

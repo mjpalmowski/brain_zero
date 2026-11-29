@@ -20,6 +20,8 @@ inline AcBudget ac_budget(const vebus::State &s, int64_t now, int64_t epoch, boo
         phase.device_state < 7 || phase.device_state > 9 || !fresh(s.limit_a.t) ||
         !fresh(s.limit_max_a.t) || !fresh(s.acin_w.t) || !fresh(s.acout_w.t)) return {-1, -1};
 
+    const auto *model = s.electrical_model(now);
+    if (!model || !model->transfer_a || model->ac_v != 230) return {-1, -1};
     const float volts = phase.mains_v, amps = fabsf(phase.mains_a);
     const float limit = s.limit_a.v, max_limit = s.limit_max_a.v;
     if (!(volts >= 187 && volts <= 265 && amps <= 200 && limit >= 0 &&
@@ -34,8 +36,9 @@ inline AcBudget ac_budget(const vebus::State &s, int64_t now, int64_t epoch, boo
         if (non_active_sq == 0) return int(rated_va);
         return int(sqrtf(fmaxf(0, rated_va * rated_va - non_active_sq)));
     };
-    const int feeder_w = real_w(limit);
-    if (charge_input_da < 0 || charge_input_da >= limit * 10) return {feeder_w, feeder_w};
+    const float feeder_a = fminf(limit, model->transfer_a);
+    const int feeder_w = real_w(feeder_a);
+    if (charge_input_da < 0 || charge_input_da >= feeder_a * 10) return {feeder_w, feeder_w};
     return {feeder_w, real_w(charge_input_da / 10.0f)};
 }
 

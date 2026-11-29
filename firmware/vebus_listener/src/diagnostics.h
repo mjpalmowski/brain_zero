@@ -7,12 +7,14 @@
 #include "external_battery.h"
 
 namespace diagnostics {
-#ifdef BRAIN_ZERO_BLE
+#if defined(BRAIN_ZERO_MP2_BENCH)
+#define BRAIN_ZERO_VARIANT "-mp2-bench"
+#elif defined(BRAIN_ZERO_BLE)
 #define BRAIN_ZERO_VARIANT "-ble"  // not for sale; tools/publish_firmware.py refuses it
 #else
 #define BRAIN_ZERO_VARIANT ""
 #endif
-constexpr const char *BUILD = "console-preview-20261128.7" BRAIN_ZERO_VARIANT;
+constexpr const char *BUILD = "console-preview-20261128.19" BRAIN_ZERO_VARIANT;
 constexpr uint32_t RELEASE_VERSION = 2026112807;
 struct Cache {
     int64_t now = 0, policy_at = -1;

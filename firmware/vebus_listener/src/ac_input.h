@@ -1,19 +1,23 @@
 // Captured runtime IgnoreAcIn1 command and local reconnection policy. No Arduino dependencies.
 #pragma once
 #include <stdint.h>
+#include "multiplus_ii.h"
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
 
 namespace acinput {
+// The v1 record predates model metadata. Only this profile could create it.
+inline unsigned legacy_nominal_v() { return multiplus_ii::find(2623563)->nominal_voltage; }
 struct Config {
     uint16_t version = 1, minutes = 30;
-    float reconnect_soc = 10, reconnect_v = 50;
+    float reconnect_soc = 10, reconnect_v = legacy_nominal_v() * 25.f / 24;
 };
-inline bool valid(const Config &c) {
+// Only 2623563 has a qualified Ignore AC transport.
+inline bool valid(const Config &c, unsigned nominal = legacy_nominal_v()) {
     return c.version == 1 && c.minutes >= 1 && c.minutes <= 240 && isfinite(c.reconnect_soc) &&
-        c.reconnect_soc >= 0 && c.reconnect_soc <= 95 && isfinite(c.reconnect_v) && c.reconnect_v >= 48 &&
-        c.reconnect_v <= 56 && fabs(c.reconnect_soc-round(c.reconnect_soc)) < .0001 &&
+        c.reconnect_soc >= 0 && c.reconnect_soc <= 95 && isfinite(c.reconnect_v) && nominal && c.reconnect_v >= nominal &&
+        c.reconnect_v <= nominal * 7.f / 6 && fabs(c.reconnect_soc-round(c.reconnect_soc)) < .0001 &&
         fabs(c.reconnect_v*10-round(c.reconnect_v*10)) < .001;
 }
 
@@ -21,6 +25,7 @@ inline bool valid(const Config &c) {
 struct Wire {
     enum Job { NONE, VERSION, WRITE, STATUS };
     bool enabled=false, wanted=false, version_known=false, supported=false, verified=false, ack=false, fault=false;
+    bool status_only=false;  // Read the ignore flag for ESS without sending an AC-input command.
     int sent_value=-1, raw=-1, version_tries=0, release_tries=0;
     uint32_t firmware=0, writes=0, acknowledgements=0, reads=0;
     int64_t sent_at=-1, status_at=-1, next_version=0, next_write=0, next_status=0;
@@ -34,14 +39,14 @@ struct Wire {
         if (wanted != value) { wanted=value; verified=false; next_write=next_status=0; release_tries=0; }
     }
     void owner_lost() {
-        wanted=false; version_known=supported=verified=ack=fault=false;
+        wanted=false; version_known=supported=status_only=verified=ack=fault=false;
         sent_value=raw=-1; sent_at=status_at=-1; next_version=next_write=next_status=0;
         version_tries=release_tries=0; error="Another bus master is active";
     }
     Job job(int64_t now) {
         if (!enabled) return NONE;
         if (!version_known) return now>=next_version ? VERSION : NONE;
-        if (!supported) return NONE;
+        if (!supported) return status_only && now>=next_status ? STATUS : NONE;
         if (wanted && sent_value==1 && !verified && sent_at>=0 && now-sent_at>5000000) {
             wanted=false; fault=true; verified=false; release_tries=0; next_write=0;
             error="Ignore readback failed; reconnecting";
@@ -147,7 +152,8 @@ class Runtime {
         bool fresh=in.telemetry && in.main_at>=0 && in.now>=in.main_at && in.now-in.main_at<3000000;
         // Last active input/voltage alone cannot prove grid acceptance. Require
         // fresh L1 operating-state observations, clear ignore and 3 s stability.
-        if (actual==0 && fresh && main_grid && w.verified && w.sent_value==0) {
+        const bool grid_readback = w.status_only ? !w.wanted && w.sent_value < 0 : w.verified && w.sent_value == 0;
+        if (actual==0 && fresh && main_grid && grid_readback) {
             if (grid_since<0) grid_since=in.now;
             grid=in.now-grid_since>=3000000 ? 1 : -1;
         } else { grid_since=-1; grid=actual>=0&&fresh?0:-1; }
@@ -183,6 +189,8 @@ class Runtime {
 
 inline size_t to_json(const Runtime &r, const Wire &w, char *out, size_t cap) {
     int a=w.actual(r.latest.now);
+    const auto *model=w.supported ? multiplus_ii::find(w.firmware) : nullptr;
+    const unsigned nominal=model ? model->nominal_voltage : 0;
     char soc[32]="null",voltage[32]="null";
     if(r.latest.soc_valid)snprintf(soc,sizeof soc,"%.1f",r.latest.soc);
     if(r.latest.voltage_valid)snprintf(voltage,sizeof voltage,"%.2f",r.latest.voltage);
@@ -192,12 +200,12 @@ inline size_t to_json(const Runtime &r, const Wire &w, char *out, size_t cap) {
     int n=snprintf(out,cap,"{\"revision\":%u,\"requested\":%s,\"ignored\":%s,\"grid_connected\":%s,"
         "\"start_blocked\":\"%s\","
         "\"phase\":\"%s\",\"reason\":\"%s\",\"can_enable\":%s,\"soc\":%s,\"soc_source\":\"%s\",\"battery_voltage\":%s,"
-        "\"effective_soc_floor\":%.1f,\"remaining_s\":%ld,\"settings\":{\"reconnect_soc\":%.0f,\"reconnect_v\":%.1f,\"minutes\":%u},"
+        "\"effective_soc_floor\":%.1f,\"remaining_s\":%ld,\"reconnect_min_v\":%u,\"reconnect_max_v\":%.1f,\"settings\":{\"reconnect_soc\":%.0f,\"reconnect_v\":%.1f,\"minutes\":%u},"
         "\"transport\":{\"supported\":%s,\"firmware\":%u,\"raw_status\":%d,\"age_s\":%.1f,\"verified\":%s,\"acknowledged\":%s,"
         "\"writes\":%u,\"acks\":%u,\"reads\":%u,\"error\":\"%s\"}}",
         r.revision,r.requested?"true":"false",a<0?"null":a?"true":"false",r.grid<0?"null":r.grid?"true":"false",
         blocked?blocked:"",r.phase,r.reason,r.can_enable?"true":"false",soc,r.latest.soc_source,voltage,r.floor,
-        long(r.requested && r.expires>r.latest.now?(r.expires-r.latest.now)/1000000:0),r.config.reconnect_soc,r.config.reconnect_v,r.config.minutes,
+        long(r.requested && r.expires>r.latest.now?(r.expires-r.latest.now)/1000000:0),nominal,nominal*7./6,r.config.reconnect_soc,r.config.reconnect_v,r.config.minutes,
         w.supported?"true":"false",w.firmware,w.raw,w.status_at<0?-1.0:(r.latest.now-w.status_at)/1e6,
         w.verified?"true":"false",w.ack?"true":"false",w.writes,w.acknowledgements,w.reads,w.error);
     if(n<0 || size_t(n)>=cap){if(cap)out[0]=0;return 0;}return size_t(n);

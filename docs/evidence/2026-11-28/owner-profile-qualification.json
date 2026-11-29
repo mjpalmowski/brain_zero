@@ -1,0 +1,622 @@
+{
+  "venus_os": "v3.64",
+  "driver_sha256": "bb4f66da146af7bf63f145f475c06970de50b4114c2dbb6a526dc1ad48bb6a55",
+  "synthetic_identity": true,
+  "physical_serial_visible": false,
+  "live_system_bus_visible": false,
+  "standalone_230v": [
+    {
+      "firmware": 2615498,
+      "source": "https://community.victronenergy.com/t/16763/14",
+      "export_sha256": "07c07fbec980edab452860ce8844e6af26dc3921280d170a1b7d9f7c82981ce6",
+      "descriptor_sha256": "053adf8ed062759dc754dbfa25786e37786f26cef150f0144fb058266c9d350c",
+      "grid_sha256": "f30cd575332688b28f040b7c3875e0fb98d0e21f9637d4aa9c5f4e37f8f136b1",
+      "version_reply": "cae82700081d00003b10",
+      "unit_info": "2f01010100000000e000",
+      "venus_ess_layouts": [
+        130,
+        137
+      ],
+      "absent_assistant_writes": 0,
+      "venus_stored_settings": {
+        "2": {
+          "before_raw": 2880,
+          "wire_and_backup_readback_raw": 2879,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "3": {
+          "before_raw": 2760,
+          "wire_and_backup_readback_raw": 2759,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "4": {
+          "before_raw": 120,
+          "wire_and_backup_readback_raw": 119,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        }
+      },
+      "brain_zero_upload_readback": true
+    },
+    {
+      "firmware": 2623498,
+      "source": "https://community.victronenergy.com/t/61351/20",
+      "export_sha256": "b421965deecc2cc143127a771bd99852bb804dd61e3b46f682497c8d2fc0fbdc",
+      "descriptor_sha256": "1833e3a42fd436df4f006c7b8634b8d14e521b6022f7e4da17672fffa6411a56",
+      "grid_sha256": "f30cd575332688b28f040b7c3875e0fb98d0e21f9637d4aa9c5f4e37f8f136b1",
+      "version_reply": "0a082800081d00003b10",
+      "unit_info": "2f01010100000000f000",
+      "venus_ess_layouts": [
+        130,
+        137
+      ],
+      "absent_assistant_writes": 0,
+      "venus_stored_settings": {
+        "2": {
+          "before_raw": 5760,
+          "wire_and_backup_readback_raw": 5759,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": true
+        },
+        "3": {
+          "before_raw": 5520,
+          "wire_and_backup_readback_raw": 5519,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": true
+        },
+        "4": {
+          "before_raw": 70,
+          "wire_and_backup_readback_raw": 69,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": true
+        }
+      },
+      "brain_zero_upload_readback": true
+    },
+    {
+      "firmware": 2623552,
+      "source": "https://community.victronenergy.com/t/10999/1",
+      "export_sha256": "5e6ba77e2df2dc5ba3c51439c7a831d2b408610462a385fdb704c35a719c806f",
+      "descriptor_sha256": "ef989ad9c2125fda0ad6ed40c837ce42c259aa4ed27e248139749d7fd96d4bce",
+      "grid_sha256": "4404900e39821d5b84975bace7e352e2e24aa3d45458c265b224cc5c36880ee1",
+      "version_reply": "40082800081d00003f10",
+      "unit_info": "2f01010100000000e000",
+      "venus_ess_layouts": [
+        130,
+        137
+      ],
+      "absent_assistant_writes": 0,
+      "venus_stored_settings": {
+        "2": {
+          "before_raw": 5760,
+          "wire_and_backup_readback_raw": 5759,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "3": {
+          "before_raw": 5520,
+          "wire_and_backup_readback_raw": 5519,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "4": {
+          "before_raw": 70,
+          "wire_and_backup_readback_raw": 69,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        }
+      },
+      "brain_zero_upload_readback": true
+    },
+    {
+      "firmware": 2623556,
+      "source": "https://community.victronenergy.com/t/36111/4",
+      "export_sha256": "c30b6bf1d40754c8ec6015ee5b8aa48dba8df160471378768d4d32de0690f7de",
+      "descriptor_sha256": "e66a03aab5a70118df780a77f219f8d8c2671eceb67e1fec7f655600c700bf65",
+      "grid_sha256": "8905c42d128f82e1890edfd2c20ee3f852ab8339936e9618943bfe3dfaafaa2e",
+      "version_reply": "44082800081d00004010",
+      "unit_info": "2f01010100000000e000",
+      "venus_ess_layouts": [
+        130,
+        137
+      ],
+      "absent_assistant_writes": 0,
+      "venus_stored_settings": {
+        "2": {
+          "before_raw": 5760,
+          "wire_and_backup_readback_raw": 5759,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "3": {
+          "before_raw": 5520,
+          "wire_and_backup_readback_raw": 5519,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "4": {
+          "before_raw": 70,
+          "wire_and_backup_readback_raw": 69,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        }
+      },
+      "brain_zero_upload_readback": true
+    },
+    {
+      "firmware": 2623558,
+      "source": "https://community.victronenergy.com/t/47640/31",
+      "export_sha256": "a5681756c3a8104067a6864cb5274e547c3c0984a74ffb5eacbdf8f9f9d4963f",
+      "descriptor_sha256": "c8f297d956572a52e49bbdb08332fa9520ac40c49232bd036a547fc9b781e5fd",
+      "grid_sha256": "c56e266d94bb1ef33e3b8a9f58780542147dbe6dccfa99fc300a71677526ea16",
+      "version_reply": "46082800081d00004110",
+      "unit_info": "2f01010100000000e000",
+      "venus_ess_layouts": [
+        130,
+        137
+      ],
+      "absent_assistant_writes": 0,
+      "venus_stored_settings": {
+        "2": {
+          "before_raw": 5760,
+          "wire_and_backup_readback_raw": 5759,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "3": {
+          "before_raw": 5520,
+          "wire_and_backup_readback_raw": 5519,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "4": {
+          "before_raw": 70,
+          "wire_and_backup_readback_raw": 69,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        }
+      },
+      "brain_zero_upload_readback": true
+    },
+    {
+      "firmware": 2627508,
+      "source": "https://community.victronenergy.com/t/54911/23",
+      "export_sha256": "8cb2f3db6e22df2494d46759d1c819a5ecb3f7cdf91ff28ec895b48881cbcf8d",
+      "descriptor_sha256": "5bd495b2e52f49b0129dac885ce84b36888ec2a0e23de2c98fe92aaa786d1686",
+      "grid_sha256": "191d3490119410bbdace9e4ec52a685c014ddddc2d18f57382215838780a61d1",
+      "version_reply": "b4172800081d00003c10",
+      "unit_info": "2f01010100000000e000",
+      "venus_ess_layouts": [
+        130,
+        137
+      ],
+      "absent_assistant_writes": 0,
+      "venus_stored_settings": {
+        "2": {
+          "before_raw": 5760,
+          "wire_and_backup_readback_raw": 5759,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "3": {
+          "before_raw": 5520,
+          "wire_and_backup_readback_raw": 5519,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "4": {
+          "before_raw": 140,
+          "wire_and_backup_readback_raw": 139,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        }
+      },
+      "brain_zero_upload_readback": true
+    },
+    {
+      "firmware": 2629551,
+      "source": "https://community.victronenergy.com/t/10734/21",
+      "export_sha256": "22f6e4b3c5c39b8b0633b2467e3b2ac970b1ced34b2684309c8032f17121ebc3",
+      "descriptor_sha256": "f2d6f8695d6ff4eaaa23042af9f7a11ff2f054ae71b8af6cad095b6b2b98d200",
+      "grid_sha256": "42ef72e8efc885edc64a53385d8624c250452a58c340cb796a6fc79f4b06fa1f",
+      "version_reply": "af1f2800081d00003f10",
+      "unit_info": "2f01010100000000e000",
+      "venus_ess_layouts": [
+        130,
+        137
+      ],
+      "absent_assistant_writes": 0,
+      "venus_stored_settings": {
+        "2": {
+          "before_raw": 5760,
+          "wire_and_backup_readback_raw": 5759,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "3": {
+          "before_raw": 5520,
+          "wire_and_backup_readback_raw": 5519,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "4": {
+          "before_raw": 35,
+          "wire_and_backup_readback_raw": 34,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        }
+      },
+      "brain_zero_upload_readback": true
+    },
+    {
+      "firmware": 2629551,
+      "source": "https://community.victronenergy.com/t/10734/21",
+      "export_sha256": "5f9682dd3f065b13a342c51def91be7f1a3a36a408b98d46ceb105fc29df5172",
+      "descriptor_sha256": "7ca1efa47088e564747aeb0b28d70705e278f7cb8406e25cd429e036483146d3",
+      "grid_sha256": "42ef72e8efc885edc64a53385d8624c250452a58c340cb796a6fc79f4b06fa1f",
+      "version_reply": "af1f2800081d00003f10",
+      "unit_info": "2f01010100000000e000",
+      "venus_ess_layouts": [
+        130,
+        137
+      ],
+      "absent_assistant_writes": 0,
+      "venus_stored_settings": {
+        "2": {
+          "before_raw": 5760,
+          "wire_and_backup_readback_raw": 5759,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "3": {
+          "before_raw": 5520,
+          "wire_and_backup_readback_raw": 5519,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "4": {
+          "before_raw": 35,
+          "wire_and_backup_readback_raw": 34,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        }
+      },
+      "brain_zero_upload_readback": true
+    },
+    {
+      "firmware": 2629552,
+      "source": "https://community.victronenergy.com/t/18308/8",
+      "export_sha256": "f8191f314b3a2cc1a20b8a79d8c470c32a45f2a4b74770e84c95472de9597d48",
+      "descriptor_sha256": "bb05103a531de9f6d32f623799b1bca8abd605a691bb53e7c310834cbcfe40d5",
+      "grid_sha256": "42ef72e8efc885edc64a53385d8624c250452a58c340cb796a6fc79f4b06fa1f",
+      "version_reply": "b01f2800081d00003f10",
+      "unit_info": "2f01010100000000e000",
+      "venus_ess_layouts": [
+        130,
+        137
+      ],
+      "absent_assistant_writes": 0,
+      "venus_stored_settings": {
+        "2": {
+          "before_raw": 5760,
+          "wire_and_backup_readback_raw": 5759,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "3": {
+          "before_raw": 5520,
+          "wire_and_backup_readback_raw": 5519,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "4": {
+          "before_raw": 35,
+          "wire_and_backup_readback_raw": 34,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        }
+      },
+      "brain_zero_upload_readback": true
+    },
+    {
+      "firmware": 2629552,
+      "source": "https://community.victronenergy.com/t/25468/8",
+      "export_sha256": "714b8e914805d19f7536ca2afdfa95a95db33552e02dcf5825eedcc39376a4f8",
+      "descriptor_sha256": "648866890561df9739b30491d94af4a71b4aee7fa791aa41618dcacc1923875c",
+      "grid_sha256": "42ef72e8efc885edc64a53385d8624c250452a58c340cb796a6fc79f4b06fa1f",
+      "version_reply": "b01f2800081d00003f10",
+      "unit_info": "2f01010100000000f000",
+      "venus_ess_layouts": [
+        130,
+        137
+      ],
+      "absent_assistant_writes": 0,
+      "venus_stored_settings": {
+        "2": {
+          "before_raw": 5760,
+          "wire_and_backup_readback_raw": 5759,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": true
+        },
+        "3": {
+          "before_raw": 5520,
+          "wire_and_backup_readback_raw": 5519,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": true
+        },
+        "4": {
+          "before_raw": 35,
+          "wire_and_backup_readback_raw": 34,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": true
+        }
+      },
+      "brain_zero_upload_readback": true
+    },
+    {
+      "firmware": 2629558,
+      "source": "https://community.victronenergy.com/t/50753/45",
+      "export_sha256": "26b99d0e77b2b8c4dd7e51383e1e0a1a63111a5daa7c02d37a31eb02c8278ce0",
+      "descriptor_sha256": "68f93e33fa855998b9e8648f2191afcbc867e2f5abfae48e7b6f4eea5be71c0c",
+      "grid_sha256": "5b927c79bc976e845a0ff5e8fb1a3d5b3795f3a8a420f94f5b11165092fc11fa",
+      "version_reply": "b61f2800081d00004110",
+      "unit_info": "2f01010100000000e000",
+      "venus_ess_layouts": [
+        130,
+        137
+      ],
+      "absent_assistant_writes": 0,
+      "venus_stored_settings": {
+        "2": {
+          "before_raw": 5760,
+          "wire_and_backup_readback_raw": 5759,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "3": {
+          "before_raw": 5520,
+          "wire_and_backup_readback_raw": 5519,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "4": {
+          "before_raw": 35,
+          "wire_and_backup_readback_raw": 34,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        }
+      },
+      "brain_zero_upload_readback": true
+    },
+    {
+      "firmware": 2699502,
+      "source": "https://community.victronenergy.com/t/33224/1",
+      "export_sha256": "1a32d2dfd13300493f8026cbebc43fd81d4c598ed2db887e2a1b3543b1ef55f1",
+      "descriptor_sha256": "d4733e36ee348adec6030bafad8e875a7078a87673c1c4cbf8ae0a13f0eff60b",
+      "grid_sha256": "9c80da1a579eeac5127d00866374a337450647c7def982d6914fb0a81ee2327e",
+      "version_reply": "ee302900081d00003b10",
+      "unit_info": "2f01010100000000e000",
+      "venus_ess_layouts": [
+        130,
+        137
+      ],
+      "absent_assistant_writes": 0,
+      "venus_stored_settings": {
+        "2": {
+          "before_raw": 5760,
+          "wire_and_backup_readback_raw": 5759,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "3": {
+          "before_raw": 5520,
+          "wire_and_backup_readback_raw": 5519,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "4": {
+          "before_raw": 35,
+          "wire_and_backup_readback_raw": 34,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        }
+      },
+      "brain_zero_upload_readback": true
+    },
+    {
+      "firmware": 2699508,
+      "source": "https://community.victronenergy.com/t/59033/9",
+      "export_sha256": "8ec1c18accb63eac7233e348e0f8b941189d024b9ea106efb8c72ab3f2d351d1",
+      "descriptor_sha256": "78ad49ef6ab7faa9c5201ba29fec68fc78db585a908eaec3df54344d6eaaec5c",
+      "grid_sha256": "b42684109a9aa695100964fc9ccb5f6b4ef60486dc5329184493008c6e9afeae",
+      "version_reply": "f4302900081d00003c10",
+      "unit_info": "2f01010100000000e000",
+      "venus_ess_layouts": [
+        130,
+        137
+      ],
+      "absent_assistant_writes": 0,
+      "venus_stored_settings": {
+        "2": {
+          "before_raw": 5760,
+          "wire_and_backup_readback_raw": 5759,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "3": {
+          "before_raw": 5520,
+          "wire_and_backup_readback_raw": 5519,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "4": {
+          "before_raw": 35,
+          "wire_and_backup_readback_raw": 34,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        }
+      },
+      "brain_zero_upload_readback": true
+    },
+    {
+      "firmware": 2699552,
+      "source": "https://community.victronenergy.com/t/13348/14",
+      "export_sha256": "bfabf22fa5e3fb7cd8498875ffbccd33382cfbee0075329473c71a11b8f31855",
+      "descriptor_sha256": "b53d02ff88cb273e394f6153ec8cc42cd8d1bb7e9b01c87a40955d5369499b6a",
+      "grid_sha256": "ab55ed98f5bcb1d413811413f3aae254265e5c14070db5ec3e53f2cbc5ca505c",
+      "version_reply": "20312900081d00003f10",
+      "unit_info": "2f01010100000000e000",
+      "venus_ess_layouts": [
+        130,
+        137
+      ],
+      "absent_assistant_writes": 0,
+      "venus_stored_settings": {
+        "2": {
+          "before_raw": 5760,
+          "wire_and_backup_readback_raw": 5759,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "3": {
+          "before_raw": 5520,
+          "wire_and_backup_readback_raw": 5519,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "4": {
+          "before_raw": 35,
+          "wire_and_backup_readback_raw": 34,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        }
+      },
+      "brain_zero_upload_readback": true
+    },
+    {
+      "firmware": 2699552,
+      "source": "https://community.victronenergy.com/t/49819/17",
+      "export_sha256": "ada9451e3ee8eb6d1ff318c15713ea72aa43780b2121355da3d51b761f11e3a5",
+      "descriptor_sha256": "fb7dd07d2044594906c227c19326ea7a52c90546e1e3eb695a37b99e549e7c28",
+      "grid_sha256": "ab55ed98f5bcb1d413811413f3aae254265e5c14070db5ec3e53f2cbc5ca505c",
+      "version_reply": "20312900081d00003f10",
+      "unit_info": "2f01010100000000f000",
+      "venus_ess_layouts": [
+        130,
+        137
+      ],
+      "absent_assistant_writes": 0,
+      "venus_stored_settings": {
+        "2": {
+          "before_raw": 5760,
+          "wire_and_backup_readback_raw": 5759,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": true
+        },
+        "3": {
+          "before_raw": 5520,
+          "wire_and_backup_readback_raw": 5519,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": true
+        },
+        "4": {
+          "before_raw": 35,
+          "wire_and_backup_readback_raw": 34,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": true
+        }
+      },
+      "brain_zero_upload_readback": true
+    },
+    {
+      "firmware": 2699562,
+      "source": "https://community.victronenergy.com/t/60669/1",
+      "export_sha256": "9397a4a5c75b990ddf01398e9205cf18d0a3256d4cfaa76518873eacf6080a06",
+      "descriptor_sha256": "394e0d0c54992913e400b5130214e9f153cf7f6717043d952b440f41e9ac4e3f",
+      "grid_sha256": "0ee721176487f3a1af62195e7b24d5aadfeb246547e58a85a6ee3eb9a3d98716",
+      "version_reply": "2a312900081d00004310",
+      "unit_info": "2f01010100000000e000",
+      "venus_ess_layouts": [
+        130,
+        137
+      ],
+      "absent_assistant_writes": 0,
+      "venus_stored_settings": {
+        "2": {
+          "before_raw": 5760,
+          "wire_and_backup_readback_raw": 5759,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "3": {
+          "before_raw": 5520,
+          "wire_and_backup_readback_raw": 5519,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "4": {
+          "before_raw": 35,
+          "wire_and_backup_readback_raw": 34,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        }
+      },
+      "brain_zero_upload_readback": true
+    },
+    {
+      "firmware": 2623570,
+      "source": "local verified 570 installation",
+      "export_sha256": "b816240176935097c9a4845c3c6556e8c488c4b20a9ef4a788067398035b67ed",
+      "descriptor_sha256": "14e556e38d49eb83420ae137ab956a2df805f2845698c297cb600f95187f35dd",
+      "grid_sha256": "3eada27ad9e9deb2dba2ab3490ff4440c175a1348ff9a4f2d4c4860134638d88",
+      "version_reply": "52082800081d00004310",
+      "unit_info": "2f01010100000000e000",
+      "venus_ess_layouts": [
+        130,
+        137
+      ],
+      "absent_assistant_writes": 0,
+      "venus_stored_settings": {
+        "2": {
+          "before_raw": 5760,
+          "wire_and_backup_readback_raw": 5759,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "3": {
+          "before_raw": 5520,
+          "wire_and_backup_readback_raw": 5519,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        },
+        "4": {
+          "before_raw": 70,
+          "wire_and_backup_readback_raw": 69,
+          "remaining_settings_match": true,
+          "venus_reasserted_unchanged_unit_info": false
+        }
+      },
+      "brain_zero_upload_readback": true
+    }
+  ],
+  "exploratory_120v": [
+    {
+      "firmware": 2705552,
+      "source": "https://community.victronenergy.com/t/multiplus-ii-120v-not-charging-batteries-after-firmware-upgrade/21287",
+      "ac_scenario": "single-phase 120 V, 60 Hz",
+      "venus_ess_cases_passed": 3,
+      "venus_absorption_readback_raw": 1439,
+      "brain_zero_control_enabled": false
+    },
+    {
+      "firmware": 2780556,
+      "source": "https://community.victronenergy.com/t/battery-not-charging-11-73v-100/50148",
+      "ac_scenario": "single-phase 120 V, 60 Hz",
+      "venus_ess_cases_passed": 3,
+      "venus_absorption_readback_raw": 1439,
+      "brain_zero_control_enabled": false
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 #include "battery_control.h"
+#include "ess_policy.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -31,7 +32,7 @@ bool pack_guard_valid(const battery_bms::Snapshot &p) {
 bool valid(const Settings &s,char *why,size_t cap) {
     if(why && cap)*why=0;
     if(s.version!=1 || unsigned(s.soc_source)>unsigned(SocSource::BANK))return failure(why,cap,"Invalid battery control settings");
-    if(s.max_soc>100 || s.max_cell_mv>4500 || s.max_delta_mv>1000 || s.limited_charge_w>5000)
+    if(s.max_soc>100 || s.max_cell_mv>4500 || s.max_delta_mv>1000 || s.limited_charge_w>ess::HARD_MAX_W)
         return failure(why,cap,"Battery charge limit is outside its range");
     if((s.max_cell_mv && s.max_cell_mv<2000) || (s.max_delta_mv && s.max_delta_mv<5))
         return failure(why,cap,"Cell voltage must be 2.000–4.500 V; cell difference 5–1000 mV");

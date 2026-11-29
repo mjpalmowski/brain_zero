@@ -686,6 +686,13 @@ static void disable_case(const char *name, DisableCase scenario) {
     if (scenario == IGNORE_SCALAR_F0) multi.ignore_setting = 2;
     if (scenario == DISABLED_ESS_REARM) multi.expose_ess_ram = true;
     Requester requester; upload::Uploader uploader;
+    if (scenario == SCALAR_DISABLE) {
+        requester.set_access(Requester::Access::MONITOR);
+        const char *reason = nullptr;
+        CHECK(uploader.load(edited.data(), edited.size(), "test.rvsc", error, sizeof error));
+        CHECK(!uploader.start(requester, 0, &reason) && reason && strstr(reason, "Monitor only"));
+        requester.set_access(Requester::Access::SETTINGS);
+    }
     const int64_t t0 = 1000000; int index = 0;
     settle(requester, multi, t0, index);
     if (scenario == DISABLED_ESS_REARM) {

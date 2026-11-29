@@ -2,6 +2,8 @@
   "english": [
     "A battery does not allow charging",
     "A battery protection is active",
+    "BLE BMS settings",
+    "BLE BMS settings · brain_zero",
     "Batteries",
     "Batteries · brain_zero",
     "Battery SOC limit reached",
@@ -85,6 +87,8 @@
     "af": {
       "A battery does not allow charging": "Een battery laat nie laai toe nie",
       "A battery protection is active": "'n Batterybeskerming is aktief",
+      "BLE BMS settings": "BLE-BMS-instellings",
+      "BLE BMS settings · brain_zero": "BLE-BMS-instellings · brain_zero",
       "Batteries": "Batterye",
       "Batteries · brain_zero": "Batterye · brain_zero",
       "Battery SOC limit reached": "Battery se SOC-limiet bereik",
@@ -167,6 +171,8 @@
     "cs": {
       "A battery does not allow charging": "Jedna z baterií nepovoluje nabíjení",
       "A battery protection is active": "Je aktivní ochrana jedné z baterií",
+      "BLE BMS settings": "Nastavení BMS přes BLE",
+      "BLE BMS settings · brain_zero": "Nastavení BMS přes BLE · brain_zero",
       "Batteries": "Baterie",
       "Batteries · brain_zero": "Baterie · brain_zero",
       "Battery SOC limit reached": "Dosažen limit SOC baterie",
@@ -249,6 +255,8 @@
     "da": {
       "A battery does not allow charging": "Et batteri tillader ikke opladning",
       "A battery protection is active": "En batteribeskyttelse er aktiv",
+      "BLE BMS settings": "Indstillinger for BMS via BLE",
+      "BLE BMS settings · brain_zero": "Indstillinger for BMS via BLE · brain_zero",
       "Batteries": "Batterier",
       "Batteries · brain_zero": "Batterier · brain_zero",
       "Battery SOC limit reached": "Batteriets SOC-grænse er nået",
@@ -331,6 +339,8 @@
     "de": {
       "A battery does not allow charging": "Eine Batterie erlaubt das Laden nicht",
       "A battery protection is active": "Ein Batterieschutz ist aktiv",
+      "BLE BMS settings": "BMS-Einstellungen über BLE",
+      "BLE BMS settings · brain_zero": "BMS-Einstellungen über BLE · brain_zero",
       "Batteries": "Batterien",
       "Batteries · brain_zero": "Batterien · brain_zero",
       "Battery SOC limit reached": "SOC-Grenzwert der Batterie erreicht",
@@ -413,6 +423,8 @@
     "es": {
       "A battery does not allow charging": "Una batería no permite la carga",
       "A battery protection is active": "Hay una protección de batería activa",
+      "BLE BMS settings": "Ajustes del BMS por BLE",
+      "BLE BMS settings · brain_zero": "Ajustes del BMS por BLE · brain_zero",
       "Batteries": "Baterías",
       "Batteries · brain_zero": "Baterías · brain_zero",
       "Battery SOC limit reached": "Se ha alcanzado el límite de estado de carga de la batería",
@@ -495,6 +507,8 @@
     "fr": {
       "A battery does not allow charging": "Une batterie n’autorise pas la charge",
       "A battery protection is active": "Une protection de batterie est active",
+      "BLE BMS settings": "Réglages du BMS via BLE",
+      "BLE BMS settings · brain_zero": "Réglages du BMS via BLE · brain_zero",
       "Batteries": "Batteries",
       "Batteries · brain_zero": "Batteries · brain_zero",
       "Battery SOC limit reached": "Limite de SOC de la batterie atteinte",
@@ -577,6 +591,8 @@
     "it": {
       "A battery does not allow charging": "Una batteria non consente la carica",
       "A battery protection is active": "È attiva una protezione della batteria",
+      "BLE BMS settings": "Impostazioni BMS via BLE",
+      "BLE BMS settings · brain_zero": "Impostazioni BMS via BLE · brain_zero",
       "Batteries": "Batterie",
       "Batteries · brain_zero": "Batterie · brain_zero",
       "Battery SOC limit reached": "Raggiunto il limite di SOC della batteria",
@@ -659,6 +675,8 @@
     "ja": {
       "A battery does not allow charging": "バッテリーが充電を許可していません",
       "A battery protection is active": "バッテリーの保護機能が作動しています",
+      "BLE BMS settings": "BLE BMS 設定",
+      "BLE BMS settings · brain_zero": "BLE BMS 設定 · brain_zero",
       "Batteries": "バッテリー",
       "Batteries · brain_zero": "バッテリー · brain_zero",
       "Battery SOC limit reached": "バッテリーのSOC上限に達しました",
@@ -741,6 +759,8 @@
     "nl": {
       "A battery does not allow charging": "Een accu staat laden niet toe",
       "A battery protection is active": "Een accubeveiliging is actief",
+      "BLE BMS settings": "BMS-instellingen via BLE",
+      "BLE BMS settings · brain_zero": "BMS-instellingen via BLE · brain_zero",
       "Batteries": "Accu's",
       "Batteries · brain_zero": "Accu's · brain_zero",
       "Battery SOC limit reached": "SOC-grens van de accu bereikt",
@@ -823,6 +843,8 @@
     "pl": {
       "A battery does not allow charging": "Jeden z akumulatorów nie zezwala na ładowanie",
       "A battery protection is active": "Zadziałało zabezpieczenie jednego z akumulatorów",
+      "BLE BMS settings": "Ustawienia BMS przez BLE",
+      "BLE BMS settings · brain_zero": "Ustawienia BMS przez BLE · brain_zero",
       "Batteries": "Akumulatory",
       "Batteries · brain_zero": "Akumulatory · brain_zero",
       "Battery SOC limit reached": "Osiągnięto limit SOC akumulatora",
@@ -905,6 +927,8 @@
     "pt": {
       "A battery does not allow charging": "Uma bateria não permite o carregamento",
       "A battery protection is active": "Está ativa uma proteção da bateria",
+      "BLE BMS settings": "Definições do BMS por BLE",
+      "BLE BMS settings · brain_zero": "Definições do BMS por BLE · brain_zero",
       "Batteries": "Baterias",
       "Batteries · brain_zero": "Baterias · brain_zero",
       "Battery SOC limit reached": "Limite de estado de carga da bateria atingido",
@@ -987,6 +1011,8 @@
     "ru": {
       "A battery does not allow charging": "Одна из батарей не разрешает зарядку",
       "A battery protection is active": "Активна защита одной из батарей",
+      "BLE BMS settings": "Настройки BMS по BLE",
+      "BLE BMS settings · brain_zero": "Настройки BMS по BLE · brain_zero",
       "Batteries": "Батареи",
       "Batteries · brain_zero": "Батареи · brain_zero",
       "Battery SOC limit reached": "Достигнут предел SOC батареи",
@@ -1069,6 +1095,8 @@
     "ro": {
       "A battery does not allow charging": "Una dintre baterii nu permite încărcarea",
       "A battery protection is active": "O protecție a bateriei este activă",
+      "BLE BMS settings": "Setări BMS prin BLE",
+      "BLE BMS settings · brain_zero": "Setări BMS prin BLE · brain_zero",
       "Batteries": "Baterii",
       "Batteries · brain_zero": "Baterii · brain_zero",
       "Battery SOC limit reached": "Limita SOC a bateriei a fost atinsă",
@@ -1151,6 +1179,8 @@
     "sv": {
       "A battery does not allow charging": "Ett batteri tillåter inte laddning",
       "A battery protection is active": "Ett batteriskydd är aktivt",
+      "BLE BMS settings": "Inställningar för BMS via BLE",
+      "BLE BMS settings · brain_zero": "Inställningar för BMS via BLE · brain_zero",
       "Batteries": "Batterier",
       "Batteries · brain_zero": "Batterier · brain_zero",
       "Battery SOC limit reached": "Batteriets SOC-gräns har nåtts",
@@ -1233,6 +1263,8 @@
     "th": {
       "A battery does not allow charging": "แบตเตอรี่หนึ่งชุดไม่อนุญาตให้ชาร์จ",
       "A battery protection is active": "ระบบป้องกันของแบตเตอรี่กำลังทำงาน",
+      "BLE BMS settings": "การตั้งค่า BMS ผ่าน BLE",
+      "BLE BMS settings · brain_zero": "การตั้งค่า BMS ผ่าน BLE · brain_zero",
       "Batteries": "แบตเตอรี่",
       "Batteries · brain_zero": "แบตเตอรี่ · brain_zero",
       "Battery SOC limit reached": "ถึงขีดจำกัด SOC ของแบตเตอรี่แล้ว",
@@ -1315,6 +1347,8 @@
     "tr": {
       "A battery does not allow charging": "Bir akü şarja izin vermiyor",
       "A battery protection is active": "Bir akü koruması etkin",
+      "BLE BMS settings": "BLE üzerinden BMS ayarları",
+      "BLE BMS settings · brain_zero": "BLE üzerinden BMS ayarları · brain_zero",
       "Batteries": "Aküler",
       "Batteries · brain_zero": "Aküler · brain_zero",
       "Battery SOC limit reached": "Akü SOC sınırına ulaşıldı",
@@ -1397,6 +1431,8 @@
     "uk": {
       "A battery does not allow charging": "Одна з батарей не дозволяє заряджання",
       "A battery protection is active": "Активний захист однієї з батарей",
+      "BLE BMS settings": "Налаштування BMS через BLE",
+      "BLE BMS settings · brain_zero": "Налаштування BMS через BLE · brain_zero",
       "Batteries": "Батареї",
       "Batteries · brain_zero": "Батареї · brain_zero",
       "Battery SOC limit reached": "Досягнуто межі SOC батареї",
@@ -1479,6 +1515,8 @@
     "zh_CN": {
       "A battery does not allow charging": "有电池不允许充电",
       "A battery protection is active": "电池保护已触发",
+      "BLE BMS settings": "BLE BMS 设置",
+      "BLE BMS settings · brain_zero": "BLE BMS 设置 · brain_zero",
       "Batteries": "电池",
       "Batteries · brain_zero": "电池 · brain_zero",
       "Battery SOC limit reached": "已达到电池SOC上限",
@@ -1561,6 +1599,8 @@
     "ar": {
       "A battery does not allow charging": "إحدى البطاريات لا تسمح بالشحن",
       "A battery protection is active": "إحدى وسائل حماية البطارية نشطة",
+      "BLE BMS settings": "إعدادات نظام إدارة البطارية عبر BLE",
+      "BLE BMS settings · brain_zero": "إعدادات نظام إدارة البطارية عبر BLE · brain_zero",
       "Batteries": "البطاريات",
       "Batteries · brain_zero": "البطاريات · brain_zero",
       "Battery SOC limit reached": "تم بلوغ حد حالة شحن البطارية",

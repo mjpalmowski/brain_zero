@@ -33,8 +33,8 @@ bool parse(const char *k, const char *value, Command &out, char *why, size_t cap
     } else if (!strcmp(k, "ac_input_limit")) {
         char *end = nullptr;
         double x = strtod(value, &end);
-        if (!*value || *end || !isfinite(x) || x < 0 || x > 50 || fabs(x * 10 - round(x * 10)) > 0.00001)
-            return fail("Input current must be 0 to 50 A in 0.1 A steps");
+        if (!*value || *end || !isfinite(x) || x < 0 || x > 100 || fabs(x * 10 - round(x * 10)) > 0.00001)
+            return fail("Enter current within the inverter range in 0.1 A steps");
         c.action = Action::CURRENT;
         c.value = (int)lround(x * 10);
     } else {
@@ -59,9 +59,10 @@ View view(const vebus::State &s, const Job &job, bool master, int64_t now) {
     bool led = fresh(s.led_t);
     if (fresh(s.actual_mode_t)) v.mode = s.actual_mode;
     if (fresh(s.limit_a.t)) v.current = s.limit_a.v;
-    if (led && s.ac_input_config >= 0 && !(s.ac_input_config & 8)) {
+    const auto *model = s.electrical_model(now);
+    if (model && model->transfer_a && s.reported_input_da(now) >= 0 && fresh(s.limit_min_a.t) && led && s.ac_input_config >= 0 && !(s.ac_input_config & 8)) {
         v.minimum = s.limit_min_a.v;
-        v.maximum = s.limit_max_a.v < 50 ? s.limit_max_a.v : 50; // this project's 50 A MultiPlus-II
+        v.maximum = s.limit_max_a.v < model->transfer_a ? s.limit_max_a.v : model->transfer_a;
     }
     if (fresh(s.charge_state_t)) {
         v.main_state = s.charge_main_state;
@@ -88,7 +89,7 @@ bool validate(const Command &c, const View &v, char *why, size_t cap) {
         break;
     case Action::CURRENT:
         if (!v.current_adjustable) bad = "Remote current-limit adjustment is unavailable";
-        else if (c.value < 0 || c.value > 500 || c.value / 10.0f > v.maximum ||
+        else if (c.value < 0 || c.value / 10.0f > v.maximum ||
                  (c.value != 0 && c.value / 10.0f < v.minimum)) bad = "Current limit is outside the inverter's reported range (or zero)";
         break;
     case Action::EQUALIZE: if (!v.can_equalize) bad = "Equalization requires a ready charger outside bulk"; break;

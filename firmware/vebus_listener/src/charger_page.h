@@ -13,7 +13,7 @@ R"HTML(
 <p class="muted" id="charge-power-range">Range unavailable</p>
 <p class="muted" id="charge-power-help">Saving watts also sets the inverter charge current using its battery voltage. Clearing the field removes only the ESS power limit.</p><p id="charge-power-status" role="status" hidden></p></form></section>
 <section><form id="ess-limit-form" data-setting="charge_input_da"><h2><label for="ess-limit">Total AC input current limit (A)</label></h2>
-<div class="row"><input id="ess-limit" type="number" min="0" max="100" step="0.1" placeholder="—" aria-describedby="ess-limit-help" disabled><span>A</span><button id="ess-limit-save" disabled>Save</button></div>
+<div class="row"><input id="ess-limit" type="number" min="0" step="0.1" placeholder="—" aria-describedby="ess-limit-help" disabled><span>A</span><button id="ess-limit-save" disabled>Save</button></div>
 <p class="muted" id="ess-limit-help">House loads have priority. Grid charging tapers as total AC input approaches this current and stops when the loads use it all. Leave blank to follow the MultiPlus AC input limit.</p><p id="ess-limit-status" role="status" hidden></p></form></section>
 <section><p>Reported charge stage: <output id="charge">Unknown</output></p>
 <details id="charger-panel" open><summary>Stored charger settings <output id="charger-profile" class="muted" hidden></output></summary>
@@ -86,6 +86,9 @@ if(changes.length&&!confirm(fmt('Save these charger settings in the inverter?\n\
 const body=new URLSearchParams({base:chargerBase.map(p=>p.raw).join(','),charge_current:chargerBase.find(p=>p.key==='charge_current').value});for(const k of voltageKeys)body.set(k,$(k).value);postCharger('/api/charger',body)};
 $('charger-read').onclick=()=>{chargerDirty=false;postCharger('/api/charger/read')};
 function paintOperating(state){
+const input=$('ess-limit');
+if(state.maximum_a>=0){input.max=state.maximum_a;if(input.dataset.loaded && !input.dataset.saving)input.disabled=$('ess-limit-save').disabled=false}
+else {input.removeAttribute('max');input.disabled=$('ess-limit-save').disabled=true}
 $('charge').textContent=t(state.charge_name);
 $('equalize').disabled=busy||!state.can_equalize;
 for(const k of ['stop_equalize_absorption','stop_equalize_float'])$(k).disabled=busy||!state.can_interrupt;

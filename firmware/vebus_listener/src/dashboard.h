@@ -60,6 +60,7 @@ R"HTML(
 <div class="card" id="warning-panel">
 <div id="warning-live" role="status" aria-live="polite"><span class="s">Waiting for inverter status…</span></div>
 <div class="s" id="warning-sustain" hidden></div>
+<div id="low-heat-alert" class="s warn" role="alert" hidden>Repeated overheating at low load. Grid Support is disabled. Investigate the cause.</div>
 </div>
 <details class="card warning-history" id="warning-history">
 <summary>Warning and alarm history <span class="s" id="warning-history-count"></span></summary>
@@ -119,25 +120,22 @@ function makeGauges(group,specs){
             <path class="gauge-track" d="${gaugeArc}"/>
             <path class="gauge-fill" d="${gaugeArc}" pathLength="100" stroke-dasharray="0 100"/>
           </svg><div class="gauge-reading v">–</div>
-          <div class="gauge-scale s" aria-hidden="true"><span>${min} ${unit}</span><span>${max} ${unit}</span></div>
+          <div class="gauge-scale s" aria-hidden="true"><span>${min==null?'':min+' '+unit}</span><span>${max==null?'':max+' '+unit}</span></div>
         </div><p class="gauge-note s">Waiting for reading</p>`;
         $(group).append(card);
         return {...spec,card,fill:card.querySelector(".gauge-fill"),value:card.querySelector(".gauge-reading"),note:card.querySelector(".gauge-note")};
     });
 }
-// Victron's 230 V inverter input ranges are display scales only. Retain the site scale for 48 V.
-const dcVoltageScales={12:[9.5,17],24:[19,33],48:[47,58.5]};
-const [dcMin,dcMax]=dcVoltageScales[48];
 const gauges=[
     ...makeGauges("battery-gauges",[
-        {field:"soc",label:"Battery SOC",min:0,max:100,unit:"%",digits:1,maxAge:30},
-        {field:"bat_v",label:"DC voltage",min:dcMin,max:dcMax,unit:"V",digits:2},
-        {field:"bat_a",label:"MultiPlus DC current",min:0,max:110,unit:"A",digits:1,direction:true}
+        {field:"battery_soc",label:"Battery SOC",min:0,max:100,unit:"%",digits:1,maxAge:30},
+        {field:"bat_v",label:"DC voltage",min:null,max:null,unit:"V",digits:2},
+        {field:"bat_a",label:"MultiPlus DC current",min:null,max:null,unit:"A",digits:1,direction:true}
     ]),
     ...makeGauges("ac-gauges",[
-        {field:"mains_v",label:"AC input voltage",min:230,max:255,unit:"V",digits:1},
-        {field:"inverter_v",label:"AC output voltage",min:230,max:255,unit:"V",digits:1},
-        {field:"ac_hz",label:"AC output frequency",min:49,max:51,unit:"Hz",digits:2}
+        {field:"mains_v",label:"AC input voltage",min:null,max:null,unit:"V",digits:1},
+        {field:"inverter_v",label:"AC output voltage",min:null,max:null,unit:"V",digits:1},
+        {field:"ac_hz",label:"AC output frequency",min:null,max:null,unit:"Hz",digits:2}
     ])
 ];
 function renderGauge(gauge,reading){
@@ -145,9 +143,10 @@ function renderGauge(gauge,reading){
     const known=Number.isFinite(raw)&&Number.isFinite(seconds)&&seconds>=0;
     const fresh=known&&recent(seconds,gauge.maxAge);
     const value=gauge.direction?Math.abs(raw):raw;
-    const scale=!fresh?"":value<gauge.min?"Below scale":value>gauge.max?"Above scale":"";
+    const scaled=gauge.max>gauge.min;
+    const scale=!fresh||!scaled?"":value<gauge.min?"Below scale":value>gauge.max?"Above scale":"";
     const direction=fresh&&gauge.direction?(raw>0?"Charging":raw<0?"Discharging":"Idle"):"";
-    const fill=fresh?Math.min(100,Math.max(0,(value-gauge.min)*100/(gauge.max-gauge.min))):0;
+    const fill=fresh&&scaled?Math.min(100,Math.max(0,(value-gauge.min)*100/(gauge.max-gauge.min))):0;
     gauge.fill.setAttribute("stroke-dasharray",fill+" 100");
     gauge.card.classList.toggle("stale",known&&!fresh);
     gauge.card.classList.toggle("outside",!!scale);
@@ -160,21 +159,32 @@ function renderInverterName(model){
     if(heading.textContent!==name)heading.textContent=name;
 }
 function renderGauges(s,model){
-    const nominal=model?.nominal_voltage;
-    const [min,max]=dcVoltageScales[nominal===12||nominal===24?nominal:48];
+    // These are display windows. Charge and discharge are different ratings.
+    const nominal=model?.nominal_voltage, ac=model?.ac_v;
+    const siteScale=nominal===48 && model.continuous_w===4000 && model.dc_max_cv===6600;
+    const hz=readingFresh(s.ac_hz)?val(s.ac_hz):null;
+    const baseHz=hz>=45&&hz<55?50:hz>=55&&hz<=65?60:null;
+    const ranges={
+        bat_v:siteScale?[47,58.5]:model?[model.dc_min_cv/100,model.dc_max_cv/100]:[],
+        bat_a:siteScale?[0,110]:model?.continuous_w?[0,Math.ceil(model.continuous_w/(model.dc_min_cv/100)/10)*10]:[],
+        mains_v:ac?[ac,ac+25]:[],inverter_v:ac?[ac,ac+25]:[],
+        ac_hz:baseHz?[baseHz-1,baseHz+1]:[]
+    };
     for(const gauge of gauges){
         let reading=s[gauge.field];
-        if(gauge.field==="bat_v"){
-            if(gauge.min!==min||gauge.max!==max){
-                gauge.min=min;
-                gauge.max=max;
-                const [minLabel,maxLabel]=gauge.card.querySelectorAll(".gauge-scale span");
-                minLabel.textContent=decimal(min,Number.isInteger(min)?0:1)+" V";
-                maxLabel.textContent=decimal(max,Number.isInteger(max)?0:1)+" V";
-            }
-            if(model&&!readingFresh(reading)&&readingFresh(s.dc_info_v))reading=s.dc_info_v;
+        const range=ranges[gauge.field];
+        if(range && (gauge.min!==range[0]||gauge.max!==range[1])){
+            [gauge.min,gauge.max]=range;
+            gauge.card.querySelectorAll(".gauge-scale span").forEach((el,i)=>{
+                el.textContent=range.length?decimal(range[i],Number.isInteger(range[i])?0:1)+" "+gauge.unit:"";
+            });
         }
+        if(gauge.field==="bat_v" && model && !readingFresh(reading) && readingFresh(s.dc_info_v))reading=s.dc_info_v;
         renderGauge(gauge,reading);
+        if(gauge.field==="battery_soc" && s.battery_soc_source){
+            const note=gauge.note.textContent;
+            gauge.note.textContent=note?tr(s.battery_soc_source)+" · "+tr(note):tr(s.battery_soc_source);
+        }
     }
 }
 const warningNames=["Low battery voltage","Inverter overload","High inverter temperature","High DC ripple"];
@@ -262,6 +272,7 @@ async function refreshWarningHistory(revision){
 }
 function renderWarnings(s){
 const status=s?.warning_status;
+$("low-heat-alert").hidden=status?.low_heat!==3;
 const fresh=status?.leds_known===true;
 const mainsKnown=typeof status?.mains_lost==="boolean";
 const warnings=inverterWarnings(status);
@@ -284,7 +295,7 @@ $("warning-history").addEventListener("toggle",()=>{
 });
 function render(s){
 renderWarnings(s);
-const connected=recent(s.multi_age_s),candidate=s.multiplus_ii;
+const connected=recent(s.multi_age_s),candidate=s.multiplus_ii||s.electrical_model;
 const model=connected&&typeof candidate?.name==="string"&&recent(candidate.age_s,Infinity)?candidate:null;
 renderInverterName(model);
 const acin=val(s.acin_w),acout=val(s.acout_w),inv=val(s.inverter_w);

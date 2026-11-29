@@ -8,14 +8,18 @@
 #include <initializer_list>
 
 #include "multiplus_ii.h"
+#include "ess_policy.h"
 #include "vebus_state.h"
 
 namespace vebus {
 
+enum class FileWrites { None, Charger, Full };
+
 struct InverterWriteProfile {
     const uint8_t *version;
     uint8_t version_bytes, model;
-    bool rvsc, other_runtime;
+    FileWrites settings;
+    bool other_runtime;
 };
 
 namespace {
@@ -29,6 +33,7 @@ constexpr uint8_t TESTED_VERSION[] = {0x4B, 0x08, 0x28, 0x00, 0x08, 0x1D, 0x00, 
 // All listed profiles permit ESS only after the live standalone and Assistant checks.
 constexpr uint8_t VERSION_2629556[] = {0xB4, 0x1F, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x40, 0x10};
 constexpr uint8_t VERSION_2623556[] = {0x44, 0x08, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x40, 0x10};
+constexpr uint8_t VERSION_2623570[] = {0x52, 0x08, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x43, 0x10};
 // 24/3000 identity from a checksum-valid owner export, ESS checked in the isolated Venus replay.
 constexpr uint8_t VERSION_2611552[] = {0x60, 0xD9, 0x27, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3F, 0x10};
 // 48/4k5 identity and isolated ESS evidence from the same owner-export workflow.
@@ -36,13 +41,39 @@ constexpr uint8_t VERSION_2601560[] = {0x58, 0xB2, 0x27, 0x00, 0x08, 0x1D, 0x00,
 // Genuine legacy export identity, exercised unchanged against isolated stock
 // Venus. The two bytes present in modern identities are unknown, not zero.
 constexpr uint8_t VERSION_2628459[] = {0x6B, 0x1B, 0x28, 0x00, 0x08, 0x0D, 0x00, 0x00};
+// Standalone 230 V firmware replies from checksum-verified owner exports.
+constexpr uint8_t VERSION_2615498[] = {0xCA, 0xE8, 0x27, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3B, 0x10};
+constexpr uint8_t VERSION_2623498[] = {0x0A, 0x08, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3B, 0x10};
+constexpr uint8_t VERSION_2623552[] = {0x40, 0x08, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3F, 0x10};
+constexpr uint8_t VERSION_2623558[] = {0x46, 0x08, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x41, 0x10};
+constexpr uint8_t VERSION_2627508[] = {0xB4, 0x17, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3C, 0x10};
+constexpr uint8_t VERSION_2629551[] = {0xAF, 0x1F, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3F, 0x10};
+constexpr uint8_t VERSION_2629552[] = {0xB0, 0x1F, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3F, 0x10};
+constexpr uint8_t VERSION_2629558[] = {0xB6, 0x1F, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x41, 0x10};
+constexpr uint8_t VERSION_2699502[] = {0xEE, 0x30, 0x29, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3B, 0x10};
+constexpr uint8_t VERSION_2699508[] = {0xF4, 0x30, 0x29, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3C, 0x10};
+constexpr uint8_t VERSION_2699552[] = {0x20, 0x31, 0x29, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3F, 0x10};
+constexpr uint8_t VERSION_2699562[] = {0x2A, 0x31, 0x29, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x43, 0x10};
 constexpr InverterWriteProfile WRITE_PROFILES[] = {
-    {TESTED_VERSION, sizeof TESTED_VERSION, 0x2F, true, true},    // 48/5000, 2623563
-    {VERSION_2629556, sizeof VERSION_2629556, 0x2F, true, false}, // 48/3000
-    {VERSION_2623556, sizeof VERSION_2623556, 0x2F, false, false}, // 48/5000, ESS only
-    {VERSION_2611552, sizeof VERSION_2611552, 0x2F, true, false}, // 24/3000
-    {VERSION_2601560, sizeof VERSION_2601560, 0x2F, true, false}, // 48/4k5
-    {VERSION_2628459, sizeof VERSION_2628459, 0x2F, true, false}, // legacy 48/3000; exact eight-byte identity
+    {TESTED_VERSION, sizeof TESTED_VERSION, 0x2F, FileWrites::Full, true},    // 48/5000, 2623563
+    {VERSION_2629556, sizeof VERSION_2629556, 0x2F, FileWrites::Full, false}, // 48/3000
+    {VERSION_2623556, sizeof VERSION_2623556, 0x2F, FileWrites::Charger, false},
+    {VERSION_2623570, sizeof VERSION_2623570, 0x2F, FileWrites::Charger, false},
+    {VERSION_2611552, sizeof VERSION_2611552, 0x2F, FileWrites::Full, false}, // 24/3000
+    {VERSION_2601560, sizeof VERSION_2601560, 0x2F, FileWrites::Full, false}, // 48/4k5
+    {VERSION_2628459, sizeof VERSION_2628459, 0x2F, FileWrites::Full, false}, // legacy 48/3000; exact eight-byte identity
+    {VERSION_2615498, sizeof VERSION_2615498, 0x2F, FileWrites::Charger, false},
+    {VERSION_2623498, sizeof VERSION_2623498, 0x2F, FileWrites::Charger, false},
+    {VERSION_2623552, sizeof VERSION_2623552, 0x2F, FileWrites::Charger, false},
+    {VERSION_2623558, sizeof VERSION_2623558, 0x2F, FileWrites::Charger, false},
+    {VERSION_2627508, sizeof VERSION_2627508, 0x2F, FileWrites::Charger, false},
+    {VERSION_2629551, sizeof VERSION_2629551, 0x2F, FileWrites::Charger, false},
+    {VERSION_2629552, sizeof VERSION_2629552, 0x2F, FileWrites::Charger, false},
+    {VERSION_2629558, sizeof VERSION_2629558, 0x2F, FileWrites::Charger, false},
+    {VERSION_2699502, sizeof VERSION_2699502, 0x2F, FileWrites::Charger, false},
+    {VERSION_2699508, sizeof VERSION_2699508, 0x2F, FileWrites::Charger, false},
+    {VERSION_2699552, sizeof VERSION_2699552, 0x2F, FileWrites::Charger, false},
+    {VERSION_2699562, sizeof VERSION_2699562, 0x2F, FileWrites::Charger, false},
 };
 const InverterWriteProfile *match_write_profile(const uint8_t *version, size_t len) {
     for (const auto &profile : WRITE_PROFILES) {
@@ -167,6 +198,7 @@ bool Requester::take_report(char *out, size_t cap) {
 // ---------------------------------------------------------------- test runs
 
 void Requester::start(int64_t now, int64_t seconds, Mode mode, int watts) {
+    if (mode != Mode::OFF && !runtime_allowed()) { note("# diagnostic transmission requires full inverter control\n"); return; }
     if(pv_.supported && (pv_.wanted || pv_.actual(now)!=0)){note("# test refused: restore PV operation first\n");return;}
     if (ac_input_.wanted || ac_input_.actual(now)==1) { note("# test refused: reconnect AC input first\n"); return; }
     if (seconds <= 0 || mode == Mode::OFF) {
@@ -260,6 +292,48 @@ bool Requester::test_job(int64_t now, Kind *kind) {
 
 // ---------------------------------------------------------------- the controller
 
+const char *Requester::access_change_problem(Access next, int64_t now) const {
+    if (next == access_) return nullptr;
+    if (write_.active || operation_.active() || (charger_.active() && charger_.saving))
+        return "Wait for the inverter change to finish";
+    if (runtime_allowed() && (ac_input_.wanted || ac_input_.actual(now) == 1 ||
+        (ac_input_.sent_value == 1 && !ac_input_.ready(now)) || pv_.wanted ||
+        (pv_.supported && pv_.actual(now) == 1) || pv_.enable_attempted))
+        return "Reconnect the grid and restore AC PV before changing access";
+    if (runtime_allowed() && ess_flags_need_release_)
+        return "Pause ESS and wait for its inverter flags to return to normal";
+    if (runtime_allowed() && (extra_current_pending_ || (external_current_active_ && control_state(now) != CtlState::PAUSED)))
+        return "Pause ESS and wait for the external battery current to be released";
+    return nullptr;
+}
+
+void Requester::set_access(Access next) {
+    access_ = next;
+    if (!runtime_allowed()) {
+        if (on_) stop("inverter access changed");
+        target(false, 0, -1);
+        external_battery_enabled_ = external_soc_valid_ = false;
+    }
+}
+
+bool Requester::permitted(Kind kind) const {
+    switch (kind) {
+    case READ: case CHECK: case SNAPSHOT: case DC_INFO: case L1_INFO: case FLAGS: case SNAP_TAKE:
+    case CHARGE_STATUS: case AUX_RELAY_READ: case AUX_RELAY_INFO: case AC_VERSION: case AC_STATUS:
+    case CHARGER_VERSION: case CHARGER_UNIT: case CHARGER_INFO: case CHARGER_READ:
+    case SERIAL_READ: case VERSION_READ: case INFO_READ: case SETTING_READ: case UNIT_READ:
+    case BLOCK_READ: case GRID_READ: case ASSISTANT_READ: case METER_INFO: case METER_READ:
+    case FAULT_READ: case ALARM_CAPABILITY: case ALARM_STATUS: case ESS_UNIT: case ESS_REGISTERS:
+        return true;
+    case CHARGER_WRITE: return settings_allowed() && charger_.saving;
+    case ACCESS_WRITE: case SETTING_WRITE: case UNIT_WRITE: case RECORD_WRITE: case RESET_SEND: case STARTUP_SEND:
+        return settings_allowed() && write_.active && (!write_.maintenance || runtime_allowed());
+    case WRITE: case FLAGS_WRITE: case AC_WRITE: case OPERATE: case PV_WRITE: case SOC_SEND: case EXTRA_CURRENT_SEND:
+        return runtime_allowed();
+    default: return false;
+    }
+}
+
 void Requester::control(bool enable) {
     if(!enable && pv_.supported && (pv_.wanted || pv_.actual(now_)!=0)){note("# control: restore PV before disabling bus control\n");return;}
     if (!enable && ac_input_.enabled && (ac_input_.wanted || ac_input_.actual(now_)==1)) {
@@ -273,7 +347,7 @@ inverter::View Requester::inverter_view(int64_t now, const State &st) const {
     CtlState s = control_state(now);
     bool master = (s == CtlState::POLLING || s == CtlState::CHECKING || s == CtlState::WRITING) &&
                   !write_.active && !settings_.active && !charger_.active() && !meter_probe_.active && !fault_report_.active();
-    const char *gate = firmware_gate(now);
+    const char *gate = runtime_allowed() ? firmware_gate(now) : "Requires Control my inverter";
     inverter::View v = inverter::view(st, operation_, master && !gate, now);
     v.ess_layout = ess_layout_status(now);
     if (gate && master) snprintf(v.reason, sizeof v.reason, "%s", gate);
@@ -284,6 +358,7 @@ inverter::View Requester::inverter_view(int64_t now, const State &st) const {
 }
 
 bool Requester::operate(int64_t now, const inverter::Command &c, const State &st, char *why, size_t cap) {
+    if (!runtime_allowed()) { snprintf(why, cap, "Requires Control my inverter"); return false; }
     if(pv_.supported && (pv_.wanted || pv_.actual(now)!=0) && c.action!=inverter::Action::CURRENT){snprintf(why,cap,"Restore PV operation before operating mode or maintenance changes");return false;}
     if (ac_input_.enabled && (ac_input_.wanted || ac_input_.actual(now)==1) && c.action!=inverter::Action::CURRENT) {
         snprintf(why,cap,"Reconnect the grid before changing operating mode or maintenance");return false;
@@ -343,6 +418,7 @@ bool Requester::charger_ready(int64_t now, char *why, size_t cap) const {
 }
 
 const char *Requester::charger_gate(int64_t now, charger::Profile profile) const {
+    if (!settings_allowed()) return "Monitor only blocks inverter settings changes";
     if (profile == charger::Profile::ASSIST) return firmware_gate(now);
     if (!inverter_firmware_ || sync_t0_ < 0 || now < sync_t0_ || now - sync_t0_ >= LINK_STALE_US)
         return "Waiting for verified inverter firmware";
@@ -408,11 +484,20 @@ bool Requester::set_charger(int64_t now, const charger::Change &change, char *wh
             return false;
         }
     }
-    if (charger::plan(cached.parameter, change, order, why, cap, profile, cached.nominal_voltage) < 0) return false;
+    if (charger::plan(cached.parameter, change, order, why, cap, profile, cached.nominal_voltage, cached.firmware) < 0) return false;
     charger_begin(now, &change, profile);
     return true;
 }
 
+int Requester::reported_charge_max_a(int64_t now) const {
+    const auto profile = charger::Profile::CHARGER;
+    const auto &s = charger_.profile == profile ? charger_ : charger_saved_[(unsigned)profile];
+    const auto &p = s.parameter[charger::CURRENT];
+    if (!charger_unit_known_ || !inverter_firmware_ || s.firmware != inverter_firmware_ ||
+        !p.known || p.read_at < 0 || now < p.read_at || now - p.read_at >= 120000000 ||
+        !charger::schema_ok(charger::CURRENT, p, profile, s.nominal_voltage, s.firmware)) return -1;
+    return p.maximum;
+}
 charger::View Requester::charger_view(int64_t now, charger::Profile profile) const {
     charger::View v;
     v.status = charger_.profile == profile ? charger_ : charger_saved_[(unsigned)profile];
@@ -427,7 +512,7 @@ charger::View Requester::charger_view(int64_t now, charger::Profile profile) con
     if (v.available) {
         for (int i = 0; i < charger::count(profile); i++) {
             const charger::Parameter &p = v.status.parameter[i];
-            if (!charger::schema_ok(i, p, profile, v.status.nominal_voltage) || !p.known ||
+            if (!charger::schema_ok(i, p, profile, v.status.nominal_voltage, v.status.firmware) || !p.known ||
                 p.read_at < 0 || now < p.read_at || now - p.read_at >= 120000000) {
                 v.available = false;
                 snprintf(v.reason, sizeof v.reason, "%s", profile == charger::Profile::ASSIST ?
@@ -500,6 +585,7 @@ void Requester::invalidate_inverter_configuration(const char *message, bool brea
 
 void Requester::invalidate_runtime_controls(const char *message, bool preserve_ignore_ac) {
     clear_pending_echo();
+    ess_flags_need_release_ = false;
     if (settings_.inspection && (settings_.active || (settings_.done && !settings_.problem)))
         settings_finish(message);
     inverter_firmware_ = 0;
@@ -563,6 +649,7 @@ void Requester::observe_firmware(const uint8_t *p, size_t k) {
             ac_input_.error = "Writes are not verified for this inverter firmware";
         }
     }
+    ac_input_.status_only = writes && writes->version == VERSION_2623570;
     inverter_firmware_ = firmware;
     write_profile_ = writes;
     ess_discovery_supported_ = ess_discovery;
@@ -610,8 +697,9 @@ const char *Requester::ess_layout_reply(const uint8_t *p, size_t k) {
             (write_profile_ && (p[5] != write_profile_->model ||
                                 (!write_profile_->other_runtime && (p[13] & 0x0F)))))
             return "ESS requires a recognized standalone VE.Bus unit layout";
-        if (write_profile_ && write_profile_->version_bytes == sizeof VERSION_2628459 && (p[13] >> 4) != 0x0E)
-            return "ESS requires active Assistants; the legacy inverter reports they are disabled";
+        if (write_profile_ && (write_profile_->version_bytes == sizeof VERSION_2628459 ||
+                               write_profile_->settings == FileWrites::Charger) && (p[13] >> 4) != 0x0E)
+            return "ESS requires active Assistants on this inverter";
         ess_header_ = ASSISTANTS;
         return nullptr;
     }
@@ -672,7 +760,7 @@ void Requester::charger_reply(const uint8_t *p, size_t k) {
         charger_.product_id = profile ? profile->product_id : 0;
         charger_model_ = profile ? profile->model : 0;
         charger_unit_pending_ = profile && charger_.profile == charger::Profile::CHARGER;
-        if (charger_.profile == charger::Profile::ASSIST) charger_.nominal_voltage = runtime_firmware_verified() ? 48 : 0;
+        if (charger_.profile == charger::Profile::ASSIST) charger_.nominal_voltage = runtime_firmware_verified() ? charger_voltage_ : 0;
         charger_tries_ = 0;
         charger_version_pending_ = false;
         return;
@@ -742,7 +830,7 @@ void Requester::charger_reply(const uint8_t *p, size_t k) {
         }
         s = live;
         if ((charger_.nominal_voltage || charger_.profile == charger::Profile::ASSIST) &&
-            !charger::schema_ok(charger_index_, s, charger_.profile, charger_.nominal_voltage)) {
+            !charger::schema_ok(charger_index_, s, charger_.profile, charger_.nominal_voltage, charger_.firmware)) {
             s.known = false;
             charger_end(false, "Unsupported or access-protected charger setting; use VEConfigure");
             return;
@@ -778,7 +866,7 @@ void Requester::charger_reply(const uint8_t *p, size_t k) {
         "PowerAssist settings read from the inverter" : "Charger settings read from the inverter"); return; }
     char why[160];
     int changes = charger::plan(charger_.parameter, charger_change_, charger_order_, why, sizeof why,
-                                charger_.profile, charger_.nominal_voltage);
+                                charger_.profile, charger_.nominal_voltage, charger_.firmware);
     if (changes < 0) { charger_end(false, why); return; }
     charger_.changes = changes;
     for (int i = 0; i < charger::count(charger_.profile); i++) charger_.verified[i] = charger_.parameter[i].raw == charger_change_.raw[i];
@@ -792,6 +880,7 @@ void Requester::charger_reply(const uint8_t *p, size_t k) {
 }
 
 void Requester::target(bool write, int watts, int flags, int ac_import_budget_w) {
+    if (!runtime_allowed()) { write = false; flags = -1; }
     if (write && !ctl_armed_) {
         last_write_ = NONE;
         ctl_unacked_in_a_row_ = 0;
@@ -878,6 +967,9 @@ void Requester::meter_reply(const uint8_t *p,size_t k) {
 bool Requester::read_settings(int64_t now, bool inspection) {
     SettingsRead &r = settings_;
     if (r.active || !ctl_enabled_ || on_ || write_.active || operation_.active() || charger_.active() || meter_probe_.active || fault_report_.active()) return false;
+    if (!runtime_allowed() && !inspection_link_ready(now) &&
+        (inspection || control_state(now) != CtlState::PAUSED || sync_t0_ < 0 ||
+         now < sync_t0_ || now - sync_t0_ >= LINK_STALE_US)) return false;
     if (inspection && !inspection_link_ready(now)) return false;
     settings_generation_++;
     for (Setting &s : r.s) s = Setting();
@@ -1222,6 +1314,7 @@ bool Requester::start_access_test(int64_t now, const SettingsAccess &access, con
 }
 
 bool Requester::start_write(int64_t now, const WritePlan &plan, const char **why, int64_t utc) {
+    if (!settings_allowed()) { if (why) *why = "Monitor only blocks inverter settings changes"; return false; }
     if(pv_.supported && (pv_.wanted || pv_.actual(now)!=0)){if(why)*why="Restore PV operation before writing inverter settings";return false;}
     if(ac_input_.wanted || ac_input_.actual(now)==1) { if(why)*why="Reconnect AC input before writing inverter settings";return false; }
     CtlState s = control_state(now);
@@ -1270,6 +1363,22 @@ bool Requester::start_write(int64_t now, const WritePlan &plan, const char **why
              (r.unit_info[8] & 0x0F) || r.unit_info[9] ||
              !memcmp(r.unit_id, broadcast, sizeof broadcast)))
             w = "Settings writes require a single standalone MultiPlus-II";
+        if (!w && write_profile_->settings == FileWrites::Charger) {
+            if (plan.assistants || plan.disable_assistants || plan.retain_assistants || plan.restart ||
+                plan.access_only || plan.required_access || plan.access.count)
+                w = "This firmware supports only unprotected charger settings in a settings file";
+            for (int i = 0; !w && i < plan.settings; ++i) {
+                const unsigned id = plan.setting_id[i];
+                if (id < 2 || id > 4) {
+                    w = "Only absorption voltage, float voltage and charge current are verified on this firmware";
+                    break;
+                }
+                const auto &setting = r.s[id];
+                const uint16_t value = plan.setting_value[i];
+                if (setting.state != READ_OK || setting.access || value < setting.min || value > setting.max)
+                    w = "The requested charger setting is outside the current inverter's writable limits";
+            }
+        }
         if (!w && legacy && plan.assistants) {
             // Independently validate the complete plan, even if a caller skips
             // the file checker. Only the Assistant-presence nibble may change.
@@ -1652,7 +1761,8 @@ const char *Requester::firmware_gate(int64_t now) const {
 }
 
 const char *Requester::settings_write_firmware_gate(int64_t now) const {
-    if (write_profile_ && write_profile_->rvsc && sync_t0_ >= 0 && now >= sync_t0_ && now - sync_t0_ < LINK_STALE_US)
+    if (!settings_allowed()) return "Monitor only blocks inverter settings changes";
+    if (write_profile_ && write_profile_->settings != FileWrites::None && sync_t0_ >= 0 && now >= sync_t0_ && now - sync_t0_ < LINK_STALE_US)
         return nullptr;
     return firmware_gate(now);
 }
@@ -1686,13 +1796,17 @@ bool Requester::control_job(int64_t now, Kind *kind) {
     static_assert(sizeof KIND_NAME/sizeof KIND_NAME[0]==KINDS,"Every bus job needs a diagnostic name");
     CtlState s = control_state(now);
     bool owner=s==CtlState::POLLING || s==CtlState::CHECKING || s==CtlState::WRITING;
-    const bool runtime_ready = !firmware_gate(now);
-    const bool ess_ready = !ess_firmware_gate(now);
+    const bool runtime_ready = runtime_allowed() && !firmware_gate(now);
+    const bool ess_ready = runtime_allowed() && !ess_firmware_gate(now);
     const bool layout_due = ess_discovery_available(now) && !ess_discovered_ram_ && !ess_absent_ && now >= ess_retry_at_;
     acinput::Wire::Job acjob=ac_input_.job(now);
     if (acjob == acinput::Wire::WRITE && !runtime_ready) acjob = acinput::Wire::NONE;
     if (acjob == acinput::Wire::VERSION && now < next_firmware_probe_) acjob = acinput::Wire::NONE;
     auto pvjob=pv_.job(now,runtime_ready && pv_.enabled,ess_setpoint_ram() != 0);
+    if (!runtime_allowed()) {
+        acjob = ac_input_.supported && now >= ac_input_.next_status ? acinput::Wire::STATUS : acinput::Wire::NONE;
+        pvjob = pvdisable::Wire::NONE;
+    }
     if(pvjob==pvdisable::Wire::WRITE && (multi_flags_<0 || multi_flags_!=pv_.raw))pvjob=pvdisable::Wire::READ;
     // Restore PV before releasing Ignore AC, so the raised island frequency
     // cannot delay reconnection. All reads/writes use this same serialized bus.
@@ -1886,7 +2000,7 @@ bool Requester::heard(const uint8_t *raw, size_t n, int64_t t0, bool *counted) {
         if (!expect_reply_) finish(NONE, nullptr, 0);
     }
     if (!checksum_ok(raw, n)) {
-        clean_ = false;  // its frame number is lost, so wait for the next sync
+        receive_lost();  // a damaged frame may have contained a claim
         const bool inverter_break = multi_break_frame(raw, n);
         if (inverter_break)
             invalidate_inverter_configuration("Inverter restarted or stopped its assistants; read the settings again", true);
@@ -1908,7 +2022,8 @@ bool Requester::heard(const uint8_t *raw, size_t n, int64_t t0, bool *counted) {
     } else if (is_sync(raw, n)) {
         if (sync_t0_ != NONE && t0 - sync_t0_ >= LINK_STALE_US)
             invalidate_inverter_configuration("VE.Bus reconnected; read the inverter settings again");
-        prev_sync_t0_ = sync_t0_;
+        prev_sync_t0_ = uncertain_claim_ ? NONE : sync_t0_;
+        uncertain_claim_ = false;
         sync_t0_ = t0;
         clean_ = true;
         if (phase_ == REPLY && syncs_since_ < 255) syncs_since_++;
@@ -1950,15 +2065,24 @@ const uint8_t *Requester::sent_frame(size_t *n, int64_t *t_start) const {
 }
 
 void Requester::receive_lost() {
-    clean_ = false;  // the latest frame number may be among what was lost
+    clean_ = false;
+    // A lost frame may have reserved the following cycle for the GX.
+    // Require two new syncs before restricted-mode requests can resume.
+    if (!runtime_allowed()) uncertain_claim_ = true;
 }
 
 bool Requester::due(int64_t now, uint8_t *frame, size_t cap, size_t *n, int64_t *earliest_start,
                     int64_t *latest_start) {
     if (phase_ != IDLE) return false;
+    if (!runtime_allowed() && (first_heard_ == NONE || now - first_heard_ < BOOT_LISTEN_US)) return false;
     Kind kind;
     bool by_control = !on_;
     if (on_ ? !test_job(now, &kind) : !control_job(now, &kind)) return false;
+    if (!permitted(kind)) return false;
+    // With a GX present, restricted modes may borrow an unclaimed cycle only
+    // for a user-requested backup. The current-cycle timing/claim checks below still apply.
+    if (!runtime_allowed() && other_end_ != NONE && now - other_end_ < OTHER_MASTER_QUIET_US &&
+        !(settings_.active && kind >= SERIAL_READ && kind <= ASSISTANT_READ)) return false;
     uint8_t id = (uint8_t)(FIRST_ID + next_id_ % IDS);
     const uint8_t ess_ram = ess_setpoint_ram();
     int watts = by_control ? ctl_watts_ : watts_;
@@ -2176,6 +2300,8 @@ void Requester::sent(const uint8_t *frame, size_t n, int64_t t_start, int64_t t_
             ctl_last_write_ = t_start;
             ctl_written_w_ = value_;
         } else if (kind_ == FLAGS_WRITE || kind_==PV_WRITE) {
+            if (kind_ == FLAGS_WRITE && (value_ & ESS_FLAG_BITS) != ess::FLAG_NO_DC_PV_FEED_IN)
+                ess_flags_need_release_ = true;
             ctl_.flag_writes++;
         } else {
             ctl_.polls++;
@@ -2451,6 +2577,8 @@ void Requester::finish_control(int64_t t_reply, const uint8_t *p, size_t k, cons
         const char *refused = nullptr;
         if (kind_ == FLAGS) {
             multi_flags_ = ess_setpoint_ram() && p[2] == 0x85 && k >= 7 ? int(u16(p, 3)) : -1;
+            if (multi_flags_ >= 0 && (multi_flags_ & ESS_FLAG_BITS) == ess::FLAG_NO_DC_PV_FEED_IN)
+                ess_flags_need_release_ = false;
             if (multi_flags_ >= 0 && runtime_firmware_verified()) pv_.observe(multi_flags_, now_);
         } else if (kind_ == WRITE || kind_ == FLAGS_WRITE) {
             bool flags = kind_ == FLAGS_WRITE;

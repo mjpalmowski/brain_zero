@@ -19,6 +19,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <time.h>
+#include "multiplus_ii.h"
 
 namespace ess {
 
@@ -35,9 +36,43 @@ constexpr int64_t HOLD_SAMPLE_MAX_US = 2000000, HOLD_DELAY_US = 5000000;
 constexpr int64_t RELEASE_DELAY_US = 30000000;
 #endif
 constexpr bool valid_hold_voltage(uint16_t cv) { return cv == 0 || (cv >= MIN_HOLD_CV && cv <= MAX_HOLD_CV); }
-// A saved absolute threshold from a 48 V installation must not arm a 24 V unit.
-constexpr bool hold_voltage_matches_model(uint16_t cv, uint8_t nominal_voltage) {
-    return !cv || nominal_voltage != 24 || (cv >= 1900 && cv <= 3300);
+// A grid exchange target is limited by the qualified command envelope and
+// feeder rating. Only qualified firmware can advertise a short-peak allowance.
+constexpr uint32_t GRID_PEAK_FIRMWARE = 2623563;
+enum class LowHeat : uint8_t { NORMAL, WAIT_CLEAR, RETRY, LOCKED };
+constexpr int GRID_PEAK_W = 5000, GRID_PEAK_SECONDS = 10, GRID_RECOVERY_SECONDS = 60;
+struct ModelLimits {
+    int grid_w = -1, discharge_w = -1, charge_w = -1, input_da = -1;
+    int min_cv = 0, max_cv = 0, continuous_w = -1;
+    int charge_at_cv(const multiplus_ii::Model &model, int cv) const {
+        if (charge_w < 0 || cv < min_cv || cv > max_cv) return 0;
+        const int watts = model.charger_a * cv / 100;
+        return watts < charge_w ? watts : charge_w;
+    }
+    bool voltage_ok(int cv) const { return !cv || (min_cv && cv >= min_cv && cv <= max_cv); }
+};
+inline ModelLimits model_limits(const multiplus_ii::Model *model, int reported_input_da, uint32_t firmware = 0) {
+    ModelLimits limits;
+    if (!model) return limits;
+    limits.min_cv = model->dc_min_cv;
+    limits.max_cv = model->dc_max_cv;
+    if (model->continuous_w)
+        limits.discharge_w = model->continuous_w < HARD_MAX_W ? model->continuous_w : HARD_MAX_W;
+    limits.continuous_w = limits.discharge_w;
+    if (firmware == GRID_PEAK_FIRMWARE && model->product_id == 0x2623)
+        limits.discharge_w = GRID_PEAK_W;
+    if (model->charger_a) {
+        const int watts = model->charge_ceiling_w();
+        limits.charge_w = watts < HARD_MAX_W ? watts : HARD_MAX_W;
+    }
+    if (model->transfer_a) {
+        const int feeder_w = model->transfer_a * model->ac_v;
+        limits.grid_w = feeder_w < HARD_MAX_W ? feeder_w : HARD_MAX_W;
+        const int rated_da = model->transfer_a * 10;
+        if (reported_input_da >= 0)
+            limits.input_da = reported_input_da < rated_da ? reported_input_da : rated_da;
+    }
+    return limits;
 }
 
 enum class Mode : uint8_t { OPTIMIZED_BATTERYLIFE = 0, OPTIMIZED = 1, KEEP_CHARGED = 2, EXTERNAL_CONTROL = 3 };
@@ -95,6 +130,33 @@ struct Settings {
     }
 };
 
+inline bool thresholds_match(const Settings &s, const ModelLimits &limits) {
+    return limits.voltage_ok(s.voltage_hold_cv)
+#ifdef BRAIN_ZERO_BLE
+        && limits.voltage_ok(s.voltage_release_cv)
+#endif
+        ;
+}
+// Validate edits only. Existing flash values can be corrected individually
+// after a model change, and unrelated schedule edits remain possible.
+inline bool limits_allow_edit(const Settings &old, const Settings &s, const ModelLimits &l) {
+    auto allowed = [](int before, int value, int maximum) {
+        return value == before || value == -1 || (value >= 0 && value <= maximum);
+    };
+    return (s.grid_setpoint_w == old.grid_setpoint_w ||
+            (l.grid_w >= 0 && s.grid_setpoint_w >= -l.grid_w && s.grid_setpoint_w <= l.grid_w)) &&
+           allowed(old.max_discharge_w,s.max_discharge_w,l.discharge_w) &&
+           allowed(old.max_charge_w,s.max_charge_w,l.charge_w) &&
+           allowed(old.max_import_w,s.max_import_w,l.grid_w) &&
+           allowed(old.max_feed_in_w,s.max_feed_in_w,l.grid_w) &&
+           allowed(old.charge_input_da,s.charge_input_da,l.input_da) &&
+           (old.voltage_hold_cv == s.voltage_hold_cv || l.voltage_ok(s.voltage_hold_cv))
+#ifdef BRAIN_ZERO_BLE
+           && (old.voltage_release_cv == s.voltage_release_cv || l.voltage_ok(s.voltage_release_cv))
+#endif
+           ;
+}
+
 // The original settings blob includes a shared power cap. Translate a saved
 // lower cap into the named limits it used to constrain before enabling the
 // grid-connected AC budget. Repeating this on reboot is harmless.
@@ -135,7 +197,8 @@ struct Inputs {
     int ac_budget_w = -1;          // allowable real grid power from live AC telemetry; -1 = unverified
     int charging_import_w = -1;    // verified real power available at the selected charging threshold
     int charge_loss_w = 0;         // measured AC-to-DC loss during MultiPlus charging
-    float bat_v = 52;
+    int model_charge_w = -1, model_discharge_w = -1; // converter ceilings, independent of grid exchange
+    float bat_v = 0;
     bool grid_hold = false;        // overnight target reached, until the local window ends
     bool charge_window = false;    // recurring or dated MultiPlus charging is scheduled, even if already at its target
     int64_t now = 0, voltage_at = -1;  // monotonic microseconds; bat_v is measured when voltage_at is recent

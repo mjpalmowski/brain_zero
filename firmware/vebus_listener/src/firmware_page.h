@@ -27,6 +27,10 @@ R"HTML(
 <p id="current">Reading the current firmware…</p>
 <p id="status" class="status" role="status" aria-live="polite">Connecting…</p>
 <p id="error" class="error" role="alert" hidden></p>
+<section class="card"><h2>Update mode</h2>
+<p>When Venus controls the inverter, select Monitor only on brain_zero, then enable Update mode. You have ten minutes to update the dongle while Venus continues running ESS.</p>
+<button type="button" role="switch" aria-checked="false" id="update-mode" disabled>Enable Update mode</button>
+<span id="update-mode-status" role="status"></span></section>
 <section id="release-card" class="card">
 <h2>GitHub Releases</h2>
 )HTML"
@@ -84,6 +88,11 @@ R"HTML(    const releaseBusy=!!s?.release_busy||release?.status==='checking'||re
 )HTML"
 #endif
 R"HTML(    const ready=!!s?.token&&!busy&&!releaseBusy&&!restart&&!s.pending;
+    const modeOn=(s?.update_mode_s||0)>0;
+    el('update-mode').disabled=!ready||(!modeOn&&!!s.update_mode_reason);
+    el('update-mode').setAttribute('aria-checked',String(modeOn));
+    el('update-mode').textContent=tr(modeOn?'Turn off Update mode':'Enable Update mode');
+    el('update-mode-status').textContent=modeOn&&!s.update_mode_reason?format('{minutes} min remaining',{minutes:Math.ceil(s.update_mode_s/60)}):tr(s?.update_mode_reason||'');
     const offer=release?.status==='available'&&release.tag&&release.size>0;
     const downloading=release?.status==='downloading';
     el('current').textContent=s?.slot ? format('Running {build} · {slot}',{build:s.build,slot:s.slot}) : tr('Reading the current firmware…');
@@ -216,6 +225,17 @@ R"HTML(    }catch(e){error(e.message)}
     finally{watchRelease=true;busy=false;render();void refresh()}
 }
 el('release-check').addEventListener('click',()=>releaseAction('check'));
+el('update-mode').addEventListener('click',async()=>{
+    if(el('update-mode').disabled||!state?.token)return;
+    const enabled=state.update_mode_s>0?'0':'1';
+    actionGeneration++;busy=true;error();render();
+    try {
+        const r=await fetch('/api/firmware/update-mode',{method:'POST',headers:{'X-Brain-Zero-OTA':state.token},body:new URLSearchParams({enabled}),signal:AbortSignal.timeout(5000)});
+        const next=await r.json();
+        if(!r.ok||!next.ok)throw Error(next.error||'Action refused.');
+        state=next;
+    }catch(e){error(e.message)}finally{busy=false;render();void refresh()}
+});
 el('release-stage').addEventListener('click',()=>releaseAction('stage'));
 )HTML"
 #ifdef BRAIN_ZERO_BLE

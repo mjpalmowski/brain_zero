@@ -13,6 +13,7 @@ static bool backup_read_command(const uint8_t *p) {
     switch (p[2]) {
     case 0x05: case 0x30: case 0x31: case 0x35: case 0x38:
     case 0x3B: case 0x3C: case 0x57: case 0x5F: return true;
+    case 0x36: return p[3] == vebus::RAM_AUX_RELAY && p[4] == 0;  // read the AUX relay descriptor
     case 0x0E: return p[3] == 0;  // charge-state query, never force a charge stage
     default: return false;
     }
@@ -20,11 +21,11 @@ static bool backup_read_command(const uint8_t *p) {
 
 static void unqualified_backup(uint32_t firmware, uint8_t model, bool short_version = false,
                                bool missing_setting = false, size_t descriptor_size = 0,
-                               uint8_t descriptor_code = 0x89) {
+                               uint8_t descriptor_code = 0x89, uint8_t version_marker = 0x55) {
     Requester r;
     AssistantFixture fixture;
     fixture.unit_model = model;
-    fixture.version_marker = 0x55;  // a full signature outside the write allowlist
+    fixture.version_marker = version_marker;
     fixture.version_reply_size = short_version ? 9 : 0;
     const int64_t start = 2000000000;
     r.control(true);
@@ -100,6 +101,8 @@ static void unqualified_backup(uint32_t firmware, uint8_t model, bool short_vers
         plan.read_started = read.started;
         memcpy(plan.unit_id, read.unit_id, sizeof plan.unit_id);
         CHECK(!r.start_write(now, plan, &why));
+        if (version_marker != 0x55)
+            CHECK(why && !strcmp(why, r.settings_write_firmware_gate(now)));
         CHECK(!r.write_job().active && r.write_job().settings_written == 0);
         inverter::Command command;
         command.action = inverter::Action::MODE;
@@ -107,7 +110,7 @@ static void unqualified_backup(uint32_t firmware, uint8_t model, bool short_vers
         vebus::State state;
         CHECK(!r.operate(now, command, state, error, sizeof error));
         r.target(true, 10, 0);
-        for (int i = 0; i < 25; ++i) {
+        for (int i = 0; i < 320; ++i) {
             uint8_t p[16] = {};
             if (play_cycle(r, now + i * CYCLE, 4, p, firmware, &fixture)) CHECK(backup_read_command(p));
         }
@@ -123,6 +126,9 @@ static void unqualified_backup(uint32_t firmware, uint8_t model, bool short_vers
 int main() {
     unqualified_backup(2605570, 0x40);  // 12 V family, unqualified revision
     unqualified_backup(2611556, 0x41);  // 24 V family, unqualified revision
+    // A matching model and a qualified sibling's reply suffix cannot authorize a new revision.
+    unqualified_backup(2611556, 0x2F, false, false, 0, 0x89, 0x3F);
+    unqualified_backup(2601570, 0x2F, false, false, 0, 0x89, 0x42);
     unqualified_backup(2623570, 0x2F);  // 48 V family, unqualified revision
     unqualified_backup(2799570, 0x60);  // family/model absent from the product catalogue
     unqualified_backup(1915510, 0x61);  // legacy family with the complete backup reply layout

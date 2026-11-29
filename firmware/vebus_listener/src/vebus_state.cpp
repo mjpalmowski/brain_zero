@@ -154,6 +154,7 @@ bool Decoder::set_ess_register(uint8_t setpoint) {
 }
 
 void Decoder::reset_monitor() {
+    s_.limit_min_a.t = s_.limit_max_a.t = s_.limit_a.t = NEVER;
     s_.aux_relay.t = s_.aux_info_at = NEVER;
     s_.aux_bit = -1;
     s_.ac_monitor = AcMonitor();
@@ -492,12 +493,17 @@ size_t to_json(const State &s, int64_t now, const char *extra, char *out, size_t
     }
     const bool identity_known = s.bus_fresh(now) && s.inverter_firmware_at != NEVER && now >= s.inverter_firmware_at;
     j.integer("inverter_firmware", identity_known ? int(s.inverter_firmware) : -1);
-    const auto *model = identity_known ? multiplus_ii::find(s.inverter_firmware) : nullptr;
+    const auto *model = s.electrical_model(now);
     j.key("multiplus_ii");
+    if (model && !multiplus_ii::find(s.inverter_firmware)) {
+        j.raw("null");
+        j.key("electrical_model");
+    }
     if (model) {
-        j.raw("{\"name\":\"%s\",\"product_id\":%u,\"firmware\":%lu,\"nominal_voltage\":%u,\"age_s\":%.1f}",
+        j.raw("{\"name\":\"%s\",\"product_id\":%u,\"firmware\":%lu,\"nominal_voltage\":%u,\"ac_v\":%u,\"dc_min_cv\":%u,\"dc_max_cv\":%u,\"continuous_w\":%u,\"age_s\":%.1f}",
               model->name, unsigned(model->product_id), (unsigned long)s.inverter_firmware,
-              unsigned(model->nominal_voltage), (now - s.inverter_firmware_at) / 1e6);
+              unsigned(model->nominal_voltage), unsigned(model->ac_v), unsigned(model->dc_min_cv),
+              unsigned(model->dc_max_cv), unsigned(model->continuous_w), (now - s.inverter_firmware_at) / 1e6);
     } else {
         j.raw("null");
     }

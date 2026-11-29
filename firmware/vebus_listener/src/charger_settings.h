@@ -45,7 +45,7 @@ struct View {
 uint8_t setting_id(int index, Profile profile = Profile::CHARGER);
 const char *key(int index, Profile profile = Profile::CHARGER);
 const char *stage_name(Stage stage);
-bool schema_ok(int index, const Parameter &p, Profile profile, uint8_t nominal_voltage = 0);
+bool schema_ok(int index, const Parameter &p, Profile profile, uint8_t nominal_voltage, uint32_t firmware);
 // Parse the form's encoding. The connected device's descriptor and voltage class
 // establish the range in plan().
 bool power_change(const View &view, int watts, float battery_v, Change &change, char *why, size_t cap);
@@ -55,6 +55,6 @@ bool parse_assist(const char *enabled, const char *boost, const char *base, Chan
 // Validates the fresh device values/schema and builds an order that preserves float <= absorption
 // between individual writes. Returns -1 on error, otherwise 0..3 changes.
 int plan(const Parameter *p, const Change &change, uint8_t *order, char *why, size_t cap,
-         Profile profile, uint8_t nominal_voltage = 0);
+         Profile profile, uint8_t nominal_voltage, uint32_t firmware);
 size_t to_json(const View &v, char *out, size_t cap);
 } // namespace charger

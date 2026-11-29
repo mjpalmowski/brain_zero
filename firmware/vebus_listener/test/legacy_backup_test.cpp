@@ -104,6 +104,7 @@ private:
             else q[2]=0x96;  // 64 explicitly blank synthetic Assistant records
             break;
         }
+        case 0x36: CHECK(len==5 && p[3]==vebus::RAM_AUX_RELAY && p[4]==0); return; // optional AUX descriptor unanswered
         case 0x30: q[2]=0x85;n=3+2*(len-3);break;
         case 0x38: q[2]=0x99;n=15;break;
         case 0x0E: CHECK(p[3]==0);q[2]=0x94;q[3]=9;q[4]=3;n=5;break;

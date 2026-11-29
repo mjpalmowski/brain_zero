@@ -33,8 +33,9 @@ const char *const MULTI_STATES[] = {"Down",        "Startup",     "Off",        
                                     "Invert half", "Invert AES",  "Power assist", "Bypass", "Charge"};
 
 const Entity ENTITIES[] = {
+    {SENSOR, "inverter_access", "Inverter access", nullptr, nullptr, nullptr, PRIMARY, 0, 0, 0},
     {SELECT, "inverter_mode", "Inverter operating mode", nullptr, nullptr, nullptr, PRIMARY, 0, 0, 0},
-    {NUMBER, "ac_input_limit", "AC input current limit control", "A", "current", nullptr, PRIMARY, 0, 50, 0.1f},
+    {NUMBER, "ac_input_limit", "AC input current limit control", "A", "current", nullptr, PRIMARY, 0, 0, 0.1f},
     {SENSOR, "charge_stage", "Charger stage", nullptr, nullptr, nullptr, PRIMARY, 0, 0, 0},
     {SENSOR, "inverter_command", "Inverter command result", nullptr, nullptr, nullptr, DIAGNOSTIC, 0, 0, 0},
     {BUTTON, "equalize", "Start equalization", nullptr, nullptr, nullptr, CONFIG, 0, 0, 0},
@@ -61,16 +62,17 @@ const Entity ENTITIES[] = {
     {BINARY, "ess_live", "ESS live", nullptr, "running", nullptr, PRIMARY, 0, 0, 0},
     {BINARY, "setpoint_fresh", "ESS setpoint acknowledged", nullptr, nullptr, nullptr, PRIMARY, 0, 0, 0},
     {BINARY, "discharge_stopped", "Discharge disabled", nullptr, nullptr, nullptr, PRIMARY, 0, 0, 0},
+    {BINARY, "low_load_overheating", "Repeated overheating at low load", nullptr, "problem", nullptr, PRIMARY, 0, 0, 0},
     {SENSOR, "flag_word", "ESS flag word", nullptr, nullptr, nullptr, DIAGNOSTIC, 0, 0, 0},
     // ESS from this ESP32: its settings, as on the ESS settings page
     {SWITCH, "run", "Run ESS from this ESP32", nullptr, nullptr, nullptr, PRIMARY, 0, 0, 0},
     {SELECT, "mode", "ESS mode", nullptr, nullptr, nullptr, PRIMARY, 0, 0, 0},
-    {NUMBER, "grid_setpoint", "Grid setpoint", "W", "power", nullptr, PRIMARY, -5000, 5000, 1},
+    {NUMBER, "grid_setpoint", "Grid setpoint", "W", "power", nullptr, PRIMARY, 0, 0, 1},
     {NUMBER, "min_soc", "Minimum SOC", "%", "battery", nullptr, PRIMARY, 0, 100, 1},
-    {NUMBER, "max_charge", "Charge limit", "W", "power", nullptr, CONFIG, -1, 5000, 1},
-    {NUMBER, "max_discharge", "Inverter limit", "W", "power", nullptr, CONFIG, -1, 5000, 1},
-    {NUMBER, "max_feed_in", "Feed-in limit", "W", "power", nullptr, CONFIG, -1, 5000, 1},
-    {NUMBER, "max_import", "Grid import limit", "W", "power", nullptr, CONFIG, -1, 5000, 1},
+    {NUMBER, "max_charge", "Charge limit", "W", "power", nullptr, CONFIG, -1, 0, 1},
+    {NUMBER, "max_discharge", "Inverter limit", "W", "power", nullptr, CONFIG, -1, 0, 1},
+    {NUMBER, "max_feed_in", "Feed-in limit", "W", "power", nullptr, CONFIG, -1, 0, 1},
+    {NUMBER, "max_import", "Grid import limit", "W", "power", nullptr, CONFIG, -1, 0, 1},
     {SWITCH, "always_peak_shave", "Peak shaving below minimum SOC", nullptr, nullptr, nullptr, CONFIG, 0, 0, 0},
     {SWITCH, "ext_no_charge", "External control: no charge", nullptr, nullptr, nullptr, CONFIG, 0, 0, 0},
     {SWITCH, "ext_no_feed_in", "External control: no feed-in", nullptr, nullptr, nullptr, CONFIG, 0, 0, 0},
@@ -170,14 +172,24 @@ bool validate(const Settings &s, char *why, size_t cap) {
 }
 
 int entity_count() { return N; }
+bool model_number(int i) {
+    return i>=0 && i<N && ENTITIES[i].kind==NUMBER && strcmp(ENTITIES[i].key,"min_soc");
+}
 
 bool discovery(int i, const Settings &s, const Ids &ids, bool remove, char *topic, size_t tcap, char *payload,
                size_t pcap) {
     if (i < 0 || i >= N || pcap == 0) return false;
-    const Entity &e = ENTITIES[i];
+    Entity e = ENTITIES[i];
     int t = snprintf(topic, tcap, "%s/%s/%s/%s/config", s.prefix, COMPONENT[e.kind], ids.node, e.key);
     if (t < 0 || (size_t)t >= tcap) return false;
     Out o(payload, pcap);
+    const auto &l=ids.limits;
+    if (!strcmp(e.key,"grid_setpoint")) { e.min=-l.grid_w; e.max=l.grid_w; }
+    else if (!strcmp(e.key,"max_import") || !strcmp(e.key,"max_feed_in")) e.max=l.grid_w;
+    else if (!strcmp(e.key,"max_charge")) e.max=l.charge_w;
+    else if (!strcmp(e.key,"max_discharge")) e.max=l.discharge_w;
+    else if (!strcmp(e.key,"ac_input_limit")) e.max=l.input_da/10.f;
+    if (e.kind==NUMBER && e.max<0) remove=true;
     if (remove) return true;  // an empty retained message deletes the entity
     o.add("{\"name\":");
     o.str(e.name);
@@ -243,6 +255,9 @@ size_t state_json(const vebus::State &st, const web::EssView &v, int64_t now, co
 
     // the Multi
     bool bus = st.bus_fresh(now);
+    // Same ordering as the owner-only access selector on the ESS page.
+    static const char *const access_modes[] = {"Monitor only", "Monitor and change settings", "Control my inverter"};
+    text("inverter_access", v.access < sizeof access_modes / sizeof access_modes[0] ? access_modes[v.access] : nullptr);
     text("inverter_mode", bus && fresh(st.actual_mode_t, 5) && st.actual_mode >= 4 && st.actual_mode <= 7 ? inverter::mode_name(st.actual_mode) : nullptr);
     num("ac_input_limit", bus && fresh(st.limit_a.t, 5), st.limit_a.v, 1);
     text("charge_stage", bus && fresh(st.charge_state_t, 5) && st.charge_main_state == 9 ? inverter::charge_name(st.charge_state) : nullptr);
@@ -255,7 +270,10 @@ size_t state_json(const vebus::State &st, const web::EssView &v, int64_t now, co
     num("battery_w", dc, st.bat_v.v * st.bat_a.v, 0);
     num("battery_v", fresh(st.bat_v.t, 10), st.bat_v.v, 2);
     num("battery_a", fresh(st.bat_a.t, 10), st.bat_a.v, 1);
-    num("soc", v.soc_valid || fresh(st.soc.t, 60), v.soc_valid ? v.soc : st.soc.v, 1);
+    if (v.external_soc_label)
+        num("soc", v.external_soc_age_s >= 0, v.external_soc_value, 1);
+    else
+        num("soc", v.soc_valid || fresh(st.soc.t, 60), v.soc_valid ? v.soc : st.soc.v, 1);
     num("mains_v", fresh(st.mains_v.t, 10), st.mains_v.v, 1);
     num("mains_a", fresh(st.mains_a.t, 10), st.mains_a.v, 2);
     num("mains_hz", fresh(st.ac_hz.t, 10), st.ac_hz.v, 2);
@@ -267,6 +285,7 @@ size_t state_json(const vebus::State &st, const web::EssView &v, int64_t now, co
     on_off("ess_live", -1);  // retained entity: the Multi's operating state is unconfirmed
     on_off("setpoint_fresh", st.setpoint_fresh(now));
     on_off("discharge_stopped", st.discharge_disabled(now));
+    on_off("low_load_overheating", v.low_heat == ess::LowHeat::LOCKED);
     num("flag_word", fresh(st.flags.t, 30), st.flags.v, 0);
     // ESS from this ESP32
     const ess::Settings &s = v.settings;
@@ -347,7 +366,7 @@ bool apply_command(const char *key, const char *payload, ess::Settings &s, char 
     };
     auto limit = [&](int *w) -> bool {  // -1 for no limit, or 0-5000 W
         double x;
-        if (!number(-1, ess::HARD_MAX_W, &x) || (x < 0 && x != -1)) return fail("send -1 (no limit) or 0-5000");
+        if (!number(-1, ess::HARD_MAX_W, &x) || (x < 0 && x != -1)) return fail("send -1 or a power within the supported range");
         *w = (int)lround(x);
         return true;
     };
@@ -366,7 +385,7 @@ bool apply_command(const char *key, const char *payload, ess::Settings &s, char 
         return fail("unknown mode");
     }
     if (!strcmp(key, "grid_setpoint")) {
-        if (!number(-ess::HARD_MAX_W, ess::HARD_MAX_W, &x)) return fail("send -5000 to 5000");
+        if (!number(-ess::HARD_MAX_W, ess::HARD_MAX_W, &x)) return fail("grid power outside the supported command range");
         s.grid_setpoint_w = (int)lround(x);
         return true;
     }

@@ -118,12 +118,11 @@ R"HTML(
 </div>
 <output id="wifi-message" role="status"></output>
 <button type="button" id="wifi-forget" hidden>Forget Wi-Fi network</button>
+<h3>MQTT</h3><p><a href="/settings/mqtt">MQTT and Home Assistant</a></p></section>
 )HTML"
 #ifdef BRAIN_ZERO_BLE
-R"HTML(<h3>MQTT</h3><p><a href="/settings/mqtt">MQTT and Home Assistant</a></p><h3>Batteries</h3><p><a href="/settings/battery">Bluetooth batteries and charge limits</a></p></section>
-)HTML"
-#else
-R"HTML(<h3>MQTT</h3><p><a href="/settings/mqtt">MQTT and Home Assistant</a></p></section>
+R"HTML(<section><h2>BLE BMS settings</h2>
+<p><a href="/settings/battery">Bluetooth batteries and charge limits</a></p></section>
 )HTML"
 #endif
 R"HTML(

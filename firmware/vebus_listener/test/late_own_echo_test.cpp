@@ -223,6 +223,8 @@ static void failed_command_not_revived() {
     ++cases; Fixture f;
     vebus::State state; const int64_t now = f.sync+17000;
     state.last_multi = state.led_t = state.actual_mode_t = state.limit_a.t = now;
+    state.inverter_firmware = f.r.inverter_firmware();
+    state.limit_min_a.t = state.limit_max_a.t = state.inverter_firmware_at = now;
     state.actual_mode = 7; state.ac_input_config = 4;
     state.limit_a.v = 10; state.limit_min_a.v = 0; state.limit_max_a.v = 50;
     inverter::Command command; command.action = inverter::Action::CURRENT; command.value = 200;

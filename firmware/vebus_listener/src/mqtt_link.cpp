@@ -64,6 +64,8 @@ constexpr uint32_t WIFI_SETTLE_MS = 1500, DISCOVERY_GAP_MS = 180, GX_GAP_MS = 12
 constexpr int OUTBOX_LIMIT = 3072;
 uint32_t wifi_ready_at = 0, discovery_at = 0, gx_batch_at = 0;
 int discovery_cursor = -1;
+int limits_cursor = -1;
+bool limits_again = false;
 char last_command[112] = "";
 char last_error[112] = "";  // written by the client's task
 portMUX_TYPE error_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -283,9 +285,21 @@ void lock() {
 // Send retained discovery gradually so reconnecting does not allocate every
 // entity's message at once. With discovery off, send the same tombstones.
 void publish_discovery(uint32_t now) {
-    if (discovery_cursor < 0 || now - discovery_at < DISCOVERY_GAP_MS) return;
-    discovery_at = now;
+    if (now - discovery_at < DISCOVERY_GAP_MS) return;
     static char topic[160], payload[1024];
+    // Re-publish only affected number entities when model or voltage changes.
+    // Leave the full discovery sweep (including the BMS entities) uninterrupted.
+    if (discovery_cursor < 0 && limits_cursor >= 0) {
+        while (limits_cursor < ha::entity_count() && !ha::model_number(limits_cursor)) ++limits_cursor;
+        if (limits_cursor < ha::entity_count()) {
+            if (ha::discovery(limits_cursor,cfg,ids,!cfg.discovery,topic,sizeof topic,payload,sizeof payload) &&
+                esp_mqtt_client_enqueue(client,topic,payload,strlen(payload),1,1,true) >= 0) ++limits_cursor;
+            discovery_at=now;
+        } else { limits_cursor=limits_again ? 0 : -1; limits_again=false; }
+        return;
+    }
+    if (discovery_cursor < 0) return;
+    discovery_at = now;
 #ifdef BRAIN_ZERO_BLE
     const int base_count=ha::entity_count();
     bool ready;
@@ -317,6 +331,12 @@ bool publish_state() {
 #endif
     listener_state(st);
     listener_ess(v);
+    const auto &l=v.limits;
+    if (l.grid_w!=ids.limits.grid_w || l.charge_w!=ids.limits.charge_w ||
+        l.discharge_w!=ids.limits.discharge_w || l.input_da!=ids.limits.input_da) {
+        ids.limits=l;
+        if(limits_cursor < 0) limits_cursor=0; else limits_again=true;
+    }
     ha::Extra x;
     x.rssi = WiFi.RSSI();
     x.uptime_s = millis() / 1000;

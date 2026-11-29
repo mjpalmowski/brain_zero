@@ -25,7 +25,8 @@ async function command(key,value,target='feedback'){busy=true;feedbackId=target;
 async function readEssSettings(){
     const response=await fetch('/api/ess',{cache:'no-store'});
     if(!response.ok)throw Error();
-    return (await response.json()).settings;
+    const {settings,limits}=await response.json();
+    return {...settings,limits};
 }
 function bindEssLimit(form,initialSettings){
     const input=form.querySelector('input'), button=form.querySelector('button');
@@ -33,15 +34,17 @@ function bindEssLimit(form,initialSettings){
     const key=form.dataset.setting, scale=key==='charge_input_da'?10:1;
     initialSettings.then(settings=>{
         const value=settings[key];
-        if(!Number.isInteger(value)||value < -1||value > (key==='max_charge'?5000:Number(input.max)*scale))throw Error();
+        if(!Number.isInteger(value)||value < -1)throw Error();
+        if(key==='charge_input_da' && settings.limits.input_da>=0)input.max=settings.limits.input_da/scale;
         input.value=value<0?'':value/scale;
-        input.disabled=button.disabled=false;
+        input.dataset.loaded='1';
+        input.disabled=button.disabled=key==='charge_input_da'&&!input.hasAttribute('max');
     }).catch(()=>feedback(status,'Controller unavailable',true));
     form.onsubmit=async event=>{
         event.preventDefault();
         if(input.disabled||!form.reportValidity())return;
         const value=input.value===''?-1:Math.round(input.valueAsNumber*scale);
-        input.disabled=button.disabled=true;
+        input.dataset.saving='1';input.disabled=button.disabled=true;
         try{
             if(key==='max_charge'){
                 await saveChargePower(value,status);
@@ -53,7 +56,7 @@ function bindEssLimit(form,initialSettings){
             if((await readEssSettings())[key]!==value)throw Error('Could not verify the save. Reload to check the settings.');
             feedback(status,'Saved');
         }catch(error){feedback(status,error.message||'Could not verify the save. Reload to check the settings.',true)}
-        finally{input.disabled=button.disabled=false}
+        finally{delete input.dataset.saving;input.disabled=button.disabled=key==='charge_input_da'&&!input.hasAttribute('max')}
     };
 }
 const limitForms=document.querySelectorAll('form[data-setting]');
@@ -75,21 +78,22 @@ R"HTML(
 <header><h1>Inverter controls</h1></header>
 <main><p id="availability" class="muted" role="status">Connecting…</p>
 <section id="grid-support" aria-labelledby="grid-title"><h2 id="grid-title">Grid Support</h2>
-<form id="support-form"><fieldset id="support-fields" disabled>
-<div class="row"><label for="grid-target">Target grid power</label><input id="grid-target" name="grid_setpoint" type="number" min="-5000" max="5000" step="1" required aria-describedby="target-help"> W</div>
+<form id="support-form" novalidate><fieldset id="support-fields" disabled>
+<div class="row"><label for="grid-target">Target grid power</label><input id="grid-target" name="grid_setpoint" type="number" step="1" required aria-describedby="target-help"> W</div>
 <p id="target-help" class="muted">+ imports from the grid, − exports, as in Venus.</p>
-<div class="row"><label for="support-power">Maximum battery support</label><input id="support-power" name="max_discharge" type="number" min="0" max="5000" step="1" placeholder="—" aria-describedby="support-help"> W</div>
+<div class="row"><label for="support-power">Maximum battery support</label><input id="support-power" name="max_discharge" type="number" min="0" step="1" placeholder="—" aria-describedby="support-help"> W <small id="support-range" class="muted"></small></div>
 <p id="support-help" class="muted">While connected to the grid, this limits the AC power supplied by the battery. The grid supplies the rest. Enter 0 to stop discharge or leave blank for no user limit.</p>
 <div class="row"><label for="support-reserve">Battery reserve (minimum SOC)</label><input id="support-reserve" name="min_soc" type="number" min="0" max="100" step="0.1" required> %</div>
 <p id="reserve-help" class="muted"></p>
-<details><summary>Limit grid import</summary><div class="row"><label for="support-import">Grid import limit</label><input id="support-import" name="max_import" type="number" min="0" max="5000" step="1" placeholder="—" aria-describedby="import-help"> W</div>
+<details><summary>Limit grid import</summary><div class="row"><label for="support-import">Grid import limit</label><input id="support-import" name="max_import" type="number" min="0" step="1" placeholder="—" aria-describedby="import-help"> W</div>
 <p id="import-help" class="muted">Leave blank for no user limit.</p>
 <label for="support-peak">Peak shaving</label> <select id="support-peak" name="always_peak_shave"><option value="0">above the minimum SOC only</option><option value="1">always</option></select>
 <p class="muted">Peak shaving: the battery covers what the house draws over the limit, and charging from the grid stays under it.</p></details>
-<button type="submit" disabled>Save</button></fieldset><p id="support-status" role="status" hidden></p></form></section>
+<button type="submit" disabled>Save</button></fieldset><p id="support-status" role="status" hidden></p></form>
+<p id="low-heat-message" role="alert" hidden></p><button id="reset-heat" type="button" hidden>Restore support after inspection</button></section>
 <section><h2>Operating controls</h2>
 <form id="mode-form"><div class="row"><label for="mode">Operating mode<br><output id="reported-mode">Unknown</output></label><select id="mode"><option value="On">On</option><option value="Charger only">Charger only</option><option value="Inverter only">Inverter only</option><option value="Off">Off</option></select><button id="mode-send">Apply mode</button></div></form>
-<form id="current-form"><div class="row"><label for="current">AC input current limit<br><output id="reported-current">Unknown</output></label><input id="current" type="number" min="0" max="50" step="0.1" required><span>A</span><button id="current-send">Apply limit</button></div><p id="range" class="muted"></p></form>
+<form id="current-form"><div class="row"><label for="current">AC input current limit<br><output id="reported-current">Unknown</output></label><input id="current" type="number" min="0" step="0.1" required><span>A</span><button id="current-send">Apply limit</button></div><p id="range" class="muted"></p></form>
 <p class="aux-reading"><span id="aux-name">AUX relay</span> · <output id="aux-relay">Unknown</output></p>
 <details class="aux-info"><summary aria-labelledby="aux-name aux-info-label"><span id="aux-info-label">Info</span></summary>
 <div class="contact-guide"><p>This dry contact can signal a general alarm or low DC voltage, or start and stop a generator, depending on the inverter configuration.</p>
@@ -104,13 +108,13 @@ R"HTML(
 <button id="ac-reconnect" type="button" aria-describedby="ac-help" hidden>Return to grid</button>
 <details id="ac-limits" hidden><summary>Automatic return to grid</summary>
 <form id="ac-settings"><p class="muted">Return to the grid when any limit below is reached. Saving limits does not start a session.</p>
-<div class="row"><label>Battery charge (%)<input id="ac-soc" type="number" min="0" max="95" step="1" required></label><label>Battery voltage (V)<input id="ac-voltage" type="number" min="48" max="56" step="0.1" required></label><label>Maximum duration (min)<input id="ac-minutes" type="number" min="1" max="240" step="1" required></label></div>
+<div class="row"><label>Battery charge (%)<input id="ac-soc" type="number" min="0" max="95" step="1" required></label><label>Battery voltage (V)<input id="ac-voltage" type="number" step="0.1" required></label><label>Maximum duration (min)<input id="ac-minutes" type="number" min="1" max="240" step="1" required></label></div>
 <button id="ac-save" hidden>Save</button></form></details><p id="ac-feedback" role="status" hidden></p></details></section>
 <section id="assist-section" hidden><details id="assist-panel"><summary>PowerAssist settings</summary><p class="muted">Stored inverter settings. Reads are explicit; saving changes only the supported PowerAssist flag or boost factor and checks inverter readback.</p>
 <form id="assist-form"><div class="row"><label><input id="power-assist" type="checkbox" style="width:18px" disabled>PowerAssist enabled<br><output id="assist-enabled-read">Unknown</output></label></div>
-<div class="row"><label for="assist-boost">Assist current boost factor<br><output id="assist-boost-read">Unknown</output></label><input id="assist-boost" type="number" min="0.25" max="3.5" step="0.0625" disabled required></div>
+<div class="row"><label for="assist-boost">Assist current boost factor<br><output id="assist-boost-read">Unknown</output></label><input id="assist-boost" type="number" step="0.0625" disabled required></div>
 <div class="row"><button id="assist-save" disabled>Save PowerAssist settings</button><button id="assist-read" type="button">Read from inverter</button></div></form><p id="assist-feedback" role="status" aria-live="polite">Read the settings to edit them.</p></details></section>
-<section id="pv-section" hidden><details id="pv-panel"><summary>Temporarily disable AC PV <small id="pv-status" class="muted" role="status">Waiting for readback…</small></summary><p class="muted">Confirmed Ignore AC operation only. Raises AC-out to about 53 Hz, affecting every connected appliance. Restores automatically on timeout, reconnection, charging or a protection event. Readback confirms the inverter flag; solar restart may take longer.</p><p id="pv-blocked" class="muted" hidden></p><div class="row"><button id="pv-disable" hidden disabled>Disable AC PV</button><button id="pv-restore" hidden disabled>Restore PV now</button></div><form id="pv-settings"><div class="row"><label>Restore after (seconds)<input id="pv-seconds" type="number" min="10" max="300" step="1" required></label><button id="pv-save" disabled>Save duration</button></div></form><p id="pv-feedback" role="status"></p></details></section>
+<section id="pv-section" hidden><details id="pv-panel"><summary>Temporarily disable AC PV <small id="pv-status" class="muted" role="status">Waiting for readback…</small></summary><p class="muted">Confirmed Ignore AC operation only. Raises the AC output frequency, affecting every connected appliance. Restores automatically on timeout, reconnection, charging or a protection event. Readback confirms the inverter flag; solar restart may take longer.</p><p id="pv-blocked" class="muted" hidden></p><div class="row"><button id="pv-disable" hidden disabled>Disable AC PV</button><button id="pv-restore" hidden disabled>Restore PV now</button></div><form id="pv-settings"><div class="row"><label>Restore after (seconds)<input id="pv-seconds" type="number" min="10" max="300" step="1" required></label><button id="pv-save" disabled>Save duration</button></div></form><p id="pv-feedback" role="status"></p></details></section>
 <section><details><summary>VE.Bus maintenance</summary><div class="row"><button id="redetect_vebus" type="button">Redetect VE.Bus system</button><button id="restart_vebus" type="button">Restart VE.Bus system</button><button id="restart-controller" type="button">Restart brain_zero controller</button></div><p class="muted">Restarting VE.Bus interrupts the inverter's AC output. Restarting brain_zero briefly pauses local control. Redetection runs device discovery again.</p><p id="maintenance-feedback" role="status" aria-live="polite" hidden></p><p id="restart-feedback" role="status" aria-live="polite" hidden></p></details></section>
 <footer>For VE.Bus health, fault reports and detailed readback, open <a href="/diagnostics">Diagnostics</a>.</footer>
 </main><script src="/ui/operating.js"></script><script>
@@ -144,6 +148,28 @@ function fillSupport(settings,preserveEdits){
         if(typeof value!=='number'||!Number.isFinite(value))throw Error('Controller unavailable');
         if(!edits.includes(input))input.value=!input.required&&value===-1?'':String(value);
     }
+    const l=settings.limits;
+    for(const [id,max,signed] of [['grid-target',l.grid_w,true],['support-import',l.grid_w,false],['support-power',l.discharge_w,false]]){
+        const input=$(id);
+        input.disabled=max<0;
+        if(max>=0){input.min=signed?-max:0;input.max=max}
+        else {input.removeAttribute('max');input.removeAttribute('min')}
+        // Preserve the configured value on a smaller inverter. Allow other
+        // fields to be saved while this unchanged legacy value is displayed.
+        input.setAttribute('aria-description',max>=0?fmt('{minimum}–{maximum} {unit}',{minimum:input.min,maximum:max,unit:'W'}):t('Range unavailable'));
+    }
+    const range=$('support-range'),maximum=l.discharge_w;
+    const heatMessage=['','Waiting for the temperature warning to clear.','Low-load temperature warning cleared. Grid Support is limited to half power.','Repeated overheating at low load. Grid Support is disabled. Investigate the cause.'][l.low_heat];
+    $('low-heat-message').textContent=heatMessage?t(heatMessage):'';
+    $('low-heat-message').hidden=!heatMessage;
+    $('reset-heat').hidden=!(l.low_heat===2||l.low_heat===3);
+    $('reset-heat').disabled=!l.heat_reset_ready;
+    range.textContent=maximum<0?t('Range unavailable'):fmt('{minimum}–{maximum} {unit}',{minimum:0,maximum,unit:'W'});
+    if(l.peak_s>0){
+        range.textContent+=' · '+fmt('Up to {peak} W for {seconds} s, then {continuous} W. An overload warning reduces support in 1000 W steps. A temperature warning above {threshold} W caps support at {reduced} W. At or below the threshold or on an alarm, support stops.',{peak:maximum,seconds:l.peak_s,continuous:l.continuous_w,threshold:l.continuous_w*0.8,reduced:l.continuous_w*0.6});
+        if(l.warning_support_w>=0)range.textContent+=' · '+fmt('Temporary battery support limit: {watts} W',{watts:l.warning_support_w});
+    }
+    if(maximum>=0 && settings.max_discharge>maximum)range.textContent+=' · '+fmt('Please enter {maximum} W or less.',{maximum});
     supportSaved=settings;
     supportFields.disabled=false;
     updateSupportForm();
@@ -153,13 +179,21 @@ async function pollSupport(){
     nextSupportRead=Date.now()+10000;supportReading=true;
     const version=supportVersion;
     try{const settings=await readEssSettings();if(version===supportVersion)fillSupport(settings,true)}
-    catch{if(!supportSaved)feedback('support-status','Controller unavailable',true)}
+    catch{supportFields.disabled=true;feedback('support-status','Controller unavailable',true)}
     finally{supportReading=false}
 }
 supportForm.oninput=()=>{feedback('support-status','');updateSupportForm()};
+$('reset-heat').onclick=async()=>{
+    $('reset-heat').disabled=true;
+    try {
+        const r=await fetch('/api/device/grid-support/reset-heat',{method:'POST'});
+        if(!r.ok)throw Error('Request refused');
+        fillSupport(await readEssSettings(),true);
+    }catch(e){feedback('support-status',e.message,true)}
+};
 supportForm.onsubmit=async e=>{
     e.preventDefault();
-    if(!supportSaved||supportSaving||!supportForm.reportValidity())return;
+    if(!supportSaved||supportFields.disabled||supportSaving||supportEdits().some(input=>!input.disabled&&!input.reportValidity()))return;
     const changes=new URLSearchParams();
     for(const input of supportEdits())if(!input.disabled)changes.set(input.name,String(supportValue(input)));
     if(!changes.size)return;
@@ -179,7 +213,8 @@ if(first){if(state.mode>=4)$('mode').value=state.mode_name;if(state.current_a>=0
 $('range').textContent=state.minimum_a<0?'Waiting for the inverter’s current-limit range.':fmt(state.minimum_a>0?
 'Reported range {minimum}–{maximum} A or 0 A. Zero changes grid/PowerAssist behaviour.':
 'Reported range {minimum}–{maximum} A. Zero changes grid/PowerAssist behaviour.',{minimum:state.minimum_a.toFixed(1),maximum:state.maximum_a.toFixed(1)});
-$('current').max=state.maximum_a>=0?state.maximum_a:50;
+$('current').disabled=!state.current_adjustable;
+if(state.maximum_a>=0)$('current').max=state.maximum_a;else $('current').removeAttribute('max');
 $('mode-send').disabled=busy||!state.mode_adjustable;$('current-send').disabled=busy||!state.current_adjustable;
 for(const k of ['restart_vebus','redetect_vebus'])$(k).disabled=busy||!state.available;
 $('restart-controller').disabled=busy;
@@ -201,6 +236,7 @@ function showPowerAssist(visible){
     }
 }
 function assistDisplay(j){if($('assist-section').hidden)return;assistData=j;const p=j.parameters||[],known=p.length===2&&p.every(x=>x.supported&&x.value!==null);
+if(known){$('assist-boost').min=p[1].minimum;$('assist-boost').max=p[1].maximum;$('assist-boost').step=p[1].step}
 if(known&&!assistDirty){$('power-assist').checked=!!p[0].value;$('assist-boost').value=p[1].value}
 $('assist-enabled-read').textContent=known?(p[0].value?'Enabled':'Disabled'):'Unknown';$('assist-boost-read').textContent=known?p[1].value:'Unknown';
 for(const k of ['power-assist','assist-boost','assist-save'])$(k).disabled=assistBusy||!known||!j.available;
@@ -227,6 +263,7 @@ function acDisplay(j){
         acDirty=false;
         feedback('ac-feedback','AC-input settings changed; reload before saving',true);
     }
+    if(j){acFields.reconnect_v.min=j.reconnect_min_v;acFields.reconnect_v.max=j.reconnect_max_v}
     if(j && !acDirty){
         for(const [key,input] of Object.entries(acFields))input.value=j.settings[key];
         acBase=j.revision;
@@ -339,7 +376,7 @@ async function pvPost(button,settings,fields){
     }
 }
 $('pv-disable').onclick=()=>{
-    if(pvData?.can_enable && confirm(fmt('Raise AC-out to about 53 Hz for up to {seconds} seconds? This stops compatible solar and affects connected appliances.',{seconds:pvData.settings.seconds})))
+    if(pvData?.can_enable && confirm(fmt('Raise the AC output frequency for up to {seconds} seconds? This stops compatible solar and affects connected appliances.',{seconds:pvData.settings.seconds})))
         pvPost($('pv-disable'),false,{disable:1});
 };
 $('pv-restore').onclick=()=>pvPost($('pv-restore'),false,{disable:0});

@@ -22,8 +22,7 @@ set_ac_input:
       name: Backup battery voltage
       selector:
         number:
-          min: 48
-          max: 56
+          mode: box
           step: 0.1
           unit_of_measurement: V
     minutes:
@@ -89,7 +88,6 @@ set_ess:
       selector:
         number:
           min: -1
-          max: 5000
           mode: box
           step: 1
     max_discharge:
@@ -98,7 +96,6 @@ set_ess:
       selector:
         number:
           min: -1
-          max: 5000
           mode: box
           step: 1
     max_feed_in:
@@ -107,7 +104,6 @@ set_ess:
       selector:
         number:
           min: -1
-          max: 5000
           mode: box
           step: 1
     max_import:
@@ -116,7 +112,6 @@ set_ess:
       selector:
         number:
           min: -1
-          max: 5000
           mode: box
           step: 1
     always_peak_shave:
@@ -261,7 +256,6 @@ set_overnight:
       selector:
         number:
           min: 0
-          max: 5000
           mode: box
           step: 1
     r4875_w:
@@ -314,7 +308,6 @@ set_charger:
       selector:
         number:
           min: 0
-          max: 70
           mode: box
           step: 1
     absorption_voltage:
@@ -322,8 +315,6 @@ set_charger:
       required: false
       selector:
         number:
-          min: 48
-          max: 64
           mode: box
           step: 0.01
     float_voltage:
@@ -331,8 +322,6 @@ set_charger:
       required: false
       selector:
         number:
-          min: 48
-          max: 64
           mode: box
           step: 0.01
     base:
@@ -402,7 +391,6 @@ set_free_power:
       selector:
         number:
           min: 0
-          max: 5000
           mode: box
           step: 1
     chargers:

@@ -164,6 +164,7 @@ struct AssistantFixture {
     unsigned unit_queries = 0, version_queries = 0;
     uint8_t version_variant = 0, version_marker = 0, version_reserved = 0x1D;
     uint8_t unit_model = 0x2F, unit_role = 0;
+    bool assistants_disabled = false;
     size_t version_reply_size = 0;
 
     AssistantFixture() {
@@ -200,6 +201,7 @@ static uint8_t play_cycle(Requester &r, int64_t s, uint16_t flags, uint8_t *sent
             ++assistant->unit_queries;
             q[5] = assistant->unit_model;
             q[13] |= assistant->unit_role;
+            if (assistant->assistants_disabled) q[13] |= 0xF0;
             if (!assistant->standalone) q[6] = 2;
         }
         m = vebus::build_frame(0x83, 0x83, 0xFE, nr++, q, size, g, sizeof g);
@@ -477,14 +479,15 @@ static void test_48_3000_ess() {
     CHECK(r.ess_discovered_ram(now) == 131 && !r.ess_setpoint_ram() && r.ess_firmware_gate(now));
 }
 
-static void test_mp2_ess_profile(uint32_t firmware, uint8_t version_marker, uint8_t header) {
+static void test_mp2_ess_profile(uint32_t firmware, uint8_t version_marker, uint8_t header, bool settings_writes = true, bool charger_file_only = false) {
     constexpr int64_t start = 815000000;
     constexpr int cycles = 320;
     const uint8_t setpoint = header + 1, flags = header + 2;
-    enum class Case { Valid, WrongRevision, WrongVariant, ShortReply, WrongModel, MultiUnit, UnitRole, NoAssistant };
+    enum class Case { Valid, WrongRevision, WrongVariant, ShortReply, WrongModel, MultiUnit, UnitRole, NoAssistant, Disabled };
     const Case cases[] = {Case::Valid, Case::WrongRevision, Case::WrongVariant, Case::ShortReply,
-                          Case::WrongModel, Case::MultiUnit, Case::UnitRole, Case::NoAssistant};
+                          Case::WrongModel, Case::MultiUnit, Case::UnitRole, Case::NoAssistant, Case::Disabled};
     for (Case scenario : cases) {
+        if (scenario == Case::Disabled && !charger_file_only) continue;
         Requester r;
         AssistantFixture fixture;
         // Reproduce the RAM layout and reply variant from the isolated Venus test.
@@ -493,6 +496,7 @@ static void test_mp2_ess_profile(uint32_t firmware, uint8_t version_marker, uint
         if (scenario != Case::NoAssistant) fixture.ram[header] = 0x0052;
         fixture.ram[flags] = 0x3000;
         fixture.version_marker = version_marker;
+        fixture.assistants_disabled = scenario == Case::Disabled;
         if (scenario == Case::WrongVariant) fixture.version_variant = 1;
         if (scenario == Case::ShortReply) fixture.version_reply_size = 12;
         if (scenario == Case::WrongModel) fixture.unit_model = 0x02;
@@ -504,16 +508,38 @@ static void test_mp2_ess_profile(uint32_t firmware, uint8_t version_marker, uint
         hear_cycle(r, start - CYCLE);
         r.target(true, -100, 4);
         const bool valid = scenario == Case::Valid;
-        const uint32_t reply = scenario == Case::WrongRevision ? firmware + 1 : firmware;
+        const uint32_t reply = scenario == Case::WrongRevision ? (firmware / 1000) * 1000 + 999 : firmware;
+        if (firmware == 2623570) r.ac_input_target(false);
         const unsigned writes = check_assistant_writes(r, fixture, start, cycles, reply,
                                                         valid ? setpoint : 0, valid ? header + 3 : 0);
         const int64_t now = start + cycles * CYCLE;
         const bool known_signature = scenario != Case::WrongRevision && scenario != Case::WrongVariant &&
                                      scenario != Case::ShortReply;
-        CHECK((!r.settings_write_firmware_gate(now)) == known_signature);
+        CHECK((!r.settings_write_firmware_gate(now)) == (known_signature && settings_writes));
         CHECK(r.firmware_gate(now));
         if (valid) {
             CHECK(writes >= 2 && !r.ess_firmware_gate(now) && r.ess_setpoint_ram() == setpoint);
+            if (firmware == 2623570) {
+                const auto &wire = r.ac_input_wire();
+                CHECK(wire.status_only && !wire.supported && wire.reads && !wire.writes && wire.actual(now)==0);
+                acinput::Inputs ac;
+                acinput::Runtime runtime;
+                ac.telemetry = true;
+                ac.main_state = 8;
+                ac.now = ac.main_at = now;
+                runtime.update(ac,wire);
+                CHECK(runtime.grid != 1);
+                ac.now = ac.main_at = now + 3000000;
+                runtime.update(ac,wire);
+                CHECK(runtime.grid == 1 && !runtime.can_enable);
+                ac.main_state = 5;
+                runtime.update(ac,wire);
+                CHECK(runtime.grid != 1);
+                ac.main_state = 8;
+                ac.now = ac.main_at = now + 12000000;
+                runtime.update(ac,wire);
+                CHECK(runtime.grid != 1);
+            }
             CHECK(fixture.ram[setpoint] == uint16_t(-100) && fixture.ram[flags] == 0x3004);
             CHECK(r.ctl_stats().acked && r.ctl_stats().flag_acks && fixture.read_after_write[flags]);
         } else {
@@ -785,6 +811,71 @@ static void test_settings_inspection() {
         fixture.standalone = version.standalone;
         const int64_t done = run_settings_inspection(r, fixture, start, version.firmware, 0, 0);
         CHECK(!r.inspection_ready(done) && r.settings().problem);
+    }
+}
+
+// Exercise the production frame scheduler, including the GX claim spanning two cycles.
+static void test_access_with_gx() {
+    using Access = Requester::Access;
+    for (auto access : {Access::MONITOR, Access::SETTINGS}) {
+        Requester r;
+        uint8_t gx[64], payload[16]{};
+        constexpr int64_t start = 1200000000;
+        const auto size = mk3_frame(gx);
+        r.control(true);
+        r.set_access(access);
+        r.target(true, 3000, 6);
+        r.ac_input_target(true);
+        r.pv_target(true, start);
+        r.external_battery(true, 75, 23);
+        r.start(start, 60, Mode::ESS, 50);
+        CHECK(!r.on());
+        char reason[128];
+        CHECK(!r.operate(start, {}, {}, reason, sizeof reason));
+        CHECK(strstr(reason, "Requires Control") != nullptr);
+        // First listen to an inverter without a GX. No background or manually
+        // requested runtime writes may leave either restricted mode.
+        hear_sync(r, start - 12000000);
+        for (int i = 0; i < 300; ++i) {
+            play_cycle(r, start - 8000000 + i*CYCLE, 4, payload);
+            CHECK(payload[0] != 0x38 && payload[0] != 0x3f);
+            CHECK(payload[0] != 0 || (payload[2] != 0x37 && (payload[2] != 0x0e || payload[3] == 0)));
+            drain(r);
+        }
+        if (access == Access::MONITOR) {
+            const char *why = nullptr;
+            Requester::WritePlan plan{};
+            CHECK(!r.start_write(start, plan, &why) && why && strstr(why, "Monitor only"));
+            CHECK(!r.set_charger(start, {}, reason, sizeof reason));
+        }
+        hear_cycle(r, start - CYCLE);
+        r.heard(gx, size, start - 600);
+        CHECK(r.read_settings(start));
+        bool claimed = true;
+        int requests = 0;
+        for (int i = 0; i < 6500 && r.settings().active; ++i) {
+            int64_t now = start + i * CYCLE;
+            const uint8_t command = play_cycle(r, now, 4, payload);
+            if (command) {
+                ++requests;
+                CHECK(!claimed);
+                CHECK((payload[0] == 0x21 && payload[5] == 0x05) ||
+                    (payload[0] == 0 && (command == 0x3b || command == 0x05 ||
+                    command == 0x35 || command == 0x31 || command == 0x3c ||
+                    command == 0x57 || command == 0x5f)));
+            }
+            // A fully busy opening, then every other cycle free.
+            claimed = i < 550 || i % 2 == 0;
+            if (claimed) {
+                const auto n = mk3_frame(gx);
+                r.heard(gx, n, now + 19300);
+            }
+            if (i % 50 == 0) drain(r);
+        }
+        CHECK(requests > Requester::SETTINGS && r.settings().done && !r.settings().problem);
+        CHECK(r.settings().read == Requester::SETTINGS - 7 && r.settings().failed == 0);
+        CHECK(r.settings().grid.ended && r.settings().assistants.ended);
+        printf("Access %d, GX priority: %d backup requests, %d settings read\n", int(access), requests, r.settings().read);
     }
 }
 
@@ -1548,10 +1639,32 @@ int main() {
     test_48_3000_ess();
     test_mp2_ess_profile(2611552, 0x3F, 137);
     test_mp2_ess_profile(2601560, 0x42, 137);
+    struct Profile { uint32_t firmware; uint8_t marker; };
+    const Profile qualified[] = {
+        {2615498, 0x3B},
+        {2623498, 0x3B},
+        {2623552, 0x3F},
+        {2623556, 0x40},
+        {2623558, 0x41},
+        {2623570, 0x43},
+        {2627508, 0x3C},
+        {2629551, 0x3F},
+        {2629552, 0x3F},
+        {2629558, 0x41},
+        {2699502, 0x3B},
+        {2699508, 0x3C},
+        {2699552, 0x3F},
+        {2699562, 0x43},
+    };
+    for (const Profile &profile : qualified) {
+        for (uint8_t header : {uint8_t(130), uint8_t(137)})
+            test_mp2_ess_profile(profile.firmware, profile.marker, header, true, true);
+    }
     test_legacy_459_ess();
     test_read_only_assistant_discovery();
     test_settings_inspection();
     test_receive_lost();
+    test_access_with_gx();
     printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

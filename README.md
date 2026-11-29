@@ -35,21 +35,37 @@ These profiles are for standalone 230 V units. Check the full seven-digit VE.Bus
 | Model | Firmware | Test coverage |
 | --- | --- | --- |
 | MultiPlus-II 48/5000/70-50 | `2623563` | ESS verified on physical hardware. Stored inverter settings writes supported. |
-| MultiPlus-II 48/5000/70-50 | `2623556` | ESS tested in replay. |
+| MultiPlus-II 48/5000/70-50 | `2623570` | ESS verified on a physical 48/5000. Preview .19 adds three charger settings tested on the simulator. |
+| MultiPlus-II 48/5000/70-50 | `2623556` | ESS tested in replay. Preview .19 adds three charger settings tested on the simulator. |
 | MultiPlus-II 48/3000/35-32 | `2629556` | ESS and stored inverter settings writes tested in simulation. |
 | MultiPlus-II 48/3000/35-2x32 | `2628459` | ESS, stored settings writes and Assistant installation/replacement/removal tested in simulation for the verified eight-byte identity. Removal disables Assistants and retains their stored program. |
 | MultiPlus-II 24/3000/70-32 | `2611552` | ESS and stored inverter settings writes tested in simulation. |
 | MultiPlus-II 48/4k5/55-32 | `2601560` | ESS and stored inverter settings writes tested in simulation. |
 
+**New in development firmware 20261128.19.** The revisions below support ESS on a standalone unit with an active ESS Assistant. A settings file can change **absorption voltage, float voltage and maximum charge current** within the limits read from that inverter. Changes to protected settings, Assistants or settings that require a restart are blocked. These profiles have passed simulator tests and await physical confirmation.
+
+| MultiPlus-II | Additional firmware revisions |
+| --- | --- |
+| 24/5000/120-50 | `2615498` |
+| 48/3000/35-32 | `2629551`, `2629552`, `2629558`, `2699502`, `2699508`, `2699552`, `2699562` |
+| 48/5000/70-50 | `2623498`, `2623552`, `2623558` |
+| 48/10000/140-100 | `2627508` |
+
+[Venus Pi qualification results for these firmware revisions](docs/evidence/2026-11-28/owner-profile-qualification.json)
+
 ### Firmware we’d like to support
 
-We’re collecting settings profiles for the revisions below. All ten passed monitoring checks in the Venus Pi simulator. ESS and settings writes need further testing with matching exports. If your model or firmware is missing, [send us a compatibility profile](#share-a-compatibility-profile).
+We’re collecting settings profiles for the revisions below. These revisions passed monitoring checks in the Venus Pi simulator. ESS and settings writes need further testing with matching exports. If your model or firmware is missing, [send us a compatibility profile](#share-a-compatibility-profile).
 
-| Model | Firmware wanted |
+**Priority profiles.** On 28 November 2026, both revisions passed monitoring on Venus OS v3.64. The simulator also confirmed that brain_zero can download a settings file from a simulated unit and blocks both kinds of write shown below. We still need a settings export from each exact revision to test its actual limits and ESS Assistant layout.
+
+| Model | Firmware wanted | ESS control | Stored settings writes |
+| --- | --- | --- | --- |
+| MultiPlus-II 24/3000/70-32 | `2611556` | Disabled | Disabled |
+| MultiPlus-II 48/4k5/55-32 | `2601570` | Disabled | Disabled |
+
+| Other models | Firmware wanted |
 | --- | --- |
-| **MultiPlus-II 24/3000/70-32** | **`2611556`** |
-| **MultiPlus-II 48/4k5/55-32** | **`2601570`** |
-| MultiPlus-II 48/5000/70-50 | `2623570` |
 | MultiPlus-II 48/6k5/100-50 | `2602570` |
 | MultiPlus-II 48/3000/35-32 | `2629570` |
 | MultiPlus-II 48/8000/110-100 | `2621570` |

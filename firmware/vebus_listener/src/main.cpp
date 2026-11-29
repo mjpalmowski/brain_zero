@@ -30,6 +30,7 @@
 // is inverted with it.
 #include <Arduino.h>
 #include <Preferences.h>
+#include <soc/esp32s3/rtc.h>
 #ifdef BRAIN_ZERO_BLE
 #include <WiFi.h>
 #include <esp_ota_ops.h>
@@ -49,10 +50,12 @@
 #include "freertos/stream_buffer.h"
 #include "controller_time.h"
 #include "diagnostics.h"
+#include "bus_recorder.h"
 #ifdef BRAIN_ZERO_BLE
 #include "debug_log.h"
 #endif
 #include "ess_policy.h"
+#include "grid_support_peak.h"
 #include "ess_ac_budget.h"
 #include "ess_lease.h"
 #include "external_battery.h"
@@ -136,6 +139,8 @@ constexpr char TIME_ZONE_KEY[] = "time-zone";
 const controller_time::Zone *time_zone = nullptr;
 bool manual_time_zone = false;
 ess::Policy policy;
+ess::GridSupportPeak grid_peak;
+ess::LowHeat saved_low_heat = ess::LowHeat::NORMAL;
 ess::SocConfirm soc_confirm;
 ess::Inputs ess_inputs;      // the policy's latest inputs and decision, for the page
 ess::Decision decision;
@@ -163,6 +168,15 @@ const char *system_restart_message = "Ready";
 // Protected by state_lock, including its bus-task read. This reservation only
 // defers the automatic read-only charger refresh during release downloads.
 bool firmware_download_reserved = false;
+// The RTC clock keeps the original deadline over a BLE update-preparation restart.
+// Clear it on other boots and when leaving Monitor only.
+RTC_NOINIT_ATTR static uint64_t update_mode_until;
+static constexpr uint64_t UPDATE_MODE_US = 10ULL * 60 * 1000000;
+static unsigned update_mode_seconds() {
+    const uint64_t clock = esp_rtc_get_time_us();
+    if (clock >= update_mode_until || update_mode_until - clock > UPDATE_MODE_US) return 0;
+    return (update_mode_until - clock + 999999) / 1000000;
+}
 ha::Settings mqtt_settings;  // as saved in flash; changed on the MQTT page (listener_mqtt_set)
 bool ess_dirty = false;      // ESS settings changed by Home Assistant and not yet saved
 uint32_t ess_saved_ms = 0;
@@ -179,6 +193,7 @@ struct {
     uint32_t frames, bytes, oversize, frame_err, parity_err, fifo_ovf, buf_full, breaks, rx_lost, log_dropped;
 } stats;
 
+bus_recorder::Session recording;
 uint8_t frame[MAX_FRAME];
 size_t frame_len = 0;
 int64_t frame_t0 = 0;
@@ -261,6 +276,7 @@ void emit() {
     stats.frames++;
     xSemaphoreTake(state_lock, portMAX_DELAY);
     bool counted = false;
+    recording.observe(frame, frame_len, frame_t0);
     bool own = requester.heard(frame, frame_len, frame_t0, &counted);
     if (decoder.set_ess_register(requester.ess_setpoint_ram())) decide_now = true;
     if (counted) {  // our last frame went by unheard, and this one shows it was taken: decode it too
@@ -394,11 +410,13 @@ void try_request() {
     int64_t earliest = 0, latest = 0;
     xSemaphoreTake(state_lock, portMAX_DELAY);
     bool due = requester.due(esp_timer_get_time(), f, sizeof f, &n, &earliest, &latest);
-    xSemaphoreGive(state_lock);
-    if (!due) return;
+    if (!due) {
+        xSemaphoreGive(state_lock);
+        return;
+    }
+    // Serialize the prepared frame and its physical transmission with access changes.
     int64_t t_start = 0, t_end = 0;
     Attempt result = transmit(f, n, earliest, latest, t_start, t_end);
-    xSemaphoreTake(state_lock, portMAX_DELAY);
     if (result == SENT) {
         requester.sent(f, n, t_start, t_end);
     } else {
@@ -455,6 +473,27 @@ __attribute__((noinline)) void sample_bms_cache() {
 }
 
 #endif
+// Caller holds state_lock. Read the same battery sample for admission and
+// advertised charge power, with no extra VE.Bus requests.
+ess::ModelLimits detected_limits(const vebus::State &st, int64_t now) {
+    const auto *model = st.electrical_model(now);
+    auto limits = ess::model_limits(model, st.reported_input_da(now), st.inverter_firmware);
+    if (limits.charge_w >= 0) {
+        const bool recent = st.bat_v.t >= requester.controls_invalidated_at() &&
+            st.bat_v.t <= now && fresh(st.bat_v,now,POWER_FRESH_US) && isfinite(st.bat_v.v) &&
+            st.bat_v.v >= model->dc_min_cv/100.f && st.bat_v.v <= model->dc_max_cv/100.f;
+        if (!recent) limits.charge_w = -1;
+        else {
+            const int cv = int(lroundf(st.bat_v.v * 100));
+            limits.charge_w = limits.charge_at_cv(*model, cv);
+            const int reported_a = requester.reported_charge_max_a(now);
+            if (reported_a >= 0 && reported_a * cv / 100 < limits.charge_w)
+                limits.charge_w = reported_a * cv / 100;
+        }
+    }
+    return limits;
+}
+
 // With state_lock held: decide from the decoded state, hand the result to the requester, and put a
 // line in `line` when what is decided changes in kind (running, state, schedule, flag word).
 bool run_policy(int64_t now, char *line, size_t cap) {
@@ -463,9 +502,10 @@ bool run_policy(int64_t now, char *line, size_t cap) {
     const int64_t control_epoch = requester.controls_invalidated_at();
     const bool firmware_ready = !requester.firmware_gate(now);
     const bool ess_candidate = !requester.ess_firmware_gate(now);
-    const auto *ess_model = ess_candidate ? multiplus_ii::find(requester.inverter_firmware()) : nullptr;
-    const bool hold_voltage_ok = !ess_model || ess::hold_voltage_matches_model(ess_settings.voltage_hold_cv,
-                                                                               ess_model->nominal_voltage);
+    const auto *model = st.electrical_model(now);
+    const auto limits = detected_limits(st, now);
+    const bool identified = model && st.inverter_firmware == requester.inverter_firmware();
+    const bool hold_voltage_ok = ess::thresholds_match(ess_settings, limits);
     ess::Inputs in;
     in.now = now;
     time_t t = time(nullptr);
@@ -509,7 +549,8 @@ bool run_policy(int64_t now, char *line, size_t cap) {
             in.charge_loss_w = int(fmaxf(0, fminf(loss, 0.1f * st.inverter_w.v)));
         }
     }
-    if (st.bat_v.t >= control_epoch && fresh(st.bat_v, now, POWER_FRESH_US)) {
+    if (st.bat_v.t >= control_epoch && st.bat_v.t <= now && fresh(st.bat_v, now, POWER_FRESH_US) &&
+        isfinite(st.bat_v.v) && st.bat_v.v > 0 && model && st.bat_v.v <= model->dc_max_cv / 100.f) {
         in.bat_v = st.bat_v.v;
         in.voltage_at = st.bat_v.t;
     }
@@ -525,10 +566,34 @@ bool run_policy(int64_t now, char *line, size_t cap) {
         last = setpoint.t >= control_epoch && fresh(setpoint, now, SETPOINT_FRESH_US) ? (int)lroundf(setpoint.v) : 0;
     }
     ess::Settings effective = transient_charge.effective(ess_settings, now);
+    if (!requester.runtime_allowed()) effective.enabled = false;
 #ifdef BRAIN_ZERO_BLE
     bms_guard_view=bms_guard.update(battery_settings.control,bms_inputs,now);
     in.charge_guard_w=bms_guard_view.limited?bms_guard_view.charge_cap_w:-1;
 #endif
+    // Reapply ceilings to persisted settings and temporary requests after a
+    // hardware swap. Never rewrite the owner's saved values on detection.
+    auto cap_power = [](int requested, int maximum) {
+        return requested < 0 || requested > maximum ? maximum : requested;
+    };
+    int discharge_ceiling = grid_peak.ceiling(limits, effective.max_discharge_w,
+        identified && ess_candidate && hold_voltage_ok && effective.enabled && in.ac_budget_w >= 0 &&
+        requester.control_state(now) == vebus::Requester::CtlState::WRITING,
+        st, requester.fault_report(), now, control_epoch, ess_settings.max_discharge_w);
+    if (in.ac_budget_w >= 0 && limits.discharge_w > limits.continuous_w &&
+        grid_peak.low_heat() != ess::LowHeat::NORMAL) {
+        // Including acquisition of bus control. Persist the retry before permitting discharge.
+        if (grid_peak.low_heat() != ess::LowHeat::RETRY || saved_low_heat != ess::LowHeat::RETRY)
+            discharge_ceiling = 0;
+        else
+            discharge_ceiling = cap_power(discharge_ceiling,cap_power(ess_settings.max_discharge_w,limits.continuous_w)/2);
+    }
+    if (identified) {
+        in.model_charge_w = limits.charge_w < 0 ? 0 : limits.charge_w;
+        in.model_discharge_w = discharge_ceiling;
+        effective.max_discharge_w = cap_power(effective.max_discharge_w, discharge_ceiling);
+        effective.max_charge_w = cap_power(effective.max_charge_w, in.model_charge_w);
+    }
     // The extra import allowance is exclusively a grid-connected feature.
     // On confirmed inverter operation retain the original ESS/backup policy.
     const auto &phase = st.ac_monitor.phases[0];
@@ -538,9 +603,9 @@ bool run_policy(int64_t now, char *line, size_t cap) {
     in.grid_hold = transient_charge.active(now) && effective.max_charge_w == 0;
     ess_inputs = in;
     const bool was_latched = policy.voltage_latched();
-    if (!hold_voltage_ok) {
+    if (!hold_voltage_ok || !identified) {
         decision = {};
-        snprintf(decision.why, sizeof decision.why, "Battery voltage hold must be 19 to 33 V or off on a 24 V inverter");
+        snprintf(decision.why, sizeof decision.why, "%s", !identified ? "Waiting for verified inverter identity" : "Battery voltage thresholds are outside the detected model range");
     } else {
         decision = policy.decide(effective, in, last);
     }
@@ -559,7 +624,7 @@ bool run_policy(int64_t now, char *line, size_t cap) {
         (cs == vebus::Requester::CtlState::POLLING || cs == vebus::Requester::CtlState::CHECKING ||
          cs == vebus::Requester::CtlState::WRITING);
     ai.busy=requester.settings_busy() || requester.on();
-    ai.ess_running=ess_settings.enabled;
+    ai.ess_running=effective.enabled;
     ai.mode_on=ac_input.mode_on(st.actual_mode,st.actual_mode_t,now);
     ai.telemetry=st.bus_fresh(now) && fresh(st.acout_w,now,POWER_FRESH_US);
 #ifdef BRAIN_ZERO_BLE
@@ -573,7 +638,7 @@ bool run_policy(int64_t now, char *line, size_t cap) {
     ai.voltage_valid=fresh(st.bat_v,now,POWER_FRESH_US);ai.voltage=st.bat_v.v;
     ai.soc_floor=fmaxf(ess_settings.min_soc,decision.active_soc_limit);
     ai.main_state=st.device_state;ai.main_at=st.device_state_t;
-    ai.overload=(in.power_valid && fabsf(in.acout_w)>4000) ||
+    ai.overload=(in.power_valid && (!model || !model->continuous_w || fabsf(in.acout_w)>model->continuous_w)) ||
         (st.device_state_t>=0 && now-st.device_state_t<3000000 && (st.device_state<4 || st.device_state>9));
     ai.voltage_hold = decision.voltage_hold;
     ai.scheduled=decision.schedule>=0;
@@ -589,12 +654,12 @@ bool run_policy(int64_t now, char *line, size_t cap) {
     // Stopped, the flag word goes back to normal; the requester writes it only once the check read
     // has found it, which needs ESS to have run from here since the last restart.
     const int normal = ess::FLAG_NO_DC_PV_FEED_IN;
-    const bool ess_allowed = ess_candidate && hold_voltage_ok;
+    const bool ess_allowed = ess_candidate && identified && limits.discharge_w >= 0 && model->charger_a && hold_voltage_ok;
     const bool write = ess_allowed && (control_epoch < 0 || in.power_valid) && decision.write;
 #ifdef BRAIN_ZERO_BLE
     // A stale AC-out reading suspends setpoint writes, but must not clear a
     // battery-protection NO_CHARGE flag. Disabling ESS still restores normal.
-    const bool guard_stop=ess_settings.enabled && in.charge_guard_w>=0 && (decision.flags&ess::FLAG_NO_CHARGE);
+    const bool guard_stop=effective.enabled && in.charge_guard_w>=0 && (decision.flags&ess::FLAG_NO_CHARGE);
     requester.target(write, decision.setpoint_w, ess_allowed ? ((write||guard_stop) ? decision.flags : normal) : -1,
                      effective.converter_cap ? in.ac_budget_w : vebus::Requester::MAX_CTL_WATTS);
 #else
@@ -868,14 +933,89 @@ void read_commands() {
 
 }  // namespace
 
+int bus_recorder::begin(uint32_t &id) {
+    const int64_t now = esp_timer_get_time();
+    if (recording.rows && now - recording.start < DURATION_US) return 409;
+    Row *storage = recording.rows ? recording.rows : static_cast<Row *>(malloc(sizeof(Row) * CAPACITY));
+    if (!storage) return 503;
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    recording.rows = storage;
+    recording.start = esp_timer_get_time();
+    recording.total = 0;
+    if (!++recording.id) ++recording.id;
+    id = recording.id;
+    xSemaphoreGive(state_lock);
+    return 200;
+}
+bool bus_recorder::read(uint32_t id, uint32_t cursor, Page &page, Row *out) {
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    const bool ok = recording.rows && id == recording.id && cursor <= recording.total;
+    if (ok) page = recording.read(cursor, esp_timer_get_time(), out);
+    xSemaphoreGive(state_lock);
+    return ok;
+}
+
+ess::ModelLimits listener_model_limits() {
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    const auto &st = decoder.state();
+    const auto now = esp_timer_get_time();
+    auto limits = detected_limits(st, now);
+    xSemaphoreGive(state_lock);
+    return limits;
+}
+
 // The ESS settings and what they make the controller do, for the pages and UART0.
+const char *listener_set_inverter_access(unsigned value) {
+    using Access = vebus::Requester::Access;
+    if (value > static_cast<unsigned>(Access::CONTROL)) return "Unknown inverter access mode";
+    const auto next = static_cast<Access>(value);
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    const char *error = requester.access_change_problem(next, esp_timer_get_time());
+    if (!error && next != requester.access()) {
+        if ((uploader && uploader->busy()) || ac_input.requested || pv_disable.requested)
+            error = "Finish the active inverter operation before changing access";
+        else if (prefs.putUChar("invaccess", value) != 1)
+            error = "Could not save inverter access";
+        else {
+            requester.set_access(next);
+            update_mode_until = 0;
+            transient_charge = {};
+            decide_now = true;
+        }
+    }
+    xSemaphoreGive(state_lock);
+    return error;
+}
+
+bool listener_reset_low_heat() {
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    const bool clear = grid_peak.can_reset_heat(esp_timer_get_time());
+    if (clear && prefs.putUChar("lowheat",0) == 1) {
+        grid_peak.restore_low_heat(0);
+        saved_low_heat = ess::LowHeat::NORMAL;
+        decide_now = true;
+        xSemaphoreGive(state_lock);
+        return true;
+    }
+    xSemaphoreGive(state_lock);
+    return false;
+}
+
 void listener_ess(web::EssView &v) {
     xSemaphoreTake(state_lock, portMAX_DELAY);
+    v.access = static_cast<unsigned>(requester.access());
     v.settings = ess_settings;
+    if (!requester.runtime_allowed()) v.settings.enabled = false;
     v.decision = decision;
     v.memory = policy.memory;
     const int64_t now = esp_timer_get_time();
     const auto &st = decoder.state();
+    v.limits = detected_limits(st, now);
+    v.warning_support_w = grid_peak.warning_ceiling();
+    v.low_heat = grid_peak.low_heat();
+    v.heat_reset_ready = grid_peak.can_reset_heat(now);
+    if (v.low_heat != ess::LowHeat::NORMAL && v.limits.discharge_w > v.limits.continuous_w)
+        v.warning_support_w = v.low_heat == ess::LowHeat::RETRY ? ess_inputs.model_discharge_w : 0;
     v.ctl = requester.control_state_name(now);
     if (v.settings.enabled) {
         if (const char *reason = requester.ess_firmware_gate(now))
@@ -890,6 +1030,20 @@ void listener_ess(web::EssView &v) {
         (int(st.flags.v) & ess::FLAG_NO_CHARGE);
     v.soc_valid = ess_inputs.soc_valid;
     v.soc = ess_inputs.soc;
+#ifdef BRAIN_ZERO_BLE
+    const auto battery = policy_battery_view(now);
+    switch (battery_settings.control.soc_source) {
+        case battery_control::SocSource::JK: v.external_soc_label = "JK"; break;
+        case battery_control::SocSource::PACE: v.external_soc_label = "PACE over BLE"; break;
+        case battery_control::SocSource::BANK: v.external_soc_label = "Combined bank"; break;
+        default: v.external_soc_label = battery.soc_valid ? "External battery SOC" : nullptr; break;
+    }
+#else
+    const auto battery = battery_input.view(now);
+    v.external_soc_label = battery.soc_valid ? "External battery SOC" : nullptr;
+#endif
+    v.external_soc_value = battery.soc;
+    v.external_soc_age_s = battery.soc_valid ? battery.soc_age_s : -1;
     v.clock_valid = ess_inputs.clock_valid;
     v.detect_time_zone = !time_zone && !manual_time_zone;
     v.time_zone = time_zone ? controller_time::name(*time_zone) : "";
@@ -955,6 +1109,7 @@ bool listener_charger_read(char *why, size_t cap) {
 // Persist the ESS ceiling before queuing the verified inverter change, so closing
 // the browser cannot interrupt the save and a bus failure still leaves ESS bounded.
 bool listener_charge_power(int watts, int &amps, int64_t &job, char *why, size_t cap) {
+    if (!requester.settings_allowed()) { snprintf(why, cap, "Monitor only blocks inverter settings changes"); return false; }
     charger::Change change{};
     charger::View initial;
     if (watts >= 0) {
@@ -1022,21 +1177,21 @@ void listener_system(uint32_t &boot_id, bool &pending, const char *&message) {
 size_t listener_ac_input_json(char *out,size_t cap) {
     acinput::Runtime r;acinput::Wire w;
     xSemaphoreTake(state_lock,portMAX_DELAY);r=ac_input;w=requester.ac_input_wire();r.latest.now=esp_timer_get_time();
-    r.can_enable = r.can_enable && !requester.firmware_gate(r.latest.now) && w.ready(r.latest.now);
+    r.can_enable = r.can_enable && requester.runtime_allowed() && !requester.firmware_gate(r.latest.now) && w.ready(r.latest.now);
     xSemaphoreGive(state_lock);
     return acinput::to_json(r,w,out,cap);
 }
 size_t listener_pv_json(char *out,size_t cap){
     pvdisable::Runtime r;pvdisable::Wire w;
     xSemaphoreTake(state_lock,portMAX_DELAY);r=pv_disable;w=requester.pv_wire();r.now=esp_timer_get_time();
-    r.can_enable = r.can_enable && !requester.firmware_gate(r.now) && w.ready(r.now);
+    r.can_enable = r.can_enable && requester.runtime_allowed() && !requester.firmware_gate(r.now) && w.ready(r.now);
     xSemaphoreGive(state_lock);
     return pvdisable::to_json(r,w,out,cap);
 }
 bool listener_pv_request(bool disable,uint32_t base,char *why,size_t cap){
     xSemaphoreTake(state_lock,portMAX_DELAY);
     const int64_t now = esp_timer_get_time();
-    const char *blocked = disable ? requester.firmware_gate(now) : nullptr;
+    const char *blocked = !requester.runtime_allowed() ? "Requires Control my inverter" : disable ? requester.firmware_gate(now) : nullptr;
     const auto &wire = requester.pv_wire();
     if (!blocked && disable && !wire.wanted && !wire.ready(now))
         blocked = "Wait for fresh PV flag readback and idle controls";
@@ -1055,7 +1210,7 @@ bool listener_pv_config(const pvdisable::Config &c,uint32_t base,char *why,size_
 bool listener_ac_input_request(bool ignore,uint32_t base,char *why,size_t cap) {
     xSemaphoreTake(state_lock,portMAX_DELAY);
     const int64_t now = esp_timer_get_time();
-    const char *blocked = ignore ? requester.firmware_gate(now) : nullptr;
+    const char *blocked = !requester.runtime_allowed() ? "Requires Control my inverter" : ignore ? requester.firmware_gate(now) : nullptr;
     const auto &wire = requester.ac_input_wire();
     if (!blocked && ignore && !wire.wanted && !wire.ready(now))
         blocked = "Wait for confirmed grid connection, fresh SOC above floor + 2%, and idle controls";
@@ -1072,7 +1227,11 @@ bool listener_ac_input_request(bool ignore,uint32_t base,char *why,size_t cap) {
     xSemaphoreGive(state_lock);return ok;
 }
 bool listener_ac_input_config(const acinput::Config &c,uint32_t base,char *why,size_t cap) {
-    if(!acinput::valid(c)){snprintf(why,cap,"Invalid reconnect protection settings");return false;}
+    xSemaphoreTake(state_lock,portMAX_DELAY);
+    const auto &wire = requester.ac_input_wire();
+    const auto *model = wire.supported && !requester.firmware_gate(esp_timer_get_time()) ? multiplus_ii::find(wire.firmware) : nullptr;
+    xSemaphoreGive(state_lock);
+    if(!model || !acinput::valid(c,model->nominal_voltage)){snprintf(why,cap,"Invalid or unavailable reconnect protection range");return false;}
     xSemaphoreTake(state_lock,portMAX_DELAY);bool same=base==ac_input.revision;xSemaphoreGive(state_lock);
     if(!same){snprintf(why,cap,"AC-input settings changed; reload before saving");return false;}
     if(prefs.putBytes("acinput",&c,sizeof c)!=sizeof c){snprintf(why,cap,"Protection settings storage failed");return false;}
@@ -1144,11 +1303,40 @@ bool listener_wifi_restart() {
     return true;
 }
 
+static const char *update_mode_problem_locked(int64_t now) {
+    if (requester.access() != vebus::Requester::Access::MONITOR) return "Select Monitor only before enabling Update mode.";
+    if (requester.settings_busy() || requester.on() || ac_input.requested || pv_disable.requested)
+        return "Finish the active inverter operation first.";
+    const auto &s = decoder.state();
+    if (s.last_multi < 0 && s.last_master < 0) return nullptr;
+    if (!s.bus_fresh(now) || !warnings::fresh(s.last_master, now, 3000000) ||
+        requester.control_state(now) != vebus::Requester::CtlState::PAUSED)
+        return "Waiting for a GX controller on VE.Bus.";
+    return nullptr;
+}
+
+unsigned listener_update_mode(const char **unavailable) {
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    *unavailable = update_mode_problem_locked(esp_timer_get_time());
+    const unsigned seconds = update_mode_seconds();
+    xSemaphoreGive(state_lock);
+    return seconds;
+}
+
+const char *listener_set_update_mode(bool enable) {
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    const char *why = enable ? update_mode_problem_locked(esp_timer_get_time()) : nullptr;
+    if (!why) update_mode_until = enable ? esp_rtc_get_time_us() + UPDATE_MODE_US : 0;
+    xSemaphoreGive(state_lock);
+    return why;
+}
+
 static const char *firmware_problem_locked(int64_t now) {
     // A bench S3 may be updated before it has ever seen an inverter.
     const auto &s = decoder.state();
     const bool bench = s.last_multi < 0 && s.last_master < 0 && !requester.settings_busy() && !requester.on();
     if (bench) return nullptr;
+    if (update_mode_seconds()) return update_mode_problem_locked(now);
     // These are the same strict conditions used before the reservation existed.
     // Return a stable literal from this one locked snapshot, rather than trying
     // to reconstruct the reason after a transient condition has recovered.
@@ -1297,7 +1485,16 @@ const char *listener_firmware_restart(firmware_ota::Action action) {
 // From the Arduino loop task
 // (page, UART0 or MQTT) only. False, with the reason, if any value is out of range.
 bool listener_ess_set(const ess::Settings &s, char *why, size_t cap, bool save_now, bool legacy_zone) {
+    if (!requester.runtime_allowed()) {
+        snprintf(why, cap, "ESS changes require Control my inverter");
+        return false;
+    }
     if (!ess::validate(s, why, cap)) return false;
+    const auto limits = listener_model_limits();
+    if (!ess::limits_allow_edit(ess_settings, s, limits)) {
+        snprintf(why, cap, "A requested value is outside the inverter's supported range");
+        return false;
+    }
     const bool tz_changed = strcmp(s.tz, ess_settings.tz) != 0;
     const bool use_legacy_zone = legacy_zone && (tz_changed || time_zone);
     const bool voltage_changed = s.voltage_hold_cv != ess_settings.voltage_hold_cv;
@@ -1405,6 +1602,11 @@ bool listener_bms_set(BatterySettings next,char *why,size_t cap) {
     const char *error=nullptr;
     if(!battery_ble::normalize(next.ble,&error)) {snprintf(why,cap,"%s",error?error:"Invalid Bluetooth settings");return false;}
     if(!battery_control::valid(next.control,why,cap))return false;
+    if ((next.control.limited_charge_w != battery_settings.control.limited_charge_w ||
+         (next.control.charge_guard && !battery_settings.control.charge_guard)) &&
+        next.control.limited_charge_w && int(next.control.limited_charge_w) > listener_model_limits().charge_w) {
+        snprintf(why,cap,"A requested value is outside the inverter's supported range"); return false;
+    }
     if(!next.ble.enabled && (next.control.charge_guard || next.control.soc_source!=battery_control::SocSource::EXISTING)) {
         snprintf(why,cap,"Enable Bluetooth before selecting a battery control source");return false;
     }
@@ -1460,7 +1662,11 @@ void listener_ess_lease(ess_lease::View &out) {
 }
 const char *listener_ess_lease_set(const char *id, uint32_t ttl_s, int charge_w) {
     xSemaphoreTake(state_lock, portMAX_DELAY);
-    const char *error = transient_charge.set(id, ttl_s, charge_w, esp_timer_get_time());
+    const auto now = esp_timer_get_time();
+    const auto &st = decoder.state();
+    const auto limits = detected_limits(st, now);
+    const char *error = !requester.runtime_allowed() ? "Requires Control my inverter" : charge_w > 0 && charge_w > limits.charge_w ? "A requested value is outside the inverter's supported range"
+        : transient_charge.set(id, ttl_s, charge_w, now);
     if (!error) decide_now = true;
     xSemaphoreGive(state_lock);
     return error;
@@ -1540,7 +1746,9 @@ bool listener_upload_start(char *why, size_t cap, bool access_only) {
     CtlState s = requester.control_state(now);
     const char *w = "no file loaded";
     bool ok = false;
-    if (s == CtlState::PAUSED) {
+    if (!requester.settings_allowed()) {
+        snprintf(why, cap, "Monitor only blocks inverter settings changes");
+    } else if (s == CtlState::PAUSED) {
         snprintf(why, cap, "another master (the MK3) is on the bus: stop Venus's VE.Bus service or unplug the MK3 first");
     } else if (s != CtlState::POLLING && s != CtlState::CHECKING && s != CtlState::WRITING) {
         snprintf(why, cap, "the controller is %s", requester.control_state_name(now));
@@ -1659,6 +1867,24 @@ void listener_state(vebus::State &out, faults::Report *report) {
 
 void listener_state(vebus::State &out) { listener_state(out, nullptr); }
 
+#ifdef BRAIN_ZERO_MP2_BENCH
+#include "mp2_bench_preflight.h"
+const char *listener_mp2_bench_observation() {
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    const auto now = esp_timer_get_time();
+    const auto &read = requester.settings();
+    const auto &st = decoder.state();
+    const char *why = nullptr;
+    const bool current = st.bus_fresh(now) && read.started >= requester.controls_invalidated_at() &&
+        read.started >= 0 && read.finished >= read.started && read.finished <= now &&
+        now - read.finished < 30000000 && st.inverter_firmware_at >= read.started &&
+        st.inverter_firmware_at <= now && read.firmware == st.inverter_firmware && rvsc::ready(read, &why);
+    const char *result = mp2_bench::classify(current, read.serial, read.unit_id, read.firmware);
+    xSemaphoreGive(state_lock);
+    return result;
+}
+#endif
+
 const warnings::History &listener_warning_history() { return warning_history; }
 const warnings::Live &listener_warning_status() { return warning_live; }
 
@@ -1744,7 +1970,15 @@ void setup() {
     state_lock = xSemaphoreCreateMutex();
     commands = xQueueCreate(4, sizeof(Command));
     prefs.begin("ess", false);
+    grid_peak.restore_low_heat(prefs.getUChar("lowheat",0));
+    saved_low_heat = grid_peak.low_heat();
     load_settings();
+    using Access = vebus::Requester::Access;
+    const Access legacy = ess_settings.enabled ? Access::CONTROL :
+        prefs.isKey("settings") ? Access::SETTINGS : Access::MONITOR;
+    const auto access = prefs.getUChar("invaccess", static_cast<uint8_t>(legacy));
+    if (!prefs.isKey("invaccess")) prefs.putUChar("invaccess", access);
+    requester.set_access(access <= static_cast<unsigned>(Access::CONTROL) ? static_cast<Access>(access) : Access::MONITOR);
     warning_history.revision = system_boot_id;
     warnings::Stored saved_warnings;
     if (prefs.getBytesLength(WARNING_HISTORY_KEY) == sizeof saved_warnings &&
@@ -1801,6 +2035,9 @@ void setup() {
     const auto *running = esp_ota_get_running_partition();
     firmware_maintenance::state().boot(firmware_maintenance::record(), esp_reset_reason() == ESP_RST_SW,
                                       running ? running->address : 0, diagnostics::RELEASE_VERSION, millis());
+    if (!firmware_maintenance::state().active()) update_mode_until = 0;
+#else
+    update_mode_until = 0;
 #endif
     // Wi-Fi runs on core 0, so the bus task goes on core 1 with UART1's interrupt (set up here).
     bus_text = xStreamBufferCreate(BUS_TEXT_BYTES, 1);
@@ -1814,6 +2051,14 @@ void setup() {
 }
 
 void loop() {
+    // Both web handlers and cleanup run on this task. Detach from RX under its lock.
+    if (recording.rows && esp_timer_get_time() - recording.start > bus_recorder::DURATION_US + 30000000) {
+        xSemaphoreTake(state_lock, portMAX_DELAY);
+        auto *storage = recording.rows;
+        recording.rows = nullptr;
+        xSemaphoreGive(state_lock);
+        free(storage);
+    }
     write_bus_text();
     // Not in the bus task: describing Wi-Fi waits for the Wi-Fi driver.
     static int64_t next_stats = STATS_US;
@@ -1823,6 +2068,17 @@ void loop() {
         next_stats = stats_now + STATS_US;
     }
     read_commands();
+    // Only transitions write flash, outside the VE.Bus task.
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    const auto heat = grid_peak.low_heat();
+    const bool save_heat = heat != saved_low_heat;
+    xSemaphoreGive(state_lock);
+    if (save_heat && prefs.putUChar("lowheat",uint8_t(heat)) == 1) {
+        xSemaphoreTake(state_lock, portMAX_DELAY);
+        saved_low_heat = heat;
+        decide_now = true;
+        xSemaphoreGive(state_lock);
+    }
     sample_warning_history();
 #ifdef BRAIN_ZERO_BLE
     battery_ble::loop();

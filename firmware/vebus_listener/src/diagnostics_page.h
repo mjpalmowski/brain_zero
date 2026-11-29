@@ -25,6 +25,7 @@ R"HTML(
 <section class="card"><h2>Front-panel indicators</h2><div id="leds" class="chips"></div><p id="led-age" class="subnote">Waiting for LED feedback.</p><div id="current-fault" class="subnote">Waiting for fault indication.</div><div class="subnote">A blinking Temperature LED is a pre-alarm. A steady Temperature LED indicates an overtemperature shutdown. <a href="https://www.victronenergy.com/media/pg/MultiPlus-II_230V/en/operation.html" target="_blank" rel="noopener noreferrer">MultiPlus-II LED indications</a></div></section>
 <section class="card wide"><h2>Extended inverter status · FF</h2><div id="ff-status" class="facts"></div><p id="ff-meta" class="subnote">Waiting for an extended-status snapshot.</p><div class="subnote">The S3 refreshes this snapshot while it controls a supported MultiPlus. “Read fault report” also fetches stored relay-test details. AC input availability and relay closure are separate indications. Renewable priority shows the operating mode. The relay-test OK flag shows whether a pass was indicated.</div></section>
 <section class="card wide"><div class="history-head"><div><h2>VE.Bus fault report</h2><p>Read the inverter’s diagnostic report without changing settings or clearing history.</p></div><button id="read-fault" class="button" disabled>Read fault report</button></div><p id="fault-status" role="status" aria-live="polite" class="muted">No report requested.</p><div class="facts"><div><h2>Diagnostic snapshot</h2><dl id="fault-live" class="rows"></dl></div><div><h2>Stored relay-test report</h2><dl id="fault-history" class="rows"></dl></div></div><div class="subnote">The stored report may describe an old fault. Its report ID is not a lifetime fault count, and the inverter does not provide an occurrence date here. Current LED indications, the diagnostic snapshot and stored history are separate. <a href="https://www.victronenergy.com/live/ve.bus:ve.bus_error_codes" target="_blank" rel="noopener noreferrer">VE.Bus error reference</a></div></section>
+<section class="card"><h2>VE.Bus recorder</h2><button id="record-bus" class="button">Record 60 seconds</button><p id="record-status" role="status">Keep this page open to download the CSV of normal frame headers and inverter telemetry.</p></section>
 <section class="card"><h2>VE.Bus health</h2><dl id="bus" class="rows"></dl><div class="subnote">Counters are since S3 startup. Counter gaps are observations, not a count of failed commands. Recent changes appear in the event list.</div></section>
 <section class="card"><h2>brain_zero health</h2><dl id="system" class="rows"></dl></section>
 <section class="card" id="wifi-health"><h2>Wi-Fi recovery</h2><dl id="wifi" class="rows"></dl></section>
@@ -44,6 +45,31 @@ const MODES={4:'Off',5:'Charger only',6:'Inverter only',7:'On'},CHARGE=['Initial
 const LEDS=['Mains','Absorption','Bulk','Float','Inverter','Overload','Low battery','Temperature'];
 let sample=null,receivedAt=0,previous=null,connected=false,pollTimer=null,ageTimer=null,controller=null,generation=0,events=[],rates={};
 let faultPosting=false,faultQueuedUntil=0,faultMessage='';
+$('record-bus').onclick=async()=>{
+ const button=$('record-bus'), status=$('record-status'), url='/api/diagnostics/record';
+ button.disabled=true;
+ try {
+  const begin=await fetch(url,{method:'POST'});
+  if(!begin.ok) throw Error(begin.status===409?'Another recording is running.':'Could not start recording.');
+  const id=Number(await begin.text()), until=Date.now()+85000;
+  let cursor=0,lost=0;
+  const parts=['index,offset_us,address,type,sequence,wire_bytes,telemetry_hex\n'];
+  while(Date.now()<until) {
+   const res=await fetch(url+'?id='+id+'&cursor='+cursor,{cache:'no-store',signal:AbortSignal.timeout(4000)});
+   if(!res.ok) throw Error('Recording interrupted.');
+   const first=Number(res.headers.get('X-First')),next=Number(res.headers.get('X-Next')),total=Number(res.headers.get('X-Total'));
+   parts.push(await res.text());lost+=first-cursor;cursor=next;
+   status.textContent=(cursor-lost)+' frames recorded · '+lost+' missed';
+   if(res.headers.get('X-Finished')==='1' && next===total) {
+    const link=document.createElement('a');link.href=URL.createObjectURL(new Blob(parts,{type:'text/csv'}));
+    link.download='brain-zero-vebus-'+new Date().toISOString().replace(/:/g,'-')+'.csv';link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),5000);return;
+   }
+   if(next===total) await new Promise(resolve=>setTimeout(resolve,150));
+  }
+  throw Error('Recording expired.');
+ } catch(e){status.textContent=e.message;} finally{button.disabled=false;}
+};
 const hex=n=>'0x'+Number(n).toString(16).toUpperCase().padStart(6,'0');
 // Verified against the native Venus decoder; capture #3 confirms the transitions.
 const FF_FIELDS=[[4,"MainsPllLocked","Mains synchronization","Locked","Not locked"],[18,"AcIn1Available","AC input 1 availability","Available","Unavailable"],[24,"PreferRenewableEnergyActive","Renewable priority","Active","Inactive"],[28,"RelayTestOk","Relay test OK","Indicated","Not indicated"],[10,"HighDcVoltage","High DC voltage","Alarm","Not indicated"],[11,"HighDcCurrent","High DC current","Alarm","Not indicated"]];

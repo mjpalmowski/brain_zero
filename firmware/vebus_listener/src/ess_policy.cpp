@@ -574,7 +574,7 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
         }
         // With no feasible setpoint (e.g. house load alone exceeds input plus
         // converter capacity), leave excess load to native hardware protection.
-        if (out - import_w > discharge_cap) flags |= FLAG_NO_FEED_IN;
+        if (discharge_cap == 0 || out - import_w > discharge_cap) flags |= FLAG_NO_FEED_IN;
         if (-out - export_w > charge_cap) flags |= FLAG_NO_CHARGE;
         d.capped = d.target_w != sp;
         if (d.capped) append(d.why, sizeof d.why, ", limited by %s",
@@ -590,6 +590,23 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
             append(d.why, sizeof d.why, ", capped at %d W", cap);
         }
         d.setpoint_w = clamp(last_w + clamp(d.target_w - last_w, -RAMP_W, RAMP_W), -cap, cap);
+        // The legacy setpoint is grid power. Limit the implied converter
+        // power separately, including external control and each ramp step.
+        if (in.model_charge_w >= 0 && in.model_discharge_w >= 0) {
+            if (!power_known) {
+                flags |= FLAG_NO_CHARGE | FLAG_NO_FEED_IN;
+            } else {
+                const int low = -out - in.model_charge_w;
+                const int high = -out + in.model_discharge_w;
+                if (low > cap || !in.model_charge_w) flags |= FLAG_NO_CHARGE;
+                if (high < -cap) flags |= FLAG_NO_FEED_IN;
+                lower_bound = clamp(low, -cap, cap);
+                upper_bound = clamp(high, -cap, cap);
+                d.target_w = clamp(d.target_w, lower_bound, upper_bound);
+                d.setpoint_w = clamp(d.setpoint_w, lower_bound, upper_bound);
+                d.capped = d.capped || d.target_w != sp;
+            }
+        }
     }
 #ifdef BRAIN_ZERO_BLE
     // Like the no-charge flag it replaces, stopping grid charging does not wait for the ramp.
@@ -645,20 +662,20 @@ bool validate(const Settings &s, char *why, size_t cap) {
     } else if (!(s.min_soc >= 0 && s.min_soc <= 100)) {
         bad = "the minimum SOC must be 0-100 %";
     } else if (s.grid_setpoint_w < -HARD_MAX_W || s.grid_setpoint_w > HARD_MAX_W) {
-        bad = "the grid setpoint must be within -5000..+5000 W";
+        bad = "grid setpoint outside the supported command range";
     } else if (!limit_ok(s.max_charge_w) || !limit_ok(s.max_discharge_w) || !limit_ok(s.max_feed_in_w) ||
                !limit_ok(s.max_import_w)) {
-        bad = "limits must be -1 (none) or 0-5000 W";
+        bad = "use -1 or a power within the supported command range";
     } else if (s.charge_input_da < -1 || s.charge_input_da > 1000) {
         bad = "charging input-current limit outside its supported range";
     } else if (s.safety_max_w < 0 || s.safety_max_w > HARD_MAX_W) {
-        bad = "the safety cap must be 0-5000 W";
+        bad = "power cap outside the supported command range";
     } else if (!valid_hold_voltage(s.voltage_hold_cv)) {
-        bad = "the battery voltage threshold must be 8.00-80.00 V, or disabled";
+        bad = "use a battery threshold within the detected voltage range, or disable it";
 #ifdef BRAIN_ZERO_BLE
     } else if (s.voltage_release_cv &&
                (!valid_hold_voltage(s.voltage_release_cv) || s.voltage_release_cv <= s.voltage_hold_cv)) {
-        bad = "the release voltage must be above the threshold and at most 80.00 V, or disabled";
+        bad = "release voltage must exceed the threshold and be within the detected voltage range";
 #endif
     } else if (s.tz[0] == 0 || memchr(s.tz, 0, sizeof s.tz) == nullptr) {
         bad = "the time zone must be a POSIX TZ string of up to 47 characters";

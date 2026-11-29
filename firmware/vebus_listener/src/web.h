@@ -76,6 +76,11 @@ struct UploadView {
 
 // What the ESS settings make the ESP32 do, from main.cpp, for the pages.
 struct EssView {
+    unsigned access = 0;
+    int warning_support_w = -1;
+    ess::LowHeat low_heat = ess::LowHeat::NORMAL;
+    bool heat_reset_ready = false;
+    ess::ModelLimits limits;
     inverter::View inverter;
     ess::Settings settings;
     ess::Decision decision;
@@ -84,6 +89,8 @@ struct EssView {
     int multi_flags = -1;     // the Multi's flag word as last read
     bool soc_valid = false;
     float soc = 0;
+    const char *external_soc_label = nullptr;
+    float external_soc_value = 0, external_soc_age_s = -1;
     bool voltage_valid = false, voltage_hold_confirmed = false;
     float voltage = 0;
     bool clock_valid = false;

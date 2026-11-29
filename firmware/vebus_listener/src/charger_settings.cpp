@@ -1,5 +1,7 @@
 #include "charger_settings.h"
+#include "multiplus_ii.h"
 #include <errno.h>
+#include <initializer_list>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -23,7 +25,7 @@ const char *stage_name(Stage s) {
 }
 // Intersect the live bounds with the envelope for the matched inverter profile.
 // The current ceilings apply to the currently verified models in each class.
-static bool parameter_bounds(int i, const Parameter &p, Profile profile, uint8_t nominal_voltage,
+static bool parameter_bounds(int i, const Parameter &p, Profile profile, uint8_t nominal_voltage, uint32_t firmware,
                              uint16_t &minimum, uint16_t &maximum) {
     if (!p.info || p.offset != 0 || p.access != 0) return false;
     if (profile == Profile::ASSIST && i == 0) {
@@ -38,46 +40,44 @@ static bool parameter_bounds(int i, const Parameter &p, Profile profile, uint8_t
         return p.scale == -16 && minimum >= 4 && maximum <= 56;
     }
 
-    struct Envelope { uint8_t volts; uint16_t minimum, maximum, max_current; };
-    static constexpr Envelope envelopes[] = {
-        {12, 1200, 1600, 120},
-        {24, 2400, 3200, 120},
-        {48, 4800, 6400, 70},
-    };
-    if (p.scale != (i == CURRENT ? 1 : -100)) return false;
-    const Envelope *matched = nullptr;
-    for (const Envelope &envelope : envelopes) {
-        if (envelope.volts == nominal_voltage) matched = &envelope;
-        // A range spanning another supported voltage class is ambiguous.
-        else if (i != CURRENT && p.minimum <= envelope.maximum && p.maximum >= envelope.minimum) return false;
+    const auto *model = multiplus_ii::electrical_model(firmware);
+    if (!model || !nominal_voltage || model->nominal_voltage != nominal_voltage ||
+        !model->charger_a || p.scale != (i == CURRENT ? 1 : -100)) return false;
+    // Stored charger voltage uses a narrower envelope than a DC gauge or ESS
+    // hold. Reject a descriptor which overlaps a different battery class.
+    const uint16_t floor = i == CURRENT ? 0 : nominal_voltage * 100;
+    uint16_t ceiling = i == CURRENT ? model->charger_a : nominal_voltage * 400 / 3;
+    if (i != CURRENT) {
+        for (const int other : {12, 24, 48})
+            if (other != nominal_voltage && p.minimum <= other * 400 / 3 &&
+                p.maximum >= other * 100) return false;
+        if (ceiling > model->dc_max_cv) ceiling = model->dc_max_cv;
     }
-    if (!matched) return false;
-    const uint16_t floor = i == CURRENT ? 0 : matched->minimum;
-    const uint16_t ceiling = i == CURRENT ? matched->max_current : matched->maximum;
     minimum = p.minimum > floor ? p.minimum : floor;
     maximum = p.maximum < ceiling ? p.maximum : ceiling;
     return minimum <= maximum;
 }
 
-bool schema_ok(int i, const Parameter &p, Profile profile, uint8_t nominal_voltage) {
+bool schema_ok(int i, const Parameter &p, Profile profile, uint8_t nominal_voltage, uint32_t firmware) {
     uint16_t minimum, maximum;
-    return parameter_bounds(i, p, profile, nominal_voltage, minimum, maximum);
+    return parameter_bounds(i, p, profile, nominal_voltage, firmware, minimum, maximum);
 }
 // VE.Bus reports the battery voltage in hundredths of a volt. Integer arithmetic
 // keeps the advertised maximum and the rounded-up current consistent at the boundary.
 static int charge_centivolts(const View &view, float volts) {
-    const int nominal = view.status.nominal_voltage;
-    if (!view.available || view.status.profile != Profile::CHARGER || !nominal || !isfinite(volts) ||
-        volts < nominal * 0.70f || volts > nominal * 1.4f) return 0;
+    const auto *model = multiplus_ii::electrical_model(view.status.firmware);
+    if (!view.available || view.status.profile != Profile::CHARGER || !model ||
+        model->nominal_voltage != view.status.nominal_voltage || !isfinite(volts) ||
+        volts < model->dc_min_cv / 100.f || volts > model->dc_max_cv / 100.f) return 0;
     return int(lroundf(volts * 100));
 }
 
 static int max_charge_w(const View &view, int cv) {
     uint16_t low, high;
     const auto &s = view.status;
-    if (!cv || !parameter_bounds(CURRENT, s.parameter[CURRENT], s.profile, s.nominal_voltage, low, high)) return -1;
+    if (!cv || !parameter_bounds(CURRENT, s.parameter[CURRENT], s.profile, s.nominal_voltage, s.firmware, low, high)) return -1;
     const int watts = high * cv / 100;
-    constexpr int charger_page_ceiling_w = 3500;
+    const int charger_page_ceiling_w = multiplus_ii::electrical_model(s.firmware)->charge_ceiling_w();
     return watts < charger_page_ceiling_w ? watts : charger_page_ceiling_w;
 }
 
@@ -101,7 +101,7 @@ bool power_change(const View &view, int watts, float volts, Change &change, char
     }
     change.raw[CURRENT] = static_cast<uint16_t>((watts * 100 + cv - 1) / cv);
     uint8_t order[COUNT];
-    return plan(s.parameter, change, order, why, cap, Profile::CHARGER, s.nominal_voltage) >= 0;
+    return plan(s.parameter, change, order, why, cap, Profile::CHARGER, s.nominal_voltage, s.firmware) >= 0;
 }
 
 bool parse(const char *current, const char *absorption, const char *floating, const char *base,
@@ -154,11 +154,11 @@ bool parse_assist(const char *enabled, const char *boost, const char *base, Chan
     c.raw[1] = (uint16_t)lround(raw);
     out = c; return true;
 }
-int plan(const Parameter *p, const Change &c, uint8_t *order, char *why, size_t cap, Profile profile, uint8_t nominal_voltage) {
+int plan(const Parameter *p, const Change &c, uint8_t *order, char *why, size_t cap, Profile profile, uint8_t nominal_voltage, uint32_t firmware) {
     auto fail = [&](const char *s) { if (cap) snprintf(why, cap, "%s", s); return -1; };
     for (int i = 0; i < count(profile); i++) {
         uint16_t minimum, maximum;
-        if (!parameter_bounds(i, p[i], profile, nominal_voltage, minimum, maximum) || !p[i].known)
+        if (!parameter_bounds(i, p[i], profile, nominal_voltage, firmware, minimum, maximum) || !p[i].known)
             return fail("Unsupported or access-protected stored setting; use VEConfigure");
         if (p[i].raw != c.expected[i]) return fail("Settings changed since this form was loaded; reload and review before saving");
         if (profile == Profile::ASSIST && i == 0) {
@@ -215,7 +215,7 @@ size_t to_json(const View &v, char *out, size_t cap) {
         const Parameter &p = s.parameter[i];
         double unit = assist ? (i == 0 ? 1 : 16) : i == CURRENT ? 1 : 100;
         uint16_t minimum, maximum;
-        bool supported = parameter_bounds(i, p, s.profile, s.nominal_voltage, minimum, maximum);
+        bool supported = parameter_bounds(i, p, s.profile, s.nominal_voltage, s.firmware, minimum, maximum);
         bool readable = supported || (!assist && !s.nominal_voltage && p.info &&
                                       p.scale == (i == CURRENT ? 1 : -100) && p.offset == 0);
         bool valid = readable && p.known && p.read_at >= 0 && v.now >= p.read_at && v.now - p.read_at < 120000000;
