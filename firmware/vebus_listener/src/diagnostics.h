@@ -7,8 +7,8 @@
 #include "external_battery.h"
 
 namespace diagnostics {
-constexpr const char *BUILD = "github-preview-20261128.19";
-constexpr uint32_t RELEASE_VERSION = 2026112819;
+constexpr const char *BUILD = "brain_zero-20261129.1";
+constexpr uint32_t RELEASE_VERSION = 2026112901;
 struct Cache {
     int64_t now = 0, policy_at = -1;
     charger::View charger;

@@ -556,13 +556,13 @@ bool check(const File &f, const Read &r, Check &out, int64_t utc) {
         }
     }
     bool flag_differs = f.unit_info[8] != r.unit_info[8];
-    // On this qualified legacy profile Venus treats F0 as unused VLL code:
+    // Venus treats F0 as disabled Assistant code on the qualified profiles:
     // it changes the unit state and retains stored memory, including when the
     // file carries VEConfigure's six-byte empty header instead of all FF.
-    const bool disable_intent = legacy && records == 64 && (f.unit_info[8] >> 4) == 0x0F;
+    const bool disable_intent = ((legacy && records == 64) || (modern && records > 0 && records <= Requester::MAX_RECORDS)) && (f.unit_info[8] >> 4) == 0x0F;
     if (disable_intent) {
         if ((r.unit_info[8] >> 4) < 0x0E) {
-            snprintf(out.why, sizeof out.why, "the live legacy Assistant presence state is not recognized");
+            snprintf(out.why, sizeof out.why, "the live Assistant presence state is not recognized");
             return false;
         }
         p.retain_assistants = true;

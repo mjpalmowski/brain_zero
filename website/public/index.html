@@ -14,7 +14,7 @@
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <header><a class="brand" href="#" aria-label="brain_zero home"><img src="assets/wordmark.svg" alt="brain_zero" width="210" height="56"><span>happier with less</span></a><span class="preview">Preview</span></header>
+  <header><a class="brand" href="#" aria-label="brain_zero home"><img src="assets/wordmark.svg" alt="brain_zero" width="210" height="56"><span>happier with less</span></a></header>
   <main id="main">
     <div class="pitch">
       <h1>A new Wi-Fi dongle<br><em>for Victron inverters.</em></h1>
@@ -26,7 +26,7 @@
         <li>Run ESS and schedules—even when Wi-Fi drops.</li>
       </ul>
       <div class="integration"><p>Native Home Assistant integration (optional).</p><button class="dashboard-link" type="button" id="show-dashboard">Dashboard example ↗</button></div>
-      <p class="compatibility-warning"><strong>Supports single inverter installations</strong><br><a href="#compatibility">Check your inverter and firmware ↓</a></p>
+      <p class="compatibility-warning"><strong>For single 230 V MultiPlus-II installations</strong><br><a href="#compatibility">See supported models and firmware ↓</a></p>
       <div class="purchase">
         <div class="purchase-options" role="group" aria-label="Buy hardware">
           <button class="buy" type="button" data-dialog="buy"><span class="offer-name">Board only</span><span><strong class="offer-price">€39.99</strong> <span aria-hidden="true">↗</span></span></button>
@@ -58,27 +58,43 @@
     <section id="compatibility" class="compatibility" aria-labelledby="compatibility-title">
       <div class="compatibility-intro">
         <h2 id="compatibility-title">Compatible inverters</h2>
-        <p>For a single 230 V Victron MultiPlus-II on VE.Bus.</p>
+        <p>On the single-inverter 230 V systems below, brain_zero can run ESS, change inverter and charger settings, and upload Assistant changes. Match the model and firmware number to your inverter.</p>
+        <p class="compatibility-help"><strong>Inverter/firmware not supported?</strong> Once you connect brain_zero, you can send us a settings profile directly from the app. It tells us which firmware you have and which settings your inverter supports, so we can test it and add support.</p>
+        <details id="find-inverter-firmware">
+          <summary><strong>Before you buy: find your inverter firmware</strong></summary>
+          <p>Match your MultiPlus-II model and its seven-digit VE.Bus firmware number in the table.</p>
+          <p><strong>No MK3-USB or GX?</strong> Check your installation paperwork for a seven-digit VE.Bus firmware number recorded after the last update. If your installer left a settings backup, open the <a href="/compatibility/">backup checker</a>, choose the <code>.rvsc</code> file and read <strong>VE.Bus firmware</strong>. You can read the result without submitting anything.</p>
+          <p>If you have neither record, ask your installer or dealer: “Can you confirm the full seven-digit VE.Bus firmware currently installed on my MultiPlus-II?” Give them the model from the outside label. The model and serial number alone cannot confirm the running revision. Leave the inverter cover in place.</p>
+          <ul>
+            <li><strong>Cerbo GX or Venus OS:</strong> On the GX screen or in Remote Console, open <strong>Device list → your MultiPlus-II → Device</strong>. Copy the seven digits beside <strong>VE.Bus version</strong>. <a href="https://www.victronenergy.com/media/pg/Cerbo_GX/en/ve-bus-inverter-charger-monitoring.html">Victron’s GX guide</a></li>
+            <li><strong>VRM:</strong> Open your installation and choose <strong>Device list → Firmware update</strong>. Read <strong>Product ID</strong> and <strong>Installed</strong> on the MultiPlus-II row. For example, <code>2623</code> and <code>v570</code> give <strong>2623570</strong>. Reading the row does not start an update.</li>
+          </ul>
+        </details>
       </div>
       <table aria-label="MultiPlus-II compatibility by firmware">
-        <thead><tr><th scope="col">MultiPlus-II model</th><th scope="col">Firmware</th><th scope="col">Verification</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">48/5000/70-50</th><td><code>2623563</code></td><td>Verified on hardware</td></tr>
-          <tr><th scope="row">48/5000/70-50</th><td><code>2623570</code></td><td>ESS verified on hardware. Three charger settings tested in simulation with preview .19.</td></tr>
-          <tr><th scope="row">48/5000/70-50</th><td><code>2623498</code>, <code>2623552</code>, <code>2623556</code>, <code>2623558</code></td><td>Preview .19 · ESS and three charger settings tested in simulation</td></tr>
-          <tr><th scope="row">48/3000/35-32</th><td><code>2629556</code></td><td>Simulator tested</td></tr>
-          <tr><th scope="row">48/3000/35-2x32</th><td><code>2628459</code></td><td>ESS, settings and Assistant changes tested in simulation</td></tr>
-          <tr><th scope="row">48/3000/35-32</th><td><code>2629551</code>, <code>2629552</code>, <code>2629558</code>, <code>2699502</code>, <code>2699508</code>, <code>2699552</code>, <code>2699562</code></td><td>Preview .19 · ESS and three charger settings tested in simulation</td></tr>
-          <tr><th scope="row">24/3000/70-32</th><td><code>2611552</code></td><td>Simulator tested</td></tr>
-          <tr><th scope="row">48/4k5/55-32</th><td><code>2601560</code></td><td>Simulator tested</td></tr>
-          <tr><th scope="row">24/5000/120-50</th><td><code>2615498</code></td><td>Preview .19 · ESS and three charger settings tested in simulation</td></tr>
-          <tr><th scope="row">48/10000/140-100</th><td><code>2627508</code></td><td>Preview .19 · ESS and three charger settings tested in simulation</td></tr>
-        </tbody>
-      </table>
-      <p class="compatibility-help">Development firmware <strong>20261128.19</strong> adds settings-file changes for absorption voltage, float voltage and maximum charge current on the indicated revisions. Each change is checked against the limits read from your inverter. ESS requires an active ESS Assistant.</p>
+  <thead><tr><th scope="col">MultiPlus-II model</th><th scope="col">Supported inverter firmware</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">24/3000/70-32</th><td><code>2611552</code></td></tr>
+    <tr><th scope="row">24/5000/120-50</th><td><code>2615498</code></td></tr>
+    <tr><th scope="row">48/3000/35-32</th><td><code>2629551</code>, <code>2629552</code>, <code>2629556</code>, <code>2629558</code>, <code>2699502</code>, <code>2699508</code>, <code>2699552</code>, <code>2699562</code></td></tr>
+    <tr><th scope="row">48/3000/35-2x32</th><td><code>2628459</code></td></tr>
+    <tr><th scope="row">48/4k5/55-32</th><td><code>2601560</code></td></tr>
+    <tr><th scope="row">48/5000/70-50</th><td><code>2623498</code>, <code>2623552</code>, <code>2623556</code>, <code>2623558</code>, <code>2623563</code>, <code>2623570</code></td></tr>
+    <tr><th scope="row">48/10000/140-100</th><td><code>2627508</code></td></tr>
+  </tbody>
+</table>
+      <p class="compatibility-help">brain_zero checks your settings file against the limits reported by your inverter. Protected settings require authorization in VEConfigure.</p>
+      <h3>Add the ESS Assistant with brain_zero and VEConfigure</h3>
+      <p class="compatibility-help">To run ESS, your inverter needs the ESS Assistant. You can add it with Victron’s VEConfigure 3 for Windows and upload it using brain_zero.</p>
+      <ol>
+        <li>In the brain_zero web app, open the MultiPlus configuration files page under <strong>System</strong> and choose <strong>Download settings</strong>. Keep the original <code>.rvsc</code> as a backup.</li>
+        <li>Open a copy in VEConfigure. If Virtual Switch is enabled, select <strong>Do not use VS</strong>. Under <strong>Assistants</strong>, add <strong>ESS (Energy Storage System)</strong> and complete the wizard. Close VEConfigure and choose <strong>Yes</strong> to save the changes to the copy.</li>
+        <li>Back on the same brain_zero page, choose the edited <code>.rvsc</code> under <strong>Upload settings</strong>. Review the changes, then choose <strong>Apply settings</strong> when a brief AC output interruption is acceptable. The MultiPlus restarts. Keep brain_zero powered during the restart.</li>
+      </ol>
+      <p class="compatibility-help">For firmware <strong>2611552</strong>, <strong>2629556</strong> and <strong>2601560</strong>, you can also add ESS in the app’s <strong>Assistants</strong> editor. Choose <strong>Disable Virtual Switch</strong> if prompted, then <strong>ESS → Add &amp; set up</strong>.</p>
       <div class="compatibility-contribute">
-        <p><strong>Inverter/firmware not supported?</strong> Submit your inverter data from inside brain_zero and we’ll work on adding support.</p>
-        <p class="compatibility-help">In the brain_zero web app, open <strong>System → Inverter settings → Submit to developer</strong>. Your controller reads a sanitized compatibility profile and submits it directly.</p>
+        <p><strong>How to submit from the app</strong></p>
+        <p class="compatibility-help">Open <strong>System → Inverter settings</strong>, check your inverter model and system layout, then select <strong>Submit to developer</strong>. The app reads the settings and sends a compatibility profile. Your serial number, passwords and personal settings stay private.</p>
         <p class="compatibility-help">Have a current <code>.rvsc</code> backup? <a href="/compatibility/">Select your backup and submit a compatibility profile</a>. Your browser removes serial numbers and private settings before sending it.</p>
         <p class="compatibility-help">We aim to add support within <strong>48 hours</strong> of receiving a valid profile.</p>
       </div>
