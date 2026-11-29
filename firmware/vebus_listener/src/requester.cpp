@@ -60,7 +60,8 @@ constexpr InverterWriteProfile WRITE_PROFILES[] = {
     {VERSION_2629556, sizeof VERSION_2629556, 0x2F, FileWrites::Full, false, false}, // 48/3000
     {VERSION_2623556, sizeof VERSION_2623556, 0x2F, FileWrites::Expanded, false, false},
     // Runtime controls on 570: stock Venus sends the identical mode, input-limit, charge-state and
-    // ESS-flag frames on the isolated simulator (docs/evidence/2026-11-29/live-controls.md). Ignore AC stays 563-only.
+    // ESS-flag frames on the isolated simulator (docs/evidence/2026-11-29/live-controls.md). Ignore AC is enabled
+    // for the live test on the installation; 563 was verified on hardware with ESS active.
     {VERSION_2623570, sizeof VERSION_2623570, 0x2F, FileWrites::Expanded, false, true},
     {VERSION_2611552, sizeof VERSION_2611552, 0x2F, FileWrites::Full, false, false}, // 24/3000
     {VERSION_2601560, sizeof VERSION_2601560, 0x2F, FileWrites::Full, false, false}, // 48/4k5
@@ -650,8 +651,8 @@ void Requester::observe_firmware(const uint8_t *p, size_t k) {
     }
     if (!ac_input_.version_known || ac_input_.firmware != firmware || runtime_firmware_verified() != verified) {
         ac_input_.reply(acinput::Wire::VERSION, p, k, now_);
-        // Ignore AC switches the transfer relay through the ESS Assistant; only 563 is qualified on hardware.
-        const bool ignore_ac = verified && writes && writes->version == TESTED_VERSION;
+        // Ignore AC follows the live-write qualification (563 verified with ESS active; 570 under live test).
+        const bool ignore_ac = verified;
         if (!ignore_ac) {
             ac_input_.supported = false;
             ac_input_.error = verified ? "Ignore AC is not verified for this inverter firmware"

@@ -325,12 +325,17 @@ static int64_t finish_assistant_discovery(Requester &r, int64_t cycle) {
 }
 
 static unsigned check_assistant_writes(Requester &r, AssistantFixture &fixture, int64_t first_cycle,
-                                       int cycles, uint32_t firmware, uint8_t setpoint, uint8_t end) {
+                                       int cycles, uint32_t firmware, uint8_t setpoint, uint8_t end,
+                                       unsigned *ac_releases = nullptr) {
     unsigned writes = 0;
     for (int i = 0; i < cycles; ++i) {
         uint8_t p[16] = {};
         const uint8_t command = play_cycle(r, first_cycle + i * CYCLE, 4, p, firmware, &fixture);
-        if (command == 0x37) {
+        if (command == 0x37 && p[4] == 0x17) {
+            // Ignore AC on a live-write profile: start-up sends a release (0x17 = 0), never an enable.
+            CHECK(firmware == 2623570 && p[0] == 0 && p[3] == 0 && p[5] == 0 && p[6] == 0);
+            if (ac_releases) ++*ac_releases;
+        } else if (command == 0x37) {
             CHECK(setpoint && fixture.unit_queries && fixture.read[end] &&
                   fixture.read[setpoint] && fixture.read[setpoint + 1]);
             CHECK(p[0] == 0 && p[3] == 0 && (p[4] == setpoint || p[4] == setpoint + 1));
@@ -510,8 +515,9 @@ static void test_mp2_ess_profile(uint32_t firmware, uint8_t version_marker, uint
         const bool valid = scenario == Case::Valid;
         const uint32_t reply = scenario == Case::WrongRevision ? (firmware / 1000) * 1000 + 999 : firmware;
         if (firmware == 2623570) r.ac_input_target(false);
+        unsigned ac_releases = 0;
         const unsigned writes = check_assistant_writes(r, fixture, start, cycles, reply,
-                                                        valid ? setpoint : 0, valid ? header + 3 : 0);
+                                                        valid ? setpoint : 0, valid ? header + 3 : 0, &ac_releases);
         const int64_t now = start + cycles * CYCLE;
         const bool known_signature = scenario != Case::WrongRevision && scenario != Case::WrongVariant &&
                                      scenario != Case::ShortReply;
@@ -521,25 +527,10 @@ static void test_mp2_ess_profile(uint32_t firmware, uint8_t version_marker, uint
         if (valid) {
             CHECK(writes >= 2 && !r.ess_firmware_gate(now) && r.ess_setpoint_ram() == setpoint);
             if (firmware == 2623570) {
+                // Live writes enable Ignore AC on 570. Without an ignore request it only releases.
                 const auto &wire = r.ac_input_wire();
-                CHECK(wire.status_only && !wire.supported && wire.reads && !wire.writes && wire.actual(now)==0);
-                acinput::Inputs ac;
-                acinput::Runtime runtime;
-                ac.telemetry = true;
-                ac.main_state = 8;
-                ac.now = ac.main_at = now;
-                runtime.update(ac,wire);
-                CHECK(runtime.grid != 1);
-                ac.now = ac.main_at = now + 3000000;
-                runtime.update(ac,wire);
-                CHECK(runtime.grid == 1 && !runtime.can_enable);
-                ac.main_state = 5;
-                runtime.update(ac,wire);
-                CHECK(runtime.grid != 1);
-                ac.main_state = 8;
-                ac.now = ac.main_at = now + 12000000;
-                runtime.update(ac,wire);
-                CHECK(runtime.grid != 1);
+                CHECK(wire.supported && !wire.wanted && wire.writes >= 1 && wire.sent_value == 0 &&
+                      ac_releases == unsigned(wire.writes));
             }
             CHECK(fixture.ram[setpoint] == uint16_t(-100) && fixture.ram[flags] == 0x3004);
             CHECK(r.ctl_stats().acked && r.ctl_stats().flag_acks && fixture.read_after_write[flags]);
