@@ -124,7 +124,7 @@ R"HTML(    el('release-status').textContent=tr(releaseMessage||'Check GitHub for
     el('staged-card').hidden=!s?.staged;
     el('staged').textContent=s?.staged?format('{bytes} bytes verified in {slot}.',{bytes:bytes(s.staged_bytes),slot:s.target}):'';
     if(!busy&&!restart)el('status').textContent=s ?
-        (ready&&!s.safe ? format('{message} Waiting for mains and idle inverter operations.',{message:tr(s.message)}) : tr(s.message)) :
+        (ready&&!s.safe ? format('{message} Waiting for inverter operations to finish.',{message:tr(s.message)}) : tr(s.message)) :
         tr('Controller unavailable. Reconnect to the same local network.');
     el('file').disabled=!ready||!s.max_bytes||s.trial||s.staged;
     el('upload').disabled=el('file').disabled||!s.safe||!f||f.size>s.max_bytes||!f.name.toLowerCase().endsWith('.bin');

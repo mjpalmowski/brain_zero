@@ -1340,21 +1340,17 @@ static const char *firmware_problem_locked(int64_t now) {
     // These are the same strict conditions used before the reservation existed.
     // Return a stable literal from this one locked snapshot, rather than trying
     // to reconstruct the reason after a transient condition has recovered.
+    // An owner-started update is a controller restart. The unit is powered from VE.Bus, so it must update
+    // while connected, on any inverter firmware, grid state, mode or access level. Like a manual restart, it
+    // waits only for running inverter operations and for anything brain_zero switched to be released.
     if (requester.settings_busy()) return "An inverter settings, charger or control operation is running.";
     if (requester.on()) return "An inverter test is running.";
     if (ac_input.requested) return "AC input disconnection is requested.";
-    const int ignored = requester.ac_input_wire().actual(now);
-    if (ignored != 0) return ignored > 0 ? "AC input is disconnected." : "AC input status is stale or unavailable.";
+    const auto &ac_wire = requester.ac_input_wire();
+    if (ac_wire.wanted || ac_wire.sent_value == 1 || ac_wire.actual(now) == 1) return "AC input is disconnected.";
     if (pv_disable.requested) return "PV disable is requested.";
     const auto &pv_wire = requester.pv_wire();
     if (pv_wire.supported && pv_wire.actual(now) != 0) return "PV operation is disabled or its status is stale.";
-    if (ac_input.grid != 1) return "Inverter grid acceptance is not confirmed.";
-    if (!warnings::fresh(ac_input.latest.now, now, 2000000)) return "The inverter control sample is stale.";
-    if (!s.bus_fresh(now)) return "VE.Bus telemetry is stale.";
-    if (!fresh(s.mains_v, now, POWER_FRESH_US)) return "AC input voltage is stale or unavailable.";
-    if (!(s.mains_v.v > 100)) return "AC input voltage is too low or invalid.";
-    if (s.actual_mode != 7) return "The inverter is not in On mode.";
-    if (!warnings::fresh(s.actual_mode_t, now)) return "Inverter operating mode is stale.";
     return nullptr;
 }
 
