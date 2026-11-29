@@ -13,7 +13,7 @@
 
 namespace vebus {
 
-enum class FileWrites { None, Charger, Full };
+enum class FileWrites { None, Charger, Full, Expanded };
 
 struct InverterWriteProfile {
     const uint8_t *version;
@@ -57,23 +57,23 @@ constexpr uint8_t VERSION_2699562[] = {0x2A, 0x31, 0x29, 0x00, 0x08, 0x1D, 0x00,
 constexpr InverterWriteProfile WRITE_PROFILES[] = {
     {TESTED_VERSION, sizeof TESTED_VERSION, 0x2F, FileWrites::Full, true},    // 48/5000, 2623563
     {VERSION_2629556, sizeof VERSION_2629556, 0x2F, FileWrites::Full, false}, // 48/3000
-    {VERSION_2623556, sizeof VERSION_2623556, 0x2F, FileWrites::Charger, false},
-    {VERSION_2623570, sizeof VERSION_2623570, 0x2F, FileWrites::Charger, false},
+    {VERSION_2623556, sizeof VERSION_2623556, 0x2F, FileWrites::Expanded, false},
+    {VERSION_2623570, sizeof VERSION_2623570, 0x2F, FileWrites::Expanded, false},
     {VERSION_2611552, sizeof VERSION_2611552, 0x2F, FileWrites::Full, false}, // 24/3000
     {VERSION_2601560, sizeof VERSION_2601560, 0x2F, FileWrites::Full, false}, // 48/4k5
     {VERSION_2628459, sizeof VERSION_2628459, 0x2F, FileWrites::Full, false}, // legacy 48/3000; exact eight-byte identity
-    {VERSION_2615498, sizeof VERSION_2615498, 0x2F, FileWrites::Charger, false},
-    {VERSION_2623498, sizeof VERSION_2623498, 0x2F, FileWrites::Charger, false},
-    {VERSION_2623552, sizeof VERSION_2623552, 0x2F, FileWrites::Charger, false},
-    {VERSION_2623558, sizeof VERSION_2623558, 0x2F, FileWrites::Charger, false},
-    {VERSION_2627508, sizeof VERSION_2627508, 0x2F, FileWrites::Charger, false},
-    {VERSION_2629551, sizeof VERSION_2629551, 0x2F, FileWrites::Charger, false},
-    {VERSION_2629552, sizeof VERSION_2629552, 0x2F, FileWrites::Charger, false},
-    {VERSION_2629558, sizeof VERSION_2629558, 0x2F, FileWrites::Charger, false},
-    {VERSION_2699502, sizeof VERSION_2699502, 0x2F, FileWrites::Charger, false},
-    {VERSION_2699508, sizeof VERSION_2699508, 0x2F, FileWrites::Charger, false},
-    {VERSION_2699552, sizeof VERSION_2699552, 0x2F, FileWrites::Charger, false},
-    {VERSION_2699562, sizeof VERSION_2699562, 0x2F, FileWrites::Charger, false},
+    {VERSION_2615498, sizeof VERSION_2615498, 0x2F, FileWrites::Expanded, false},
+    {VERSION_2623498, sizeof VERSION_2623498, 0x2F, FileWrites::Expanded, false},
+    {VERSION_2623552, sizeof VERSION_2623552, 0x2F, FileWrites::Expanded, false},
+    {VERSION_2623558, sizeof VERSION_2623558, 0x2F, FileWrites::Expanded, false},
+    {VERSION_2627508, sizeof VERSION_2627508, 0x2F, FileWrites::Expanded, false},
+    {VERSION_2629551, sizeof VERSION_2629551, 0x2F, FileWrites::Expanded, false},
+    {VERSION_2629552, sizeof VERSION_2629552, 0x2F, FileWrites::Expanded, false},
+    {VERSION_2629558, sizeof VERSION_2629558, 0x2F, FileWrites::Expanded, false},
+    {VERSION_2699502, sizeof VERSION_2699502, 0x2F, FileWrites::Expanded, false},
+    {VERSION_2699508, sizeof VERSION_2699508, 0x2F, FileWrites::Expanded, false},
+    {VERSION_2699552, sizeof VERSION_2699552, 0x2F, FileWrites::Expanded, false},
+    {VERSION_2699562, sizeof VERSION_2699562, 0x2F, FileWrites::Expanded, false},
 };
 const InverterWriteProfile *match_write_profile(const uint8_t *version, size_t len) {
     for (const auto &profile : WRITE_PROFILES) {
@@ -698,7 +698,7 @@ const char *Requester::ess_layout_reply(const uint8_t *p, size_t k) {
                                 (!write_profile_->other_runtime && (p[13] & 0x0F)))))
             return "ESS requires a recognized standalone VE.Bus unit layout";
         if (write_profile_ && (write_profile_->version_bytes == sizeof VERSION_2628459 ||
-                               write_profile_->settings == FileWrites::Charger) && (p[13] >> 4) != 0x0E)
+                               write_profile_->settings == FileWrites::Charger || write_profile_->settings == FileWrites::Expanded) && (p[13] >> 4) != 0x0E)
             return "ESS requires active Assistants on this inverter";
         ess_header_ = ASSISTANTS;
         return nullptr;
@@ -1343,7 +1343,7 @@ bool Requester::start_write(int64_t now, const WritePlan &plan, const char **why
     if (!w) w = plan.access.problem(utc);
     if (!w) w = settings_write_firmware_gate(now);
     const bool legacy = write_profile_ && write_profile_->version_bytes == sizeof VERSION_2628459;
-    if (!w && plan.retain_assistants && !legacy) w = "disable-only plans require the qualified legacy inverter";
+    if (!w && plan.retain_assistants && !legacy && write_profile_->settings != FileWrites::Full && write_profile_->settings != FileWrites::Expanded) w = "Assistant disable requires a qualified settings-write profile";
     if (!w) {
         const SettingsRead &r = settings_;
         const bool version_ok = r.version_bytes == write_profile_->version_bytes &&
@@ -1410,7 +1410,7 @@ bool Requester::start_write(int64_t now, const WritePlan &plan, const char **why
         if (!w && plan.retain_assistants) {
             uint8_t final[9]; memcpy(final, r.unit_info + 1, sizeof final);
             final[7] = uint8_t(0xF0 | (r.unit_info[8] & 0x0F));
-            if (!r.assistants.ended || r.assistants.count != 64 || plan.records != 64 ||
+            if (!r.assistants.ended || plan.records < 1 || plan.records > MAX_RECORDS || r.assistants.count != plan.records || (legacy && plan.records != 64) ||
                 (r.unit_info[8] >> 4) < 0x0E || memcmp(plan.unit_final, final, sizeof final) ||
                 memcmp(plan.unit_marked, final, sizeof final) ||
                 plan.disable_assistants != ((r.unit_info[8] >> 4) == 0x0E) ||

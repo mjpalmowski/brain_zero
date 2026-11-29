@@ -142,12 +142,12 @@ void Uploader::step(vebus::Requester &r, int64_t now, int64_t utc) {
             // Reuse the preflight plan's existing image buffer for the original
             // bank. An inactive file payload is never a replacement image.
             const char *why = nullptr;
-            if (!rvsc::ready(read, &why) || read.assistants.count != 64 || p.records != 64 ||
+            if (!rvsc::ready(read, &why) || p.records < 1 || p.records > vebus::Requester::MAX_RECORDS || read.assistants.count != p.records ||
                 memcmp(read.unit_info + 1, p.unit_final, sizeof p.unit_final)) {
                 finish(FAILED, "written, but the disabled Assistant state or full program readback was not confirmed");
                 return;
             }
-            for (int i = 0; i < 64; ++i) for (int k = 0; k < vebus::Requester::RECORD; ++k) {
+            for (int i = 0; i < p.records; ++i) for (int k = 0; k < vebus::Requester::RECORD; ++k) {
                 const uint8_t actual = k < read.assistants.len[i] ? read.assistants.data[i][k] : 0xFF;
                 if (actual != p.image[i * vebus::Requester::RECORD + k]) {
                     finish(FAILED, "written, but stored Assistant program changed at byte %d; preservation was not verified",

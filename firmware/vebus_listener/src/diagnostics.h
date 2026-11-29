@@ -14,8 +14,8 @@ namespace diagnostics {
 #else
 #define BRAIN_ZERO_VARIANT ""
 #endif
-constexpr const char *BUILD = "console-preview-20261128.19" BRAIN_ZERO_VARIANT;
-constexpr uint32_t RELEASE_VERSION = 2026112807;
+constexpr const char *BUILD = "console-preview-20261129.1" BRAIN_ZERO_VARIANT;
+constexpr uint32_t RELEASE_VERSION = 2026112901;
 struct Cache {
     int64_t now = 0, policy_at = -1;
     charger::View charger;
