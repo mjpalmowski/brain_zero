@@ -23,6 +23,7 @@ h2{font-size:12px;margin:18px 0 8px;color:var(--muted);font-weight:600;text-tran
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:9px 0;border-top:1px solid var(--line)}
 .row:first-child{border-top:0}
 .name{flex:1 1 230px;display:flex;gap:8px;align-items:center}
+.pair{display:inline-flex;align-items:center;gap:6px;max-width:100%}
 .hint{flex-basis:100%;font-size:12px;color:var(--muted)}
 input,select,button{font:inherit;color:var(--ink)}
 input[type=number],input[type=text],input[type=password]{padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
@@ -47,7 +48,7 @@ R"HTML(
 <div class="card">
 <div class="row"><label class="name" for="enabled">Use MQTT</label><input type="checkbox" id="enabled" name="enabled"></div>
 <div class="row"><label class="name" for="host">Broker</label><input type="text" id="host" name="host" maxlength="63" spellcheck="false" placeholder="mqtt-broker.local">
-<label for="port" class="s">port</label><input type="number" id="port" name="port" min="1" max="65535" step="1" required>
+<span class="pair"><label for="port" class="s">port</label><input type="number" id="port" name="port" min="1" max="65535" step="1" required></span>
 <span class="hint">Use the same broker as Home Assistant.</span></div>
 <div class="row"><label class="name" for="user">User name</label><input type="text" id="user" name="user" maxlength="47" spellcheck="false"></div>
 <div class="row"><label class="name" for="password">Password</label><input type="password" id="password" name="password" maxlength="63" autocomplete="new-password">
@@ -64,7 +65,7 @@ R"HTML(
 <div class="card">
 <div class="row"><label class="name" for="base">Base topic</label><input type="text" id="base" name="base" maxlength="47" spellcheck="false" required pattern="[A-Za-z0-9_\-]+(/[A-Za-z0-9_\-]+)*"></div>
 <div class="row"><label class="name" for="discovery">Home Assistant discovery</label><input type="checkbox" id="discovery" name="discovery">
-<label for="prefix" class="s">prefix</label><input type="text" id="prefix" name="prefix" maxlength="31" spellcheck="false" required pattern="[A-Za-z0-9_\-]+(/[A-Za-z0-9_\-]+)*">
+<span class="pair"><label for="prefix" class="s">prefix</label><input type="text" id="prefix" name="prefix" maxlength="31" spellcheck="false" required pattern="[A-Za-z0-9_\-]+(/[A-Za-z0-9_\-]+)*"></span>
 <span class="hint">Announce the inverter and its readings to Home Assistant.</span></div>
 <div class="row"><label class="name" for="interval_s">Publish every</label><input type="number" id="interval_s" name="interval_s" min="1" max="3600" step="1" required> s</div>
 </div>

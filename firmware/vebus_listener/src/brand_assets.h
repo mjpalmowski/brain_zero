@@ -87,4 +87,12 @@ static const char BRAND_CSS[] PROGMEM = R"BRAND(.site-nav{--nav-bg:#fff;--nav-in
 @media(max-width:760px){.site-nav{flex-direction:column;align-items:flex-start;gap:4px;padding:8px 12px}
   .site-nav-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;gap:2px}
   .site-nav-links a{padding:4px;overflow-wrap:anywhere}}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+fieldset{min-width:0}
+@media(pointer:coarse){
+  html :is(input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=hidden]),select,textarea){font-size:max(16px,1em)!important}
+  html :is(input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=hidden]),select,button){box-sizing:border-box;min-height:44px}
+  html input:is([type=checkbox],[type=radio]){min-width:22px;min-height:22px}
+  html input[type=file]::file-selector-button{min-height:44px;padding-inline:14px}
+  html details>summary{padding-block:10px}}
 )BRAND";

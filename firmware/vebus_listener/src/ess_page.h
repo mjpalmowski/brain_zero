@@ -31,6 +31,15 @@ input:invalid{border-color:var(--bad)}
 th,td{text-align:left;padding:7px 6px;border-top:1px solid var(--line);white-space:nowrap}
 th{font-size:12px;color:var(--muted);font-weight:600;border-top:0}
 tr.active td{background:var(--hi)}td input[type=number]{width:70px}td input[type=text]{width:72px}
+.cell-label{display:none}
+@media(max-width:640px){#sched{min-width:0}#sched thead{display:none}#sched tbody{display:block}
+#sched tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;padding:12px 6px;border-top:1px solid var(--line)}
+#sched tr:first-child{border-top:0}#sched tr.active{background:var(--hi)}#sched tr.active td{background:none}
+#sched td{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;padding:0;border:0;white-space:normal}
+#sched td:first-child{font-weight:600}#sched .cell-label{display:block;flex-basis:100%;font-size:12px;color:var(--muted)}
+#sched td:first-child .cell-label{display:inline;flex-basis:auto;font-size:inherit;color:inherit}
+#sched td:has(>input[type=checkbox]) .cell-label{flex:1 1 0;font-size:inherit;color:var(--ink)}
+#sched select,#sched input[type=time],#sched input[type=text]{width:100%}}
 .bar{position:sticky;bottom:0;background:var(--bg);padding:12px 0;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 button{padding:7px 16px;border:1px solid var(--line);border-radius:6px;background:var(--card);cursor:pointer}
 button[type=submit]{background:var(--a);border-color:var(--a);color:#fff}
@@ -117,13 +126,13 @@ const MODE_HINT=["BatteryLife adjusts the discharge threshold based on recent ch
 const hm=s=>String(Math.floor(s/3600)).padStart(2,"0")+":"+String(Math.floor(s%3600/60)).padStart(2,"0");
 const tb=document.querySelector("#sched tbody");
 for(let i=1;i<=5;i++){const tr=document.createElement("tr");tr.id="r"+i;tr.innerHTML=
-'<td>'+i+'</td><td><input type="checkbox" name="s'+i+'_on"></td>'+
-'<td><select name="s'+i+'_day" aria-label="day">'+DAYS.map((d,k)=>'<option value="'+k+'">'+d+"</option>").join("")+"</select></td>"+
-'<td><input type="time" name="s'+i+'_start" aria-label="start" required></td>'+
-'<td><input type="text" name="s'+i+'_duration" aria-label="duration" pattern="([01]?[0-9]|2[0-3]):[0-5][0-9]|24:00" placeholder="h:mm" required></td>'+
-'<td><input type="number" name="s'+i+'_soc" aria-label="target SOC" min="0" max="100" step="1" required> %</td>'+
-'<td><input type="checkbox" name="s'+i+'_discharge" aria-label="discharge above the target"></td>'+
-'<td><input type="checkbox" name="s'+i+'_grid_after_target"></td>';tb.appendChild(tr)}
+'<td><span class="cell-label">#</span>'+i+'</td><td><input type="checkbox" id="s'+i+'_on" name="s'+i+'_on"><label class="cell-label" for="s'+i+'_on">On</label></td>'+
+'<td><label class="cell-label" for="s'+i+'_day">Day</label><select id="s'+i+'_day" name="s'+i+'_day" aria-label="day">'+DAYS.map((d,k)=>'<option value="'+k+'">'+d+"</option>").join("")+"</select></td>"+
+'<td><label class="cell-label" for="s'+i+'_start">Start</label><input type="time" id="s'+i+'_start" name="s'+i+'_start" aria-label="start" required></td>'+
+'<td><label class="cell-label" for="s'+i+'_duration">Duration</label><input type="text" id="s'+i+'_duration" name="s'+i+'_duration" aria-label="duration" pattern="([01]?[0-9]|2[0-3]):[0-5][0-9]|24:00" placeholder="h:mm" required></td>'+
+'<td><label class="cell-label" for="s'+i+'_soc">Charge to</label><input type="number" id="s'+i+'_soc" name="s'+i+'_soc" aria-label="target SOC" min="0" max="100" step="1" required> %</td>'+
+'<td><input type="checkbox" id="s'+i+'_discharge" name="s'+i+'_discharge" aria-label="discharge above the target"><label class="cell-label" for="s'+i+'_discharge">Discharge above it</label></td>'+
+'<td><input type="checkbox" id="s'+i+'_grid_after_target" name="s'+i+'_grid_after_target"><label class="cell-label" for="s'+i+'_grid_after_target">Grid after target</label></td>';tb.appendChild(tr)}
 document.addEventListener("DOMContentLoaded",()=>{for(let i=1;i<=5;i++){
 E("s"+i+"_on").setAttribute("aria-label",fmt("window {slot} on",{slot:i}));
 E("s"+i+"_grid_after_target").setAttribute("aria-label",fmt("Schedule {slot}. After reaching the target, supply loads from grid until End",{slot:i}));
