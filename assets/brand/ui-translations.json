@@ -303,6 +303,7 @@
     "ESS writes / acknowledgements",
     "Edit a copy in VEConfigure",
     "Enabled",
+    "End",
     "Energised",
     "Enter a valid Wi-Fi network and password.",
     "Enter the broker user name and password.",
@@ -562,6 +563,7 @@
     "MultiPlus now",
     "MultiPlus-II LED indications",
     "New password",
+    "Next day",
     "No",
     "No LED feedback",
     "No active floor",
@@ -2838,7 +2840,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "Lees metings en laai instellings af. Met ’n GX gekoppel gebruik aflaaie net beskikbare bussiklusse.",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "Lees data en verander die omsetter se gestoorde instellings. ESS-skedules en handbeheer is onderbreek.",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Laat ESS-skedules, netondersteuning, handbeheer en veranderinge aan gestoorde instellings toe.",
-      "{message} Waiting for inverter operations to finish.": "{message} Wag totdat omskakelaarbedrywighede voltooi is."
+      "{message} Waiting for inverter operations to finish.": "{message} Wag totdat omskakelaarbedrywighede voltooi is.",
+      "End": "Einde",
+      "Next day": "Volgende dag"
     },
     "cs": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -4258,7 +4262,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "Čtení měření a stažení nastavení. Při připojeném GX se ke stažení používají pouze volné cykly sběrnice.",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "Čtení dat a změna uložených nastavení střídače. Plány ESS a ruční ovládání jsou pozastaveny.",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Povolit plány ESS, podporu sítě, ruční ovládání a změny uložených nastavení.",
-      "{message} Waiting for inverter operations to finish.": "{message} Čekání na dokončení operací střídače."
+      "{message} Waiting for inverter operations to finish.": "{message} Čekání na dokončení operací střídače.",
+      "End": "Konec",
+      "Next day": "Následující den"
     },
     "da": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -5678,7 +5684,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "Læs målinger og hent indstillinger. Når en GX er tilsluttet, bruges kun ledige buscyklusser til hentningen.",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "Læs data og rediger inverterens gemte indstillinger. ESS-tidsplaner og manuel styring er sat på pause.",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Tillad ESS-tidsplaner, netstøtte, manuel styring og ændringer af gemte indstillinger.",
-      "{message} Waiting for inverter operations to finish.": "{message} Venter på, at inverterhandlinger afsluttes."
+      "{message} Waiting for inverter operations to finish.": "{message} Venter på, at inverterhandlinger afsluttes.",
+      "End": "Slut",
+      "Next day": "Næste dag"
     },
     "de": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" Stroke-dasharray=\"0 100\"/>",
@@ -7098,7 +7106,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "Messwerte lesen und Einstellungen herunterladen. Bei angeschlossenem GX werden dafür nur freie Buszyklen genutzt.",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "Daten lesen und gespeicherte Wechselrichtereinstellungen gezielt ändern. ESS-Zeitpläne und manuelle Steuerung pausieren.",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "ESS-Zeitpläne, Netzunterstützung, manuelle Steuerung und Änderungen an gespeicherten Einstellungen zulassen.",
-      "{message} Waiting for inverter operations to finish.": "{message} Warten, bis Wechselrichtervorgänge abgeschlossen sind."
+      "{message} Waiting for inverter operations to finish.": "{message} Warten, bis Wechselrichtervorgänge abgeschlossen sind.",
+      "End": "Ende",
+      "Next day": "Nächster Tag"
     },
     "es": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" trazo-dasharray=\"0 100\"/>",
@@ -8518,7 +8528,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "Consulte las mediciones y descargue los ajustes. Con un GX conectado, la descarga solo utiliza ciclos libres del bus.",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "Consulte los datos y modifique los ajustes guardados del inversor. Los horarios ESS y los controles manuales están en pausa.",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Permita los horarios ESS, el apoyo a la red, los controles manuales y los cambios en los ajustes guardados.",
-      "{message} Waiting for inverter operations to finish.": "{message} Esperando a que terminen las operaciones del inversor."
+      "{message} Waiting for inverter operations to finish.": "{message} Esperando a que terminen las operaciones del inversor.",
+      "End": "Fin",
+      "Next day": "Día siguiente"
     },
     "fr": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" Stroke-dasharray=\"0 100\"/>",
@@ -9938,7 +9950,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "Lire les mesures et télécharger les réglages. Si un GX est connecté, le téléchargement utilise uniquement les cycles libres du bus.",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "Lire les données et modifier les réglages enregistrés du convertisseur. Les programmes ESS et les commandes manuelles sont suspendus.",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Autoriser les programmes ESS, le soutien du réseau, les commandes manuelles et la modification des réglages enregistrés.",
-      "{message} Waiting for inverter operations to finish.": "{message} En attente de la fin des opérations de l'onduleur."
+      "{message} Waiting for inverter operations to finish.": "{message} En attente de la fin des opérations de l'onduleur.",
+      "End": "Fin",
+      "Next day": "Jour suivant"
     },
     "it": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" ictus-dasharray=\"0 100\"/>",
@@ -11358,7 +11372,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "Leggi le misure e scarica le impostazioni. Se è collegato un GX, il download usa solo i cicli liberi del bus.",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "Leggi i dati e modifica le impostazioni salvate dell’inverter. Le programmazioni ESS e i comandi manuali sono sospesi.",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Consenti le programmazioni ESS, il supporto alla rete, i comandi manuali e le modifiche alle impostazioni salvate.",
-      "{message} Waiting for inverter operations to finish.": "{message} In attesa del completamento delle operazioni dell'inverter."
+      "{message} Waiting for inverter operations to finish.": "{message} In attesa del completamento delle operazioni dell'inverter.",
+      "End": "Fine",
+      "Next day": "Giorno successivo"
     },
     "ja": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" ストローク-dasharray=\"0 100\"/>",
@@ -12778,7 +12794,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "測定値の読み取りと設定のダウンロードができます。GX 接続時は空いているバスサイクルだけを使ってダウンロードします。",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "データを読み取り、保存されているインバーター設定を変更できます。ESS スケジュールと手動制御は休止します。",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "ESS スケジュール、系統サポート、手動制御、保存された設定の変更を許可します。",
-      "{message} Waiting for inverter operations to finish.": "{message} インバーターの操作が完了するのを待っています。"
+      "{message} Waiting for inverter operations to finish.": "{message} インバーターの操作が完了するのを待っています。",
+      "End": "終了",
+      "Next day": "翌日"
     },
     "nl": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength = \"100\" stroke-dasharray = \"0 100\"/>",
@@ -14198,7 +14216,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "Lees meetwaarden uit en download instellingen. Als een GX is aangesloten, gebruikt de download alleen vrije buscycli.",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "Lees gegevens uit en wijzig opgeslagen omvormerinstellingen. ESS-schema’s en handmatige bediening zijn gepauzeerd.",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Sta ESS-schema’s, netondersteuning, handmatige bediening en wijzigingen aan opgeslagen instellingen toe.",
-      "{message} Waiting for inverter operations to finish.": "{message} Wachten tot omvormerbewerkingen zijn voltooid."
+      "{message} Waiting for inverter operations to finish.": "{message} Wachten tot omvormerbewerkingen zijn voltooid.",
+      "End": "Einde",
+      "Next day": "Volgende dag"
     },
     "pl": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" udar-dasharray=\"0 100\"/>",
@@ -15618,7 +15638,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "Odczyt pomiarów i pobieranie ustawień. Przy podłączonym GX pobieranie wykorzystuje tylko wolne cykle magistrali.",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "Odczyt danych i zmiana zapisanych ustawień falownika. Harmonogramy ESS i sterowanie ręczne są wstrzymane.",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Zezwól na harmonogramy ESS, wspomaganie sieci, sterowanie ręczne i zmianę zapisanych ustawień.",
-      "{message} Waiting for inverter operations to finish.": "{message} Oczekiwanie na zakończenie operacji falownika."
+      "{message} Waiting for inverter operations to finish.": "{message} Oczekiwanie na zakończenie operacji falownika.",
+      "End": "Koniec",
+      "Next day": "Następny dzień"
     },
     "pt": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" acidente vascular cerebral-dasharray=\"0 100\"/>",
@@ -17038,7 +17060,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "Consulte as medições e descarregue as definições. Com um GX ligado, a transferência utiliza apenas ciclos livres do barramento.",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "Consulte os dados e altere as definições guardadas do inversor. Os horários ESS e os comandos manuais ficam suspensos.",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Permita os horários ESS, o apoio à rede, os comandos manuais e alterações às definições guardadas.",
-      "{message} Waiting for inverter operations to finish.": "{message} Aguardando a conclusão das operações do inversor."
+      "{message} Waiting for inverter operations to finish.": "{message} Aguardando a conclusão das operações do inversor.",
+      "End": "Fim",
+      "Next day": "Dia seguinte"
     },
     "ru": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\"stroke-dasharray=\"0 100\"/>",
@@ -18458,7 +18482,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "Просмотр показаний и скачивание настроек. При подключённом GX для скачивания используются только свободные циклы шины.",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "Просмотр данных и изменение сохранённых настроек инвертора. Расписания ESS и ручное управление приостановлены.",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Разрешить расписания ESS, поддержку сети, ручное управление и изменение сохранённых настроек.",
-      "{message} Waiting for inverter operations to finish.": "{message} Ожидание завершения операций инвертора."
+      "{message} Waiting for inverter operations to finish.": "{message} Ожидание завершения операций инвертора.",
+      "End": "Конец",
+      "Next day": "Следующий день"
     },
     "ro": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -19878,7 +19904,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "Citește măsurătorile și descarcă setările. Dacă este conectat un GX, descărcarea folosește doar ciclurile libere ale magistralei.",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "Citește datele și modifică setările salvate ale invertorului. Programele ESS și comenzile manuale sunt suspendate.",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Permite programele ESS, sprijinul pentru rețea, comenzile manuale și modificarea setărilor salvate.",
-      "{message} Waiting for inverter operations to finish.": "{message} Se așteaptă finalizarea operațiunilor invertorului."
+      "{message} Waiting for inverter operations to finish.": "{message} Se așteaptă finalizarea operațiunilor invertorului.",
+      "End": "Sfârșit",
+      "Next day": "Ziua următoare"
     },
     "sv": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -21298,7 +21326,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "Läs mätvärden och hämta inställningar. När en GX är ansluten används endast lediga busscykler för hämtningen.",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "Läs data och ändra växelriktarens sparade inställningar. ESS-scheman och manuell styrning är pausade.",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Tillåt ESS-scheman, nätstöd, manuell styrning och ändringar av sparade inställningar.",
-      "{message} Waiting for inverter operations to finish.": "{message} Väntar på att växelriktaråtgärder ska slutföras."
+      "{message} Waiting for inverter operations to finish.": "{message} Väntar på att växelriktaråtgärder ska slutföras.",
+      "End": "Slut",
+      "Next day": "Nästa dag"
     },
     "th": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dashharray=\"0 100\"/>",
@@ -22718,7 +22748,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "อ่านค่าที่วัดได้และดาวน์โหลดการตั้งค่า เมื่อเชื่อมต่อ GX การดาวน์โหลดจะใช้เฉพาะรอบบัสที่ว่าง",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "อ่านข้อมูลและแก้ไขการตั้งค่าที่บันทึกไว้ในอินเวอร์เตอร์ ตารางเวลา ESS และการควบคุมด้วยตนเองจะหยุดชั่วคราว",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "อนุญาตให้ใช้ตารางเวลา ESS การช่วยจ่ายไฟให้กริด การควบคุมด้วยตนเอง และการเปลี่ยนการตั้งค่าที่บันทึกไว้",
-      "{message} Waiting for inverter operations to finish.": "{message} กำลังรอให้การทำงานของอินเวอร์เตอร์เสร็จสิ้น"
+      "{message} Waiting for inverter operations to finish.": "{message} กำลังรอให้การทำงานของอินเวอร์เตอร์เสร็จสิ้น",
+      "End": "สิ้นสุด",
+      "Next day": "วันถัดไป"
     },
     "tr": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength = \"100\" vuruş-dasharray = \"0 100\"/>",
@@ -24138,7 +24170,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "Ölçümleri okuyun ve ayarları indirin. GX bağlıyken indirme işlemi yalnızca boş veri yolu çevrimlerini kullanır.",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "Verileri okuyun ve invertörün kayıtlı ayarlarını değiştirin. ESS zamanlamaları ve elle kontrol duraklatılır.",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "ESS zamanlamalarına, şebeke desteğine, elle kontrole ve kayıtlı ayar değişikliklerine izin verin.",
-      "{message} Waiting for inverter operations to finish.": "{message} İnvertör işlemlerinin tamamlanması bekleniyor."
+      "{message} Waiting for inverter operations to finish.": "{message} İnvertör işlemlerinin tamamlanması bekleniyor.",
+      "End": "Bitiş",
+      "Next day": "Ertesi gün"
     },
     "uk": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -25558,7 +25592,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "Перегляд показників і завантаження налаштувань. Коли підключено GX, завантаження використовує лише вільні цикли шини.",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "Перегляд даних і зміна збережених налаштувань інвертора. Розклади ESS і ручне керування призупинено.",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Дозволити розклади ESS, підтримку мережі, ручне керування та зміну збережених налаштувань.",
-      "{message} Waiting for inverter operations to finish.": "{message} Очікування завершення операцій інвертора."
+      "{message} Waiting for inverter operations to finish.": "{message} Очікування завершення операцій інвертора.",
+      "End": "Кінець",
+      "Next day": "Наступний день"
     },
     "zh_CN": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "“pathLength =“100”行程dasharray =“0 100”/>",
@@ -26978,7 +27014,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "读取测量值并下载设置。连接 GX 时，下载仅使用空闲的总线周期。",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "读取数据并更改逆变器中保存的设置。ESS 计划和手动控制将暂停。",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "允许执行 ESS 计划、提供电网支持、手动控制以及更改已保存的设置。",
-      "{message} Waiting for inverter operations to finish.": "{message} 等待逆变器操作完成。"
+      "{message} Waiting for inverter operations to finish.": "{message} 等待逆变器操作完成。",
+      "End": "结束",
+      "Next day": "次日"
     },
     "ar": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength = \"100\" السكتة الدماغية-dasharray = \"0 100\"/>",
@@ -28398,7 +28436,9 @@
       "Read measurements and download settings. With a GX connected, downloads use only free bus cycles.": "اقرأ القياسات ونزّل الإعدادات. عند توصيل جهاز GX يستخدم التنزيل دورات الناقل المتاحة فقط.",
       "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.": "اقرأ البيانات وعدّل إعدادات العاكس المحفوظة. تتوقف جداول ESS وأوامر التحكم اليدوي مؤقتًا.",
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "اسمح بجداول ESS ودعم الشبكة والتحكم اليدوي وتغيير الإعدادات المحفوظة.",
-      "{message} Waiting for inverter operations to finish.": "{message} في انتظار اكتمال عمليات العاكس."
+      "{message} Waiting for inverter operations to finish.": "{message} في انتظار اكتمال عمليات العاكس.",
+      "End": "النهاية",
+      "Next day": "اليوم التالي"
     }
   },
   "source": "Venus OS nomenclature from venus-language-terms.json, with project terms and reviewed machine-assisted interface translations."
