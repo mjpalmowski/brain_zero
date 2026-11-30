@@ -87,9 +87,12 @@ PLATFORMIO_BUILD_FLAGS="-DVEBUS_STALL_TEST" PLATFORMIO_BUILD_DIR=.pio/stall-test
 
 ## Setup network, erase and security log
 
-- A product unit is programmed with its own setup network and key (`factory_data.h`). While it has
-  no password it joins only that network: the owner makes a hotspot with the label's name and key,
-  sets the password, then chooses the home network in Settings.
+- A product unit is programmed with its own setup network and key (`factory_data.h`). Until it has
+  a password and a saved home network, it opens that network itself: a WPA2 access point on
+  channel 1, at most three clients, console at `http://192.168.4.1`. The password can be set only
+  there. **System → Connectivity → Wi-Fi** tests a home network while the setup network stays
+  open. Saving it from the home network within 90 seconds closes the setup network; otherwise the
+  unit goes back to it.
 - **Settings → Erase all data** needs the password. It wipes NVS and the core dump, completes after
   a power cut and returns to the setup network.
 - **Settings → Security log** shows the newest 48 security events.
@@ -102,11 +105,13 @@ PLATFORMIO_BUILD_FLAGS="-DVEBUS_STALL_TEST" PLATFORMIO_BUILD_DIR=.pio/stall-test
   100.64/10, is refused.
 - MQTT needs a broker on the local network: a private IP address, a single-label name, or a name
   ending in `.local`, `.lan`, `.home.arpa`, `.internal` or `.fritz.box`.
-- Wi-Fi is station only and limited to 20 MHz channels at 2412–2472 MHz (channels 1–13, EU rules)
-  and 15 dBm conducted, 18.3 dBm EIRP with the module's 3.26 dBi antenna. `WIFI_TX_POWER_QDBM` can
-  lower the power but not raise it, and no build option allows 40 MHz. This stays inside the module's
-  certificate (19.9 dBm EIRP). `src/radio_guard.cpp` applies it at every start of the radio and
-  refuses the start if a limit does not hold. Keep `-Wl,--wrap=esp_wifi_start` in `platformio.ini`.
+- Wi-Fi is a station, plus the setup access point while a product unit is being set up. Both are
+  limited to 20 MHz channels at 2412–2472 MHz (channels 1–13, EU rules) and 15 dBm conducted,
+  18.3 dBm EIRP with the module's 3.26 dBi antenna. `WIFI_TX_POWER_QDBM` can lower the power but not
+  raise it, and no build option allows 40 MHz. This stays inside the module's certificate (19.9 dBm
+  EIRP). `src/radio_guard.cpp` applies it at every start of the radio, checks that the access point
+  is WPA2/CCMP with the unit's own name and key, and refuses the start if a limit does not hold.
+  Keep `-Wl,--wrap=esp_wifi_start` in `platformio.ini`.
   `/api/state` shows `width_mhz` (set) and `link_mhz` (negotiated with the access point).
 - `lib/WebServer` and `lib/mdns_patched` replace vulnerable SDK copies. See the `PATCHES.md` in
   each. Run this after any change to them, to the radio or to the network rules:
