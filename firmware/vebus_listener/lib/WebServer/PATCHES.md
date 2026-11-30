@@ -13,6 +13,8 @@ framework's copy. Changed on 22 November 2026:
 | A non-multipart POST to an upload route dereferenced a null upload | The raw-body path is no longer used |
 | Upload bodies were read before the password check | `onUploadRequest()` is asked first |
 
+On 30 November 2026, client selection was changed to keep up to three idle browser connections while serving the oldest readable client. Waiting sockets expire after the existing first-data timeout and are released when the listener closes. Request parsing and dispatch remain serial.
+
 Not patched because the firmware does not use them: `authenticate()` (GHSA-w887-pg2w-mfj2,
 CVE-2026-42855) and `serveStatic()` (GHSA-vqp8-ppw3-8mc7). `test/security_check.py` fails if either
 appears in the firmware source, and fuzzes the parser.

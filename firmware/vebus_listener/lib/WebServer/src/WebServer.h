@@ -196,8 +196,15 @@ protected:
   HTTPMethod  _currentMethod;
   String      _currentUri;
   uint8_t     _currentVersion;
-  HTTPClientStatus _currentStatus;
-  unsigned long _statusChange;
+  struct WaitingClient {
+    WiFiClient client;
+    unsigned long acceptedAt;
+  };
+  static constexpr size_t MAX_WAITING_CLIENTS = 3;
+  WaitingClient _waiting[MAX_WAITING_CLIENTS];
+  size_t _waitingCount = 0;
+  WiFiClient takeWaiting(size_t index);
+  WiFiClient nextReadableClient();
   boolean     _nullDelay;
 
   RequestHandler*  _currentHandler;

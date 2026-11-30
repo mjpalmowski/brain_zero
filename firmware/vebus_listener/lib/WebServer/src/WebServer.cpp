@@ -45,8 +45,6 @@ WebServer::WebServer(IPAddress addr, int port)
 , _server(addr, port)
 , _currentMethod(HTTP_ANY)
 , _currentVersion(0)
-, _currentStatus(HC_NONE)
-, _statusChange(0)
 , _nullDelay(true)
 , _currentHandler(nullptr)
 , _firstHandler(nullptr)
@@ -69,8 +67,6 @@ WebServer::WebServer(int port)
 , _server(port)
 , _currentMethod(HTTP_ANY)
 , _currentVersion(0)
-, _currentStatus(HC_NONE)
-, _statusChange(0)
 , _nullDelay(true)
 , _currentHandler(nullptr)
 , _firstHandler(nullptr)
@@ -272,78 +268,59 @@ void WebServer::serveStatic(const char* uri, FS& fs, const char* path, const cha
     _addRequestHandler(new StaticRequestHandler(fs, path, uri, cache_header));
 }
 
+WiFiClient WebServer::takeWaiting(size_t index) {
+  WiFiClient client = _waiting[index].client;
+  for (size_t i = index + 1; i < _waitingCount; ++i) {
+    _waiting[i - 1] = _waiting[i];
+  }
+  _waiting[--_waitingCount].client.stop();
+  return client;
+}
+
+WiFiClient WebServer::nextReadableClient() {
+  const unsigned long now = millis();
+  for (size_t i = 0; i < _waitingCount;) {
+    WaitingClient &waiting = _waiting[i];
+    if (waiting.client.available() > 0) return takeWaiting(i);
+    if (now - waiting.acceptedAt >= HTTP_MAX_DATA_WAIT || !waiting.client.connected()) {
+      takeWaiting(i);
+    } else {
+      ++i;
+    }
+  }
+
+  WiFiClient incoming = _server.available();
+  if (incoming.fd() < 0 || incoming.available() > 0) return incoming;
+
+  // A browser may open a socket before choosing which socket will carry its GET.
+  // Keep a few idle connections while continuing to accept and serve readable ones.
+  if (_waitingCount == MAX_WAITING_CLIENTS) takeWaiting(0);
+  WaitingClient &waiting = _waiting[_waitingCount++];
+  waiting.client = incoming;
+  waiting.acceptedAt = now;
+  return WiFiClient();
+}
+
 void WebServer::handleClient() {
-  if (_currentStatus == HC_NONE) {
-    _currentClient = _server.available();
-    if (!_currentClient) {
-      if (_nullDelay) {
-        delay(1);
-      }
-      return;
-    }
-
-    log_v("New client: client.localIP()=%s", _currentClient.localIP().toString().c_str());
-
-    _currentStatus = HC_WAIT_READ;
-    _statusChange = millis();
+  _currentClient = nextReadableClient();
+  if (_currentClient.fd() < 0) {
+    if (_nullDelay) delay(1);
+    return;
   }
 
-  bool keepCurrentClient = false;
-  bool callYield = false;
-
-  if (_currentClient.connected()) {
-    switch (_currentStatus) {
-    case HC_NONE:
-      // No-op to avoid C++ compiler warning
-      break;
-    case HC_WAIT_READ:
-      // Wait for data from client to become available
-      if (_currentClient.available()) {
-        if (_parseRequest(_currentClient)) {
-          // because HTTP_MAX_SEND_WAIT is expressed in milliseconds,
-          // it must be divided by 1000
-          _currentClient.setTimeout(HTTP_MAX_SEND_WAIT / 1000);
-          _contentLength = CONTENT_LENGTH_NOT_SET;
-          _handleRequest();
-
-// Fix for issue with Chrome based browsers: https://github.com/espressif/arduino-esp32/issues/3652
-//           if (_currentClient.connected()) {
-//             _currentStatus = HC_WAIT_CLOSE;
-//             _statusChange = millis();
-//             keepCurrentClient = true;
-//           }
-        }
-      } else { // !_currentClient.available()
-        if (millis() - _statusChange <= HTTP_MAX_DATA_WAIT) {
-          keepCurrentClient = true;
-        }
-        callYield = true;
-      }
-      break;
-    case HC_WAIT_CLOSE:
-      // Wait for client to close the connection
-      if (millis() - _statusChange <= HTTP_MAX_CLOSE_WAIT) {
-        keepCurrentClient = true;
-        callYield = true;
-      }
-    }
+  if (_parseRequest(_currentClient)) {
+    _currentClient.setTimeout(HTTP_MAX_SEND_WAIT / 1000);
+    _contentLength = CONTENT_LENGTH_NOT_SET;
+    _handleRequest();
   }
-
-  if (!keepCurrentClient) {
-    _currentClient = WiFiClient();
-    _currentStatus = HC_NONE;
-    _currentUpload.reset();
-    _currentRaw.reset();
-  }
-
-  if (callYield) {
-    yield();
-  }
+  _currentClient.stop();
+  _currentUpload.reset();
+  _currentRaw.reset();
 }
 
 void WebServer::close() {
   _server.close();
-  _currentStatus = HC_NONE;
+  while (_waitingCount) _waiting[--_waitingCount].client.stop();
   if(!_headerKeysCount)
     collectHeaders(0, 0);
 }
