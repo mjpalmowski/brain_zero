@@ -1,14 +1,5 @@
-// The ESS settings page (/ess) shows settings and a short controller status.
-// Reads and saves settings through /api/ess (web.h).
-#pragma once
-
-#include <pgmspace.h>
-#include "site_nav.h"
-
-static const char ESS_HTML[] PROGMEM = R"HTML(<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ESS settings · brain_zero</title><link rel="icon" type="image/svg+xml" href="/brand/brain-zero-icon.svg"><link rel="stylesheet" href="/brand/brand.css">
-<style>
+// Included in the shared console document as adjacent C++ string literals.
+R"HTML(<style id="ess-style" media="not all">
 :root{--bg:#f5f6f8;--card:#fff;--ink:#1d2430;--muted:#687180;--line:#e2e5ea;--bad:#c62828;--a:#2463eb;--hi:#eef3ff}
 @media (prefers-color-scheme:dark){:root{--bg:#101318;--card:#191e25;--ink:#e6e9ee;--muted:#98a2ae;--line:#29303a;--bad:#f85149;--a:#6ea8fe;--hi:#1c2738}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -44,9 +35,10 @@ tr.active td{background:var(--hi)}td input[type=number]{width:70px}td input[type
 button{padding:7px 16px;border:1px solid var(--line);border-radius:6px;background:var(--card);cursor:pointer}
 button[type=submit]{background:var(--a);border-color:var(--a);color:#fff}
 footer{max-width:900px;margin:auto;padding:0 16px 20px;color:var(--muted);font-size:12px}
-</style></head><body>)HTML"
-BRAIN_ZERO_NAV
-R"HTML(
+
+.schedule-fold{margin:18px 0 8px}.schedule-fold>summary{cursor:pointer;font-weight:600;padding:8px 0}.schedule-fold[open]>summary{margin-bottom:6px}
+</style>
+<section id="ess-view" hidden>
 <header><h1>ESS settings</h1><a href="/diagnostics">Diagnostics</a></header>
 <main>
 <p id="status" role="status">Loading ESS status…</p>
@@ -72,10 +64,10 @@ R"HTML(
 <div class="row ext"><label class="name" for="ext_no_charge">Disable charge</label><input type="checkbox" id="ext_no_charge" name="ext_no_charge"></div>
 <div class="row ext"><label class="name" for="ext_no_feed_in">Disable feed-in and discharge</label><input type="checkbox" id="ext_no_feed_in" name="ext_no_feed_in"></div>
 </div>
-<h2>Scheduled charge levels</h2>
+<details class="schedule-fold"><summary>Scheduled charge levels</summary>
 <div class="card"><div class="wrap"><table id="sched"><thead><tr><th>#</th><th>On</th><th>Day</th><th>Start</th><th>Duration</th><th>Charge to</th><th>Discharge above it</th><th>Grid after target</th></tr></thead><tbody></tbody></table></div>
 <p class="s"><strong>Grid after target</strong> supplies loads from the grid after reaching the target, until the window ends. It takes priority over allowing discharge.</p>
-<p class="s">Schedules apply in the optimized ESS modes. Windows can run past midnight, and the first active row takes priority. A 100% target charges for the full window.</p></div>
+<p class="s">Schedules apply in the optimized ESS modes. Windows can run past midnight, and the first active row takes priority. A 100% target charges for the full window.</p></div></details>
 <h2>Battery voltage protection</h2>
 <div class="card">
 <div class="row"><label class="name" for="voltage_hold_enabled">Use grid power for loads when the battery is low</label><input type="checkbox" id="voltage_hold_enabled" name="voltage_hold_enabled" aria-describedby="hold-help">
@@ -106,6 +98,7 @@ R"HTML(</div>
 </main>
 
 <script>
+(()=>{
 const $=id=>document.getElementById(id),F=$("f"),E=k=>F.elements[k];
 const t=text=>typeof text==="string"?(window.bzText?.(text)??text):text;
 const fmt=(template,values)=>window.bzFormat?.(template,values)??template.replace(/\{(\w+)\}/g,(match,key)=>values[key]??match);
@@ -198,7 +191,7 @@ async function detectTimeZone(status){
     }
 }
 const accessSelect=$("inverter-access"),applyAccess=$("save-access");
-let savedAccess=null;
+let savedAccess=null,needsFill=true,readVersion=0;
 function showAccess(){
     const hints=["Read measurements and download settings. With a GX connected, downloads use only free bus cycles.",
         "Read data and apply stored inverter settings you choose. ESS schedules and manual controls are paused.",
@@ -214,12 +207,14 @@ applyAccess.onclick=async()=>{
         const j=await r.json();if(!r.ok)throw Error(j.error||"Could not save settings.");
         await load(true);$("access-message").textContent=t("Saved");
     }catch(e){$("access-message").textContent=t(e.message)}
-    finally{accessSelect.disabled=false;showAccess()}
+    finally{if(consoleViews.visible("/ess") && savedAccess!==null){accessSelect.disabled=false;showAccess()}}
 };
-async function load(full){
-    const response=await fetch("/api/ess",{cache:"no-store"});
+async function load(full,signal){
+    const version=++readVersion;
+    const response=await fetch("/api/ess",{cache:"no-store",signal:signal??AbortSignal.timeout(4000)});
     if(!response.ok)throw Error("ESS request failed");
     const {settings,status,limits,inverter_access}=await response.json();
+    if(version!==readVersion || signal?.aborted || !consoleViews.visible("/ess"))return settings;
     if (full || savedAccess!==inverter_access) {
         savedAccess=inverter_access;
         accessSelect.value=String(savedAccess);accessSelect.disabled=false;
@@ -234,7 +229,7 @@ async function load(full){
     limitBox("max_feed_in").disabled=limits.grid_w<0 && settings.max_feed_in<0;
     E("voltage_hold_enabled").disabled=!limits.min_cv&&!settings.voltage_hold_cv;
     detectTimeZone(status);
-    if(full)fill(settings);
+    if(full || needsFill){fill(settings);needsFill=false;}
     live(status,settings);
     return settings;
 }
@@ -265,8 +260,18 @@ $("msg").textContent=verified?fmt(saved.run?"Settings saved. ESS is on. {mode}":
 {mode:t(E("mode").selectedOptions[0]?.textContent||"")}):"The controller readback differs from the settings submitted.";
 }catch(err){$("msg").textContent="Could not verify the save. Reload to check the settings."}});
 $("reload").addEventListener("click",()=>load(true).then(()=>$("msg").textContent="reloaded").catch(offline));
-document.addEventListener("DOMContentLoaded",()=>{
-load(true).catch(offline);setInterval(()=>{if(!document.hidden)load(false).catch(offline)},5000);
-},{once:true});
-</script></body></html>
-)HTML";
+function lockEss(){
+    ++readVersion;
+    savedAccess=null;
+    accessSelect.disabled=applyAccess.disabled=$("ess-fields").disabled=true;
+    showStatus("Loading ESS status…");
+}
+consoleViews.register("/ess",5000,entering=>{
+    if(entering){
+        needsFill=true;
+        $("msg").textContent=$("access-message").textContent="";
+    }
+    lockEss();
+},signal=>load(false,signal),()=>{lockEss();offline()});
+})();
+</script></section>)HTML"

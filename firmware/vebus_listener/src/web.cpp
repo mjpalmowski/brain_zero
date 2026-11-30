@@ -27,7 +27,13 @@ const char *listener_mp2_bench_observation();
 #include <stdarg.h>
 #include <time.h>
 
-#include "dashboard.h"
+#include "site_nav.h"
+static const char CONSOLE_HTML[] PROGMEM =
+#include "console_document.inc"
+;
+#if __has_include(<console_gzip.h>)
+#include <console_gzip.h>
+#endif
 #include "compatibility_profile.h"
 #include "console_auth.h"
 #ifdef BRAIN_ZERO_BLE
@@ -47,7 +53,6 @@ const char *listener_mp2_bench_observation();
 #include "esp_wifi.h"
 #include "brand_assets.h"
 #include "esp_timer.h"
-#include "ess_page.h"
 #include "firmware_ota.h"
 #include "firmware_page.h"
 #include "firmware_release_job.h"
@@ -626,9 +631,30 @@ bool settings_from_form(ControlExchange &input, ess::Settings &s, char *why, siz
 
 // ---------------------------------------------------------------- handlers
 
-void handle_root() { server.send_P(200, "text/html", DASHBOARD_HTML); }
+void handle_root() {
+    server.sendHeader("Cache-Control", "no-store");
+#ifdef CONSOLE_HAS_GZIP
+    server.sendHeader("Vary", "Accept-Encoding");
+    String enc = server.header("Accept-Encoding");
+    enc.toLowerCase();
+    // Browser defaults advertise gzip without parameters. Other clients can use identity.
+    for (unsigned start = 0; start < enc.length();) {
+        int comma = enc.indexOf(',', start);
+        unsigned end = comma < 0 ? enc.length() : unsigned(comma);
+        String coding = enc.substring(start, end);
+        coding.trim();
+        if (coding == "gzip") {
+            server.sendHeader("Content-Encoding", "gzip");
+            server.send_P(200, "text/html", reinterpret_cast<const char *>(CONSOLE_GZIP), sizeof(CONSOLE_GZIP));
+            return;
+        }
+        start = end + 1;
+    }
+#endif
+    server.send_P(200, "text/html", CONSOLE_HTML);
+}
 
-void handle_ess_page() { server.send_P(200, "text/html", ESS_HTML); }
+
 
 bool decimal_u32(const char *s, uint32_t &v) {
     if (!s || !*s) return false;
@@ -2303,7 +2329,7 @@ void begin() {
     });
 #endif
     private_route("/api/diagnostics/fault-report/read",HTTP_POST,handle_fault_report_read);
-    private_route("/ess", HTTP_GET, handle_ess_page);
+    private_route("/ess", HTTP_GET, handle_root);
     private_route("/inverter", HTTP_GET, handle_inverter_page);
     private_route("/api/ac-input",HTTP_GET,handle_ac_input_get);
     private_route("/api/pv-disable",HTTP_GET,handle_pv_get);
@@ -2408,7 +2434,7 @@ void begin() {
 #endif
     server.onNotFound([] { server.send(404, "text/plain", "not found"); });
     const char *headers[] = {OTA_TOKEN, OTA_SIZE, "Host", "Origin", "Content-Type", "Cookie", "Sec-Fetch-Site",
-                             "MCP-Protocol-Version", "Mcp-Method", "Mcp-Name"};
+                             "MCP-Protocol-Version", "Mcp-Method", "Mcp-Name", "Accept-Encoding"};
     server.collectHeaders(headers, sizeof headers / sizeof headers[0]);
     server.onUploadRequest([] { return console_allowed(false, false); });  // before the body is read
     start_station();

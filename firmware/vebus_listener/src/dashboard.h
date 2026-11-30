@@ -1,19 +1,10 @@
-// The dashboard polls /api/state once a second. Its ESS card starts and stops
-// ESS from this ESP32 (POST /api/ess, run=1 or 0) and links to the ESS settings page (web.h).
-#pragma once
-
-#include <pgmspace.h>
-#include "site_nav.h"
-
-static const char DASHBOARD_HTML[] PROGMEM = R"HTML(<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>brain_zero</title><link rel="icon" type="image/svg+xml" href="/brand/brain-zero-icon.svg"><link rel="stylesheet" href="/brand/brand.css">
-<style>
+// Included in the shared console document as adjacent C++ string literals.
+R"HTML(<style id="overview-style" media="not all">
 :root{--bg:#f5f6f8;--card:#fff;--ink:#1d2430;--muted:#687180;--line:#e2e5ea;--good:#1a7f37;--warn:#a65f00;--bad:#c62828;--a:#2463eb;--b:#d9480f;--c:#0e9f6e}
 @media (prefers-color-scheme:dark){:root{--bg:#101318;--card:#191e25;--ink:#e6e9ee;--muted:#98a2ae;--line:#29303a;--good:#3fb950;--warn:#d29922;--bad:#f85149;--a:#6ea8fe;--b:#ff922b;--c:#38d9a9}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 header{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;padding:14px 16px 0;max-width:1100px;margin:auto}
-h1{font-size:18px;margin:0}#status{color:var(--muted);font-size:13px}header a{color:var(--a);font-size:14px}
+h1{font-size:18px;margin:0}#overview-status{color:var(--muted);font-size:13px}header a{color:var(--a);font-size:14px}
 main{padding:4px 16px 24px;max-width:1100px;margin:auto}
 h2{font-size:12px;margin:18px 0 8px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.05em}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
@@ -50,10 +41,11 @@ footer{max-width:1100px;margin:auto;padding:0 16px 20px;color:var(--muted);font-
 .history-condition{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}.warning-history time{display:block;font-variant-numeric:tabular-nums}
 @media(max-width:600px){.warning-history li{grid-template-columns:1fr 1fr}.history-condition{grid-column:1/-1}}
 .overview-fold{margin-top:12px}.overview-fold>summary{cursor:pointer;font-weight:600;padding-block:6px}.overview-fold[open]>summary{margin-bottom:8px}
-</style></head><body>)HTML"
-BRAIN_ZERO_NAV
-R"HTML(
-<header><h1 id="inverter-name">Inverter</h1><span id="status">connecting…</span></header>
+
+.awaiting-data .v{opacity:.35}
+</style>
+<section id="overview-view" hidden>
+<header><h1 id="inverter-name">Inverter</h1><span id="overview-status">connecting…</span></header>
 <main>
 <section aria-labelledby="warning-heading">
 <div class="warning-head"><h2 id="warning-heading">Inverter warnings</h2><a href="/diagnostics">View diagnostics</a></div>
@@ -78,7 +70,7 @@ R"HTML(
 <section aria-labelledby="battery-heading"><h2 id="battery-heading">Battery</h2><div class="grid" id="battery-gauges"></div></section>
 <h2>ESS control</h2>
 <div class="card"><div class="k">Grid setpoint</div><div class="v" id="ctl">–</div><div class="s" id="ctl-s"></div><div class="s" id="ctl-why"></div>
-<details class="overview-fold"><summary>ESS settings</summary><div class="ctl"><button type="button" id="ess-run">Start ESS</button><button type="button" id="ess-stop">Stop ESS</button><a href="/ess">ESS settings</a></div>
+<details class="overview-fold"><summary>ESS settings</summary><div class="ctl"><button type="button" id="ess-run" disabled>Start ESS</button><button type="button" id="ess-stop" disabled>Stop ESS</button><a href="/ess">ESS settings</a></div>
 <div class="s" id="ctl-msg">ESS pauses while another VE.Bus controller is active.</div></details></div>
 <details class="card overview-fold"><summary>AC readings</summary><div class="grid" id="ac-gauges"></div></details>
 <h2>Inverter</h2>
@@ -90,6 +82,7 @@ R"HTML(
 </main>
 <footer>Grey values are stale.</footer>
 <script>
+(()=>{
 const STATES={0:"Down",1:"Startup",2:"Off",3:"Slave",4:"Invert full",5:"Invert half",6:"Invert AES",7:"Power assist",8:"Bypass",9:"Charge"};
 const MODES={4:"Off",5:"Charger only",6:"Inverter only",7:"On"};
 const $=id=>document.getElementById(id);
@@ -312,7 +305,7 @@ $("mode-s").textContent=mode?format("Operating mode · {mode}",{mode:tr(mode)}):
 put("limit",num(val(s.limit_a),1,"A"),age(s.limit_a)>5);
 $("limit-s").textContent=val(s.limit_max_a)==null?"":format("maximum {amps} A",{amps:decimal(val(s.limit_max_a),1)});
 renderCtl(s);
-$("status").textContent=connected?"Connected":"Inverter data unavailable";
+$("overview-status").textContent=connected?"Connected":"Inverter data unavailable";
 }
 const CTL={testing:"Waiting for a test to finish",paused:"Another controller is active",
 "backing off":"Waiting to reconnect",polling:"Reading inverter data",checking:"Checking ESS configuration"};
@@ -336,24 +329,26 @@ try{const r=await fetch("/api/ess",{method:"POST",headers:{"Content-Type":"appli
 catch(e){$("ctl-msg").textContent="no answer from the listener"}}
 $("ess-run").addEventListener("click",()=>post("run=1"));
 $("ess-stop").addEventListener("click",()=>post("run=0"));
-let timer, polling=false;
-async function tick(){
-clearTimeout(timer);
-if(document.hidden||polling)return;
-polling=true;
-try{
-const r=await fetch("/api/state?view=overview",{cache:"no-store",signal:AbortSignal.timeout(4000)});
-if(!r.ok)throw Error("State HTTP "+r.status);
-render(await r.json());
-}catch(e){
-renderWarnings(null);
-renderInverterName(null);
-$("status").textContent="Controller unreachable";
-for(const value of document.querySelectorAll("main .v:not(.gauge-reading)"))value.parentElement.classList.add("stale");
-for(const {card,note} of gauges){card.classList.add("stale");note.textContent="Controller unavailable";}
-}finally{polling=false;if(!document.hidden)timer=setTimeout(tick,1000)}
+function unavailable(){
+    lockOverview();
+    renderWarnings(null);
+    $("overview-status").textContent="Controller unreachable";
+    for(const value of document.querySelectorAll("#overview-view main .v"))value.parentElement.classList.add("stale");
+    for(const {card,note} of gauges){card.classList.add("stale");note.textContent="Controller unavailable"}
 }
-document.addEventListener("visibilitychange",()=>{if(document.hidden)clearTimeout(timer);else tick()});
-tick();
-</script></body></html>
-)HTML";
+function lockOverview(){
+    $("ess-run").disabled=$("ess-stop").disabled=true;
+    $("overview-status").textContent="connecting…";
+    $("overview-view").classList.add("awaiting-data");
+}
+consoleViews.register("/",1000,lockOverview,async function refreshOverview(signal){
+    const r=await fetch("/api/state?view=overview",{cache:"no-store",signal});
+    if(!r.ok)throw Error("State HTTP "+r.status);
+    const state=await r.json();
+    if(signal.aborted)return;
+    render(state);
+    $("overview-view").classList.remove("awaiting-data");
+    $("ess-run").disabled=$("ess-stop").disabled=false;
+},unavailable);
+})();
+</script></section>)HTML"
