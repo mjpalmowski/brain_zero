@@ -27,7 +27,7 @@ const char *listener_mp2_bench_observation();
 #include <stdarg.h>
 #include <time.h>
 
-#include "site_nav.h"
+#include "device_page.h"
 static const char CONSOLE_HTML[] PROGMEM =
 #include "console_document.inc"
 ;
@@ -40,7 +40,6 @@ static const char CONSOLE_HTML[] PROGMEM =
 #include "crash_dump.h"
 #endif
 #include "controller_time.h"
-#include "device_page.h"
 #include "device_settings.h"
 #include "diagnostics.h"
 #ifdef BRAIN_ZERO_BLE
@@ -68,8 +67,7 @@ static const char CONSOLE_HTML[] PROGMEM =
 #include "battery_mqtt.h"
 #endif
 #include "multi_page.h"
-#include "inverter_page.h"
-#include "charger_page.h"
+#include "operating_assets.h"
 #include "requester.h"
 #include "rvsc.h"
 #include "vebus_state.h"
@@ -632,6 +630,7 @@ bool settings_from_form(ControlExchange &input, ess::Settings &s, char *why, siz
 // ---------------------------------------------------------------- handlers
 
 void handle_root() {
+    server.sendHeader("X-Frame-Options", "DENY");
     server.sendHeader("Cache-Control", "no-store");
 #ifdef CONSOLE_HAS_GZIP
     server.sendHeader("Vary", "Accept-Encoding");
@@ -667,7 +666,6 @@ bool decimal_u32(const char *s, uint32_t &v) {
     return true;
 }
 
-void handle_inverter_page() { server.send_P(200, "text/html", INVERTER_HTML); }
 
 void handle_inverter_get(ControlExchange &io) {
     listener_ess(view);
@@ -2246,19 +2244,10 @@ void begin() {
     server.on("/setup", HTTP_POST, handle_setup);
     server.on("/api/onboarding", HTTP_GET, handle_onboarding_identity);
     server.on("/logout", HTTP_POST, handle_logout);
-    auto system_page = [] {
-        server.sendHeader("Cache-Control", "no-store");
-        server.sendHeader("X-Frame-Options", "DENY");
-        server.send_P(200, "text/html", DEVICE_HTML);
-    };
-    private_route("/system", HTTP_GET, system_page);
-    private_route("/settings", HTTP_GET, system_page);
-    private_route("/user-admin", HTTP_GET, [] {
-        server.sendHeader("Cache-Control", "no-store");
-        server.sendHeader("X-Frame-Options", "DENY");
-        server.send_P(200, "text/html", ADMIN_HTML);
-    });
-    private_route("/charger", HTTP_GET, [] { server.send_P(200, "text/html", CHARGER_HTML); });
+    private_route("/system", HTTP_GET, handle_root);
+    private_route("/settings", HTTP_GET, handle_root);
+    private_route("/user-admin", HTTP_GET, handle_root);
+    private_route("/charger", HTTP_GET, handle_root);
     private_route("/api/device", HTTP_GET, handle_device);
     private_route("/api/device/inverter-access", HTTP_POST, [] {
         const String value = server.arg("access");
@@ -2330,7 +2319,7 @@ void begin() {
 #endif
     private_route("/api/diagnostics/fault-report/read",HTTP_POST,handle_fault_report_read);
     private_route("/ess", HTTP_GET, handle_root);
-    private_route("/inverter", HTTP_GET, handle_inverter_page);
+    private_route("/inverter", HTTP_GET, handle_root);
     private_route("/api/ac-input",HTTP_GET,handle_ac_input_get);
     private_route("/api/pv-disable",HTTP_GET,handle_pv_get);
     private_route("/firmware", HTTP_GET, [] {

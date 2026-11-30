@@ -12,14 +12,20 @@ toolchain = Path(env.PioPlatform().get_package_dir("toolchain-xtensa-esp32s3")) 
 prefix = str(toolchain / "xtensa-esp32s3-elf-")
 flags = env.ParseFlags(env.GetProjectOption("build_flags"))["CPPDEFINES"]
 defines = ["-D" + (item if isinstance(item, str) else "=".join(map(str, item))) for item in flags]
-source = b'''#include "site_nav.h"
+framework = Path(env.PioPlatform().get_package_dir("framework-arduinoespressif32"))
+source = b'''#ifdef BRAIN_ZERO_BLE
+#include "language_assets_ble.h"
+#else
+#include "language_assets.h"
+#endif
+#include "site_nav.h"
 extern const char html[] __attribute__((section(".console"))) =
 #include "console_document.inc"
 ;
 '''
 obj = out / "console.o"
 raw = out / "console.html"
-subprocess.run([prefix+"g++", "-x", "c++", "-c", "-", "-o", str(obj), "-I", str(src), *defines],
+subprocess.run([prefix+"g++", "-Os", "-x", "c++", "-c", "-", "-o", str(obj), "-I", str(src), "-I", str(framework/"cores"/"esp32"), *defines],
                input=source, check=True)
 subprocess.run([prefix+"objcopy", "-O", "binary", "-j", ".console", str(obj), str(raw)], check=True)
 html = raw.read_bytes()

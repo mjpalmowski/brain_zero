@@ -1,11 +1,4 @@
-#pragma once
-#include <pgmspace.h>
-#include "site_nav.h"
-static const char CHARGER_HTML[] PROGMEM = R"HTML(<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Charger · brain_zero</title><link rel="icon" type="image/svg+xml" href="/brand/brain-zero-icon.svg"><link rel="stylesheet" href="/brand/brand.css"><link rel="stylesheet" href="/ui/operating.css"></head><body>)HTML"
-BRAIN_ZERO_NAV
-R"HTML(
+R"HTML(<template id="charger-template">
 <header><h1>Charger</h1></header>
 <main><p id="availability" class="muted" role="status">Connecting…</p>
 <section><form id="charge-power-form" data-setting="max_charge"><h2><label for="charge-power">Maximum battery charging power (W)</label></h2>
@@ -26,7 +19,13 @@ R"HTML(
 <hr style="border:0;border-top:1px solid var(--line);margin:24px 0"><details><summary>Equalization</summary>
 <div class="row"><button id="equalize" type="button">Start equalization</button><button id="stop_equalize_absorption" type="button">Interrupt → absorption</button><button id="stop_equalize_float" type="button">Interrupt → float</button></div>
 <p class="muted">Equalization is available when the charger is ready and outside bulk. Use it only when the battery manufacturer permits equalization. In an ESS system, solar chargers can add excessive current at the raised voltage.</p><p id="equalize-feedback" role="status" aria-live="polite" hidden></p></details></section>
-</main><script src="/ui/operating.js"></script><script>
+</main></template>
+<script>
+consoleViews.page("/charger","Charger","operating",1000,function(scope,fetch,lifetime){
+)HTML"
+#include "operating_controls.inc"
+R"HTML(
+
 const voltageKeys=['absorption_voltage','float_voltage'];let chargerState,chargerTarget='',chargerBase=null,chargerDirty=false,chargerSending=false,chargerAwaiting=false,chargerPolling=false,chargerFeedbackUntil=0;
 const chargerNames={absorption_voltage:'Absorption voltage',float_voltage:'Float voltage'};
 function showPowerRange(j){
@@ -76,7 +75,7 @@ $('read-'+p.key).textContent=p.value===null?'Unknown':fmt(p.verified?'{value} {u
 if(p.supported){$(p.key).min=p.minimum;$(p.key).max=p.maximum;$(p.key).step=p.step;$('range-'+p.key).textContent=fmt('{minimum}–{maximum} {unit}',{minimum:p.minimum,maximum:p.maximum,unit:'V'})}else $('range-'+p.key).textContent='Range unavailable';$(p.key).disabled=chargerSending||active||!j.available||!valid}
 $('charger-save').disabled=busy||chargerSending||active||!j.available||!valid||!chargerBase;$('charger-read').disabled=busy||chargerSending||active;
 $('charger-availability').textContent=t(j.reason);if(Date.now()>chargerFeedbackUntil){$('charger-feedback').textContent=j.saving&&j.changes?fmt('{message} ({confirmed}/{total} changes read back)',{message:t(j.message),confirmed:j.confirmed,total:j.changes}):t(j.message);$('charger-feedback').className=j.state==='failed'?'error':''}}
-async function pollCharger(){if(chargerPolling)return;chargerPolling=true;try{const r=await fetch('/api/charger',{cache:'no-store'});if(!r.ok)throw Error('Charger settings unavailable');chargerDisplay(await r.json())}catch(e){showPowerRange(null);$('charger-availability').textContent=e.message;$('charger-save').disabled=true;$('charger-read').disabled=true;for(const k of voltageKeys)$(k).disabled=true}finally{chargerPolling=false}}
+async function pollCharger(signal){if(chargerPolling)return false;chargerPolling=true;try{const r=await fetch('/api/charger',{cache:'no-store',signal});if(!r.ok)throw Error('Charger settings unavailable');const data=await r.json();if(signal?.aborted)return false;chargerDisplay(data);return true}catch(e){showPowerRange(null);$('charger-availability').textContent=e.message;$('charger-save').disabled=true;$('charger-read').disabled=true;for(const k of voltageKeys)$(k).disabled=true}finally{chargerPolling=false}}
 async function postCharger(path,body){chargerSending=true;$('charger-save').disabled=$('charger-read').disabled=true;try{const r=await fetch(path,{method:'POST',body});const j=await r.json();$('charger-feedback').textContent=j.message||j.error;$('charger-feedback').className=r.ok?'':'error';chargerFeedbackUntil=Date.now()+1500;if(r.ok)chargerAwaiting=true}catch(e){$('charger-feedback').textContent='Connection lost; read from inverter before retrying';chargerFeedbackUntil=Date.now()+5000}finally{chargerSending=false;await pollCharger()}}
 for(const k of voltageKeys)$(k).addEventListener('input',()=>chargerDirty=true);
 $('charger-form').onsubmit=e=>{e.preventDefault();if(!chargerState?.available||!chargerBase)return;const a=Number($('absorption_voltage').value),f=Number($('float_voltage').value);if(f>a){$('charger-feedback').textContent='Float voltage must not exceed absorption voltage';chargerFeedbackUntil=Date.now()+4000;return}
@@ -95,16 +94,21 @@ for(const k of ['stop_equalize_absorption','stop_equalize_float'])$(k).disabled=
 }
 const confirmations={equalize:'Start equalization? This raises battery charging voltage. Continue only if the battery permits it. Solar chargers in an ESS system can add excessive current.'};
 for(const k of ['equalize','stop_equalize_absorption','stop_equalize_float'])$(k).onclick=()=>{if(confirmations[k]&&!confirm(t(confirmations[k])))return;command(k,'PRESS','equalize-feedback')};
-document.addEventListener('DOMContentLoaded',()=>{
-    const panel=$('charger-panel');let due=0;
-    function pollSettings(){
-        if(!document.hidden && (Date.now()>=due || chargerAwaiting || (panel.open && ['reading','writing','verifying'].includes(chargerState?.state)))){
-            due=Date.now()+15000;pollCharger();
-        }
-    }
-    panel.addEventListener('toggle',()=>{if(panel.open){due=0;pollSettings()}});
-    document.addEventListener('visibilitychange',()=>{due=0});
-    startPolling(pollSettings);
-},{once:true});
 
-</script></body></html>)HTML";
+let due=0,limitsLoaded=false;
+const panel=$('charger-panel');
+panel.addEventListener('toggle',()=>{if(panel.open)due=0});
+return {lock(){due=0;limitsLoaded=false},async read(signal){
+    const needsCharger=Date.now()>=due || chargerAwaiting ||
+        (panel.open && ['reading','writing','verifying'].includes(chargerState?.state));
+    const [ok,settings]=await Promise.all([busy?false:refresh(signal),needsCharger?pollCharger(signal):true,
+        limitsLoaded?undefined:loadEssLimits(signal)]);
+    if(!ok || !settings)throw Error('Charger settings unavailable');
+    if(!signal.aborted){
+        limitsLoaded=true;
+        if(needsCharger)due=Date.now()+15000;
+    }
+}};
+
+});
+</script>)HTML"

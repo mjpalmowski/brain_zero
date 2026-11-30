@@ -398,12 +398,18 @@ void configured(std::string cookie) {
     const auto system = get("/system", cookie);
     const auto charger = get("/charger", cookie);
     const auto inverter = get("/inverter", cookie);
-    check(contains(admin.body, "id=\"password\"") && !contains(system.body, "id=\"password\""),
-          "owner password controls live in User Admin");
+    const auto template_contains = [&](const char *id, const char *marker) {
+        const size_t start = system.body.find(std::string("<template id=\"") + id + "-template\">");
+        if (start == std::string::npos) return false;
+        const size_t end = system.body.find("</template>", start);
+        return end != std::string::npos && system.body.find(marker, start) < end;
+    };
     check(contains(system.body, "id=\"wifi\"") && system.body == get("/settings", cookie).body,
-          "old Settings bookmarks open the System tab");
-    check(contains(charger.body, "id=\"charger-form\"") && !contains(inverter.body, "id=\"charger-form\""),
-          "charger settings have their own tab");
+          "old Settings bookmarks open the shared console");
+    check(admin.body == system.body && template_contains("user-admin", "id=\"password\"") &&
+          !template_contains("system", "id=\"password\""), "password controls mount only in User Admin");
+    check(charger.body == inverter.body && template_contains("charger", "id=\"charger-form\"") &&
+          !template_contains("inverter", "id=\"charger-form\""), "charger settings mount only in Charger");
     Result r = get("/api/ess", cookie);
     check(r.ran || r.code == 200, "a session reaches the control API");
     r = get("/api/device", cookie);
