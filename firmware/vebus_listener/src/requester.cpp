@@ -726,6 +726,12 @@ const char *Requester::ess_layout_reply(const uint8_t *p, size_t k) {
             (write_profile_ && (p[5] != write_profile_->model ||
                                 (!write_profile_->other_runtime && (p[13] & 0x0F)))))
             return "ESS requires a recognized standalone VE.Bus unit layout";
+        // A qualified standalone unit explicitly reports F0 when all Assistants
+        // are disabled. Its old program can remain in RAM after the reset.
+        if (write_profile_ && p[13] == 0xF0) {
+            ess_absent_ = true;
+            return nullptr;
+        }
         if (write_profile_ && (write_profile_->version_bytes == sizeof VERSION_2628459 ||
                                write_profile_->settings == FileWrites::Charger || write_profile_->settings == FileWrites::Expanded) && (p[13] >> 4) != 0x0E)
             return "ESS requires active Assistants on this inverter";
@@ -1852,7 +1858,12 @@ bool Requester::control_job(int64_t now, Kind *kind) {
     acinput::Wire::Job acjob=ac_input_.job(now);
     if (acjob == acinput::Wire::WRITE && !runtime_ready) acjob = acinput::Wire::NONE;
     if (acjob == acinput::Wire::VERSION && now < next_firmware_probe_) acjob = acinput::Wire::NONE;
-    auto pvjob=pv_.job(now,runtime_ready && pv_.enabled,ess_setpoint_ram() != 0);
+    // RAM for the PV-disable flag belongs to ESS. An absent Assistant cannot
+    // supply that readback. Keep the interlock for any unresolved PV override.
+    const bool pv_override = pv_.wanted || pv_.enable_attempted || pv_.sent_value == 1 ||
+                             (pv_.raw >= 0 && (pv_.raw & pvdisable::MASK));
+    const bool pv_capable = runtime_ready && pv_.enabled && (!ess_absent_ || pv_override);
+    auto pvjob = pv_.job(now, pv_capable, ess_setpoint_ram() != 0);
     if (!runtime_allowed()) {
         acjob = ac_input_.supported && now >= ac_input_.next_status ? acinput::Wire::STATUS : acinput::Wire::NONE;
         pvjob = pvdisable::Wire::NONE;

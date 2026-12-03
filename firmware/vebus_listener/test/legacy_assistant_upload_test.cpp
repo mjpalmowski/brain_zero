@@ -814,6 +814,9 @@ static void restore_retained_program(bool modern, bool corrupt, bool ignore_flag
     upload::Uploader uploader;
     int index = 0;
     const int64_t t0 = 1000000;
+    // The live ESS policy enables PV monitoring on every control pass, even
+    // while the inverter explicitly reports that all Assistants are disabled.
+    requester.pv_target(false, t0);
     settle(requester, multi, t0, index);
     const char *why = nullptr;
     CHECK(uploader.load(target.data(), target.size(), "restore.rvsc", error, sizeof error));
