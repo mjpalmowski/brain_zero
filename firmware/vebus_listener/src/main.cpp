@@ -1711,6 +1711,23 @@ void listener_settings(vebus::Requester::SettingsRead &out, web::InverterSetupVi
     xSemaphoreGive(state_lock);
 }
 
+// Encode directly from the verified read. A loaded upload can leave too little
+// contiguous heap for a second SettingsRead. The HTTP send happens after unlock.
+size_t listener_build_settings_file(uint8_t *data, size_t capacity, char *serial, size_t serial_size,
+                                    const char **why) {
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    const auto &read = requester.settings();
+    size_t bytes = 0;
+    if (rvsc::ready(read, why)) {
+        const time_t now = time(nullptr);
+        const uint32_t saved = now > 1767225600 ? uint32_t(now - (esp_timer_get_time() - read.finished) / 1000000) : 0;
+        bytes = rvsc::build(read, saved, data, capacity);
+        snprintf(serial, serial_size, "%s", read.serial);
+    }
+    xSemaphoreGive(state_lock);
+    return bytes;
+}
+
 // Writing a settings file (upload.h), from the Multi settings page. A file loaded is parsed; unless the
 // Multi was read in the last 5 minutes a read starts, so the page can show what the file would change.
 bool listener_upload_load(const uint8_t *data, size_t n, const char *name, char *why, size_t cap) {

@@ -10,6 +10,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <memory>
 
 #include "requester.h"
 #include "rvsc.h"
@@ -47,7 +48,7 @@ class Uploader {
 
     rvsc::File file_;
     rvsc::Check check_;
-    rvsc::Check comparison_;
+    std::unique_ptr<rvsc::Check> comparison_;  // separate from the job so a fragmented heap can hold both
     State state_ = EMPTY;
     bool access_only_ = false;
     char name_[48] = "";

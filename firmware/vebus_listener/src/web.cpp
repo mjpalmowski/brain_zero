@@ -123,6 +123,8 @@ bool listener_time_zone_set(const controller_time::Zone *zone, bool manual, bool
 void listener_mqtt(ha::Settings &out);           // main.cpp: the MQTT settings
 bool listener_settings_read(bool inspection);
 void listener_settings(vebus::Requester::SettingsRead &out, web::InverterSetupView *setup);
+size_t listener_build_settings_file(uint8_t *data, size_t capacity, char *serial, size_t serial_size,
+                                    const char **why);
 // main.cpp: writing a settings file to the Multi (upload.h)
 bool listener_upload_load(const uint8_t *data, size_t n, const char *name, char *why, size_t cap);
 bool listener_upload_start(char *why, size_t cap, bool access_only);
@@ -1704,27 +1706,22 @@ void handle_settings_get() {
 // VEConfigure download write (rvsc.h), stamped with the time the read ended (0 if NTP had not set
 // the clock).
 void handle_settings_file() {
-    auto snapshot = settings_snapshot();
-    if (!snapshot) return;
-    const auto &r = *snapshot;
-    const char *why = "";
+    char serial[16] = {};
+    const char *why = nullptr;
+    const size_t n = listener_build_settings_file(settings_file, CONTROL_BODY_BYTES, serial, sizeof serial, &why);
     server.sendHeader("Cache-Control", "no-store");
-    if (!rvsc::ready(r, &why)) {
+    if (why && *why) {
         char reply[160];
         snprintf(reply, sizeof reply, "{\"ok\":false,\"error\":\"no file: %s\"}", why);
         server.send(409, "application/json", reply);
         return;
     }
-    time_t now = time(nullptr);
-    uint32_t saved = now > 1767225600 ? (uint32_t)(now - (esp_timer_get_time() - r.finished) / 1000000) : 0;
-    size_t n = rvsc::build(r, saved, settings_file, CONTROL_BODY_BYTES);
     if (n == 0) {
         server.send(500, "application/json", "{\"ok\":false,\"error\":\"the file does not fit\"}");
         return;
     }
     char disposition[80];
-    snprintf(disposition, sizeof disposition, "attachment; filename=\"multi-settings-%s.rvsc\"", r.serial);
-    snapshot.reset();
+    snprintf(disposition, sizeof disposition, "attachment; filename=\"multi-settings-%s.rvsc\"", serial);
     server.sendHeader("Content-Disposition", disposition);
     server.send_P(200, "application/octet-stream", control_body, n);
 }

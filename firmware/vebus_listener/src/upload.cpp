@@ -3,6 +3,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <new>
 
 namespace upload {
 
@@ -29,6 +30,11 @@ bool Uploader::load(const uint8_t *data, size_t n, const char *name, char *why, 
     access_only_ = false;
     message_[0] = 0;
     check_.plan.access.clear();
+    if (!comparison_) comparison_.reset(new (std::nothrow) rvsc::Check);
+    if (!comparison_) {
+        snprintf(why, cap, "Not enough memory for the settings comparison");
+        return false;
+    }
     if (!rvsc::parse(data, n, file_, why, cap)) { file_.credentials.clear(); return false; }
     snprintf(name_, sizeof name_, "%s", name ? name : "");
     bytes_ = n;
@@ -44,14 +50,16 @@ void Uploader::clear() {
     bytes_ = 0;
     file_.credentials.clear();
     check_.plan.access.clear();
-    comparison_.plan.access.clear();
+    comparison_.reset();
     memset(static_cast<void *>(&file_), 0, sizeof file_);
 }
 
 const rvsc::Check &Uploader::preview(const vebus::Requester::SettingsRead &read, int64_t utc) {
-    rvsc::check(file_, read, comparison_, utc);
-    comparison_.plan.access.erase_bytes();
-    return comparison_;
+    // An unloaded object has no in-flight job whose check needs preserving.
+    rvsc::Check &result = comparison_ ? *comparison_ : check_;
+    rvsc::check(file_, read, result, utc);
+    result.plan.access.erase_bytes();
+    return result;
 }
 
 bool Uploader::start(vebus::Requester &r, int64_t now, const char **why, bool access_only) {
