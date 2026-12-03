@@ -416,7 +416,10 @@ void Requester::operation_end(bool ok, const char *message) {
 void Requester::observe(const State &st, int64_t now) {
     if (!operation_.active() || operation_.progress != inverter::Progress::VERIFYING || !st.bus_fresh(now)) return;
     const inverter::Command &c = operation_.command;
-    if (c.action == inverter::Action::MODE && operation_.sends >= 2 && st.actual_mode_t > operation_.sent_at && st.actual_mode == c.value)
+    const bool transfer_verified = operation_.transfer_firmware && runtime_firmware_verified() &&
+                                   inverter_firmware_ == operation_.transfer_firmware && st.actual_mode_t > controls_invalidated_at_;
+    if (c.action == inverter::Action::MODE && (transfer_verified || (!operation_.transfer_firmware && operation_.sends >= 2)) &&
+        st.actual_mode_t > operation_.sent_at && st.actual_mode == c.value)
         operation_end(true, "Operating mode confirmed by the inverter");
     if (c.action == inverter::Action::CURRENT && st.limit_a.t > operation_.sent_at &&
         fabsf(st.limit_a.v * 10 - c.value) < 0.5f)
@@ -587,7 +590,10 @@ void Requester::invalidate_inverter_configuration(const char *message, bool brea
     const bool ignore_transfer = break_frame && runtime_firmware_verified() && ac_input_.wanted && ac_input_.ack &&
         ac_input_.sent_value == 1 && ac_input_.sent_at >= 0 && now_ >= ac_input_.sent_at &&
         now_ - ac_input_.sent_at < 200000 && sync_t0_ >= 0 && now_ >= sync_t0_ && now_ - sync_t0_ < 50000;
-    invalidate_runtime_controls(message, ignore_transfer);
+    const bool mode_transfer = break_frame && operation_.active() && operation_.command.action == inverter::Action::MODE &&
+                               operation_.sends > 0 && now_ >= operation_.sent_at && now_ - operation_.sent_at < 2000000 &&
+                               (runtime_firmware_verified() || operation_.transfer_firmware);
+    invalidate_runtime_controls(message, ignore_transfer, mode_transfer);
     invalidate_charger(message);
     if (settings_.active || settings_.done) {
         settings_.active = false;
@@ -607,7 +613,8 @@ void Requester::invalidate_inverter_configuration(const char *message, bool brea
     write_end(marking || marked ? "Assistant write interrupted; recover the inverter configuration before trying again" : message);
 }
 
-void Requester::invalidate_runtime_controls(const char *message, bool preserve_ignore_ac) {
+void Requester::invalidate_runtime_controls(const char *message, bool preserve_ignore_ac, bool mode_transfer) {
+    if (mode_transfer && !operation_.transfer_firmware) operation_.transfer_firmware = inverter_firmware_;
     clear_pending_echo();
     ess_flags_need_release_ = false;
     if (settings_.inspection && (settings_.active || (settings_.done && !settings_.problem)))
@@ -639,6 +646,9 @@ void Requester::invalidate_runtime_controls(const char *message, bool preserve_i
     if (write_.active && write_.maintenance) {
         // Finish the startup sequence after a reset we already sent.
         if (write_.reset_sends == 0) write_end(message);
+    } else if (mode_transfer) {
+        operation_.progress = inverter::Progress::VERIFYING;
+        snprintf(operation_.message, sizeof operation_.message, "Waiting for operating mode readback after transfer");
     } else if (operation_.active()) {
         operation_end(false, message);
     }
@@ -1927,7 +1937,7 @@ bool Requester::control_job(int64_t now, Kind *kind) {
         if(extra_current_pending_||now>=ctl_next_[EXTRA_CURRENT_SEND]){*kind=EXTRA_CURRENT_SEND;return true;}
         if(external_soc_valid_&&now>=ctl_next_[SOC_SEND]){*kind=SOC_SEND;return true;}
     }
-    if (runtime_ready && operation_.active() && now >= operation_.next_send &&
+    if (runtime_ready && operation_.active() && !operation_.transfer_firmware && now >= operation_.next_send &&
         (operation_.sends == 0 || (operation_.command.action == inverter::Action::MODE && operation_.sends < 2))) {
         *kind = OPERATE;
         return true;
@@ -2605,6 +2615,7 @@ void Requester::finish_control(int64_t t_reply, const uint8_t *p, size_t k, cons
         charger_reply(p, k);
     } else if (kind_ == OPERATE) {
         if (!operation_.active()) return; // cancelled while in flight
+        if (operation_.transfer_firmware) return; // the transfer ended this send; await independent mode readback
         bool delivered = echo_[0] == 'o' || echo_[0] == 'c';
         if (!delivered || (expect_reply_ && (!p || k < 5 || p[2] != 0x94))) {
             operation_end(false, "Inverter command failed or was refused; it will not be retried");

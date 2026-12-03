@@ -361,7 +361,7 @@ class Requester {
     void charger_begin(int64_t now, const charger::Change *change, charger::Profile profile);
     void invalidate_charger(const char *message, bool retry_soon = true);
     void invalidate_inverter_configuration(const char *message, bool break_frame = false);
-    void invalidate_runtime_controls(const char *message, bool preserve_ignore_ac = false);
+    void invalidate_runtime_controls(const char *message, bool preserve_ignore_ac = false, bool mode_transfer = false);
     void clear_pending_echo();
     void observe_firmware(const uint8_t *p, size_t k);
     bool runtime_firmware_verified() const;

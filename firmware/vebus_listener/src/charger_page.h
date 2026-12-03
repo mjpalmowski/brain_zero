@@ -45,7 +45,26 @@ function validatePowerInput(){
 }
 $('charge-power').addEventListener('input',validatePowerInput);
 async function saveChargePower(watts,status){
-    if(watts>=0&&!$('charge-power').hasAttribute('max'))throw Error(t('Range unavailable'));
+    if(watts>=0&&!$('charge-power').hasAttribute('max')){
+        feedback(status,'Reading the inverter before saving');
+        const state=await (await fetch('/api/charger',{cache:'no-store'})).json();
+        if(!['reading','writing','verifying'].includes(state.state)){
+            const started=await fetch('/api/charger/read',{method:'POST'});
+            if(!started.ok){const error=await started.json();throw Error(error.error||'Charger settings unavailable')}
+        }
+        for(let n=0;n<40;n++){
+            await new Promise(resolve=>setTimeout(resolve,500));
+            const reply=await fetch('/api/charger',{cache:'no-store'});
+            if(!reply.ok)throw Error('Charger settings unavailable');
+            const read=await reply.json();
+            if(read.state==='failed')throw Error(read.message);
+            if(!['reading','writing','verifying'].includes(read.state) && read.available && Number.isInteger(read.max_power_w)){
+                showPowerRange(read);break;
+            }
+        }
+        if(!$('charge-power').hasAttribute('max'))throw Error(t('Range unavailable'));
+        if(watts>Number($('charge-power').max))throw Error($('charge-power-range').textContent);
+    }
     const r=await fetch('/api/charger/power',{method:'POST',body:new URLSearchParams({watts})});
     const result=await r.json();
     if(!r.ok||!result.ok)throw Error(result.error);

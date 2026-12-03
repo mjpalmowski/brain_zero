@@ -239,6 +239,54 @@ static void failed_command_not_revived() {
     CHECK(f.r.ctl_stats().failed == before.failed && f.r.ctl_stats().acked == before.acked);
 }
 
+// A mode transfer can interrupt the bus before the second send. Only fresh
+// feedback from the re-identified inverter can finish this command.
+static void mode_transfer_readback() {
+    for (bool matches : {false, true}) {
+        ++cases;
+        Fixture f;
+        vebus::State st;
+        const int64_t start = f.sync + 17000;
+        st.last_multi = st.led_t = st.actual_mode_t = st.inverter_firmware_at = start;
+        st.inverter_firmware = f.r.inverter_firmware();
+        st.ac_input_config = 4;
+        st.actual_mode = 7;
+        inverter::Command command;
+        command.action = inverter::Action::MODE;
+        command.value = 6;
+        char why[160];
+        CHECK(f.r.operate(start, command, st, why, sizeof why));
+        const Frame tx = f.pending();
+        CHECK(tx.bytes[4] == 0x3F);
+        CHECK(f.echo(tx, tx.start + 100));
+        const uint8_t interrupted[] = {0x00, 0xFB, 0x30, 0x4F, 0xFF};
+        const int64_t transfer = tx.end + 1000;
+        f.r.heard(interrupted, sizeof interrupted, transfer);
+        st.actual_mode = 6;
+        st.last_multi = st.led_t = st.actual_mode_t = transfer + 1;
+        f.r.observe(st, transfer + 1);
+        CHECK(f.r.inverter_view(transfer + 1, st).job.progress == inverter::Progress::VERIFYING);
+        const Frame probe = f.pending();
+        CHECK(probe.bytes[6] == 0x05);
+        CHECK(f.echo(probe, probe.start + 100));
+        uint8_t payload[16], raw[64];
+        const size_t len = version_reply(payload, probe.bytes[5]);
+        const size_t n = vebus::build_frame(0x83, 0x83, 0xFE, f.counter++, payload, len, raw, sizeof raw);
+        const int64_t reply = f.sync + 16080;
+        f.r.heard(raw, n, reply);
+        CHECK(f.r.inverter_firmware() == 2623563);
+        st.actual_mode_t = transfer;
+        f.r.observe(st, reply);
+        CHECK(f.r.inverter_view(reply, st).job.progress == inverter::Progress::VERIFYING);
+        st.actual_mode = matches ? 6 : 7;
+        st.last_multi = st.led_t = st.actual_mode_t = reply + 1;
+        f.r.observe(st, reply + 1);
+        const auto job = f.r.inverter_view(reply + 1, st).job;
+        CHECK(job.sends == 1);
+        CHECK(job.progress == (matches ? inverter::Progress::CONFIRMED : inverter::Progress::VERIFYING));
+    }
+}
+
 static void decoder_counts_late_echo_once() {
     ++cases; Fixture f; const Frame tx = f.pending(); vebus::Decoder decoder;
     CHECK(f.echo(tx, tx.start+2000)); decoder.feed(tx.bytes, tx.size, tx.start+2000, true);
@@ -301,6 +349,7 @@ int main() {
     attribution_and_deadlines(); mismatches_and_replays(); only_actual_latest_send();
     attribution_copy_erased(); failed_command_not_revived(); decoder_counts_late_echo_once();
     decoder_backfill_and_foreign_still_work();
+    mode_transfer_readback();
     std::printf("Late exact own-echo ownership: %d scenarios, %d failures.\n", cases, failures);
     return failures ? 1 : 0;
 }

@@ -12,6 +12,7 @@ struct Job {
     Command command;
     Progress progress = Progress::IDLE;
     int sends = 0;
+    uint32_t transfer_firmware = 0; // after a mode-change break, verify only; never send another command
     int64_t started = -1, sent_at = -1, next_send = 0;
     char message[128] = "No command sent";
     bool active() const { return progress == Progress::QUEUED || progress == Progress::SENDING || progress == Progress::VERIFYING; }
