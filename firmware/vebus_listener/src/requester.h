@@ -261,6 +261,7 @@ class Requester {
     enum WriteStep : uint8_t {
         W_AUTHORIZE, W_SETTINGS, W_MARK, W_RECORDS, W_UNMARK, W_RESET, W_RESTART, W_STARTUP, W_DONE
     };
+    static bool valid_stored_program(const uint8_t *image, size_t bytes);
     struct WritePlan {
         SettingsAccess access;                    // RAM only, erased after the job
         int64_t read_started = -1;                // the full live snapshot this plan was checked against
@@ -271,7 +272,7 @@ class Requester {
         uint8_t setting_id[SETTINGS] = {};
         uint16_t setting_value[SETTINGS] = {};
         bool assistants = false;                  // write the records and reset
-        bool disable_assistants = false;          // legacy: write F0 and restart, without programming records
+        bool change_assistant_state = false;      // write the presence flag and restart, preserving all records
         bool retain_assistants = false;           // verify image[] stays unchanged, including scalar-only writes
         uint8_t unit_id[4] = {};
         uint8_t unit_marked[9] = {}, unit_final[9] = {};  // 21 <ID> 04's bytes: flag f0, then the file's
@@ -384,7 +385,7 @@ class Requester {
     void write_advance();
     void write_end(const char *problem);  // done, or failed with `problem`
     bool write_marked() const { return write_.active && !write_.maintenance &&
-        ((plan_.assistants && write_.step > W_MARK) || (plan_.disable_assistants && write_.step >= W_RESET)); }
+        ((plan_.assistants && write_.step > W_MARK) || (plan_.change_assistant_state && write_.step >= W_RESET)); }
     size_t write_payload(Kind kind, uint8_t id, uint8_t *payload) const;
 
     // test runs

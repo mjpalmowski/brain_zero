@@ -396,7 +396,7 @@ bool Requester::operate(int64_t now, const inverter::Command &c, const State &st
     if (c.action == inverter::Action::RESTART || c.action == inverter::Action::REDETECT) {
         // Reuse the captured reset/start-up sequence, without writing settings or assistants.
         plan_.settings = plan_.records = 0;
-        plan_.assistants = plan_.disable_assistants = plan_.retain_assistants = false;
+        plan_.assistants = plan_.change_assistant_state = plan_.retain_assistants = false;
         memset(plan_.unit_id, 0, sizeof plan_.unit_id);
         write_ = WriteJob();
         write_.active = write_.maintenance = true;
@@ -600,7 +600,7 @@ void Requester::invalidate_inverter_configuration(const char *message, bool brea
     const bool marked = write_marked() && write_.step <= W_UNMARK;
     // Only the expected immediate break from our disable-only F0 configuration
     // is tolerated here. Other masters are still handled by the normal bus guard.
-    const bool disabling = plan_.disable_assistants && write_.config_sends && kind_ == UNIT_WRITE &&
+    const bool disabling = plan_.change_assistant_state && (plan_.unit_final[7] >> 4) == 15 && write_.config_sends && kind_ == UNIT_WRITE &&
         (write_.step == W_UNMARK || write_.step == W_RESET) && now_ >= t_start_ && now_ - t_start_ < 200000;
     // Marking the inverter to stop its assistants produces this break.
     if (break_frame && (marking || marked || disabling)) return;
@@ -1330,6 +1330,20 @@ static uint8_t first_chunk(const Requester::WritePlan &p, int r) {
     return p.blank[r] && next_blank ? 0 : Requester::CHUNKS;
 }
 
+// The Assistant trailer has at least three package IDs (start, an Assistant, stop)
+// and a 32-bit little-endian word-sum. An erased bank also sums to zero.
+bool Requester::valid_stored_program(const uint8_t *image, size_t bytes) {
+    if (bytes < RECORD || bytes > MAX_RECORDS * RECORD || bytes % RECORD) return false;
+    for (size_t offset : {6u, 8u, 10u})
+        if (image[bytes-offset] == 0xFF && image[bytes-offset+1] == 0xFF) return false;
+    uint32_t sum = bytes / 4;
+    for (size_t i = 0; i < bytes; i += 4) {
+        sum += uint32_t(image[i]) | (uint32_t(image[i+1]) << 8) |
+               (uint32_t(image[i+2]) << 16) | (uint32_t(image[i+3]) << 24);
+    }
+    return sum == 0;
+}
+
 bool Requester::start_access_test(int64_t now, const SettingsAccess &access, const char **why, int64_t utc) {
     // Build a separate empty plan. No setting, assistant or restart from the loaded file reaches it.
     static WritePlan test;
@@ -1361,18 +1375,18 @@ bool Requester::start_write(int64_t now, const WritePlan &plan, const char **why
                     : s == CtlState::BACKING_OFF ? "backing off after failed requests"
                     : plan.settings < 0 || plan.settings > SETTINGS ? "bad plan"
                     : !plan.assistants && !plan.retain_assistants && plan.records != 0 ? "invalid Assistant record count"
-                    : plan.disable_assistants && !plan.retain_assistants ? "disable-only plan needs its retained memory snapshot"
-                    : plan.assistants && (plan.disable_assistants || plan.retain_assistants) ? "conflicting Assistant operations"
-                    : plan.access_only && (!plan.access.count || plan.settings || plan.assistants || plan.disable_assistants || plan.retain_assistants || plan.restart || plan.records || plan.required_access)
+                    : plan.change_assistant_state && !plan.retain_assistants ? "Assistant presence change needs its retained memory snapshot"
+                    : plan.assistants && (plan.change_assistant_state || plan.retain_assistants) ? "conflicting Assistant operations"
+                    : plan.access_only && (!plan.access.count || plan.settings || plan.assistants || plan.change_assistant_state || plan.retain_assistants || plan.restart || plan.records || plan.required_access)
                         ? "invalid credentials-only plan"
-                    : plan.settings == 0 && !plan.assistants && !plan.disable_assistants && !plan.access_only ? "nothing to write"
+                    : plan.settings == 0 && !plan.assistants && !plan.change_assistant_state && !plan.access_only ? "nothing to write"
                     : plan.assistants && (plan.records < 1 || plan.records > MAX_RECORDS) ? "no assistant records"
                                                                                           : nullptr;
     if (!w && plan.required_access && !plan.access.count) w = "protected settings require embedded authorization";
     if (!w) w = plan.access.problem(utc);
     if (!w) w = settings_write_firmware_gate(now);
     const bool legacy = write_profile_ && write_profile_->version_bytes == sizeof VERSION_2628459;
-    if (!w && plan.retain_assistants && !legacy && write_profile_->settings != FileWrites::Full && write_profile_->settings != FileWrites::Expanded) w = "Assistant disable requires a qualified settings-write profile";
+    if (!w && plan.retain_assistants && !legacy && write_profile_->settings != FileWrites::Full && write_profile_->settings != FileWrites::Expanded) w = "Preserving the Assistant program requires a qualified settings-write profile";
     if (!w) {
         const SettingsRead &r = settings_;
         const bool version_ok = r.version_bytes == write_profile_->version_bytes &&
@@ -1393,7 +1407,7 @@ bool Requester::start_write(int64_t now, const WritePlan &plan, const char **why
              !memcmp(r.unit_id, broadcast, sizeof broadcast)))
             w = "Settings writes require a single standalone MultiPlus-II";
         if (!w && write_profile_->settings == FileWrites::Charger) {
-            if (plan.assistants || plan.disable_assistants || plan.retain_assistants || plan.restart ||
+            if (plan.assistants || plan.change_assistant_state || plan.retain_assistants || plan.restart ||
                 plan.access_only || plan.required_access || plan.access.count)
                 w = "This firmware supports only unprotected charger settings in a settings file";
             for (int i = 0; !w && i < plan.settings; ++i) {
@@ -1437,19 +1451,26 @@ bool Requester::start_write(int64_t now, const WritePlan &plan, const char **why
                 w = "Active Assistant replacement needs a nonempty image";
         }
         if (!w && plan.retain_assistants) {
-            uint8_t final[9]; memcpy(final, r.unit_info + 1, sizeof final);
-            final[7] = uint8_t(0xF0 | (r.unit_info[8] & 0x0F));
-            if (!r.assistants.ended || plan.records < 1 || plan.records > MAX_RECORDS || r.assistants.count != plan.records || (legacy && plan.records != 64) ||
-                (r.unit_info[8] >> 4) < 0x0E || memcmp(plan.unit_final, final, sizeof final) ||
-                memcmp(plan.unit_marked, final, sizeof final) ||
-                plan.disable_assistants != ((r.unit_info[8] >> 4) == 0x0E) ||
-                (plan.disable_assistants && !plan.restart))
-                w = "Assistant disable plan does not match the complete current inverter read";
+            const unsigned target = plan.unit_final[7] >> 4;
+            const unsigned current = r.unit_info[8] >> 4;
+            uint8_t marked[9], final[9];
+            memcpy(marked, r.unit_info + 1, sizeof marked);
+            marked[7] = uint8_t(0xF0 | (r.unit_info[8] & 15));
+            memcpy(final, marked, sizeof final);
+            final[7] = uint8_t((target << 4) | (r.unit_info[8] & 15));
+            if (!r.assistants.ended || plan.records < 1 || plan.records > MAX_RECORDS ||
+                r.assistants.count != plan.records || (legacy && plan.records != 64) ||
+                current < 14 || target < 14 || memcmp(plan.unit_final, final, sizeof final) ||
+                memcmp(plan.unit_marked, marked, sizeof marked) ||
+                plan.change_assistant_state != (target != current) || (plan.change_assistant_state && !plan.restart))
+                w = "Assistant presence change does not match the complete current inverter read";
+            if (!w && target == 14 && (current != 15 || !valid_stored_program(plan.image, plan.records * RECORD)))
+                w = "Restoring Assistants requires an intact stored program on a disabled inverter";
             for (int i = 0; !w && i < plan.records; ++i) {
-                if (r.assistants.len[i] > RECORD) { w = "Assistant disable snapshot has invalid records"; break; }
+                if (r.assistants.len[i] > RECORD) { w = "Assistant program snapshot has invalid records"; break; }
                 for (int k = 0; k < RECORD; ++k) {
                     const uint8_t original = k < r.assistants.len[i] ? r.assistants.data[i][k] : 0xFF;
-                    if (plan.image[i * RECORD + k] != original) w = "Assistant disable must retain every stored program byte";
+                    if (plan.image[i * RECORD + k] != original) w = "Assistant state change must retain every stored program byte";
                 }
             }
         }
@@ -1470,12 +1491,12 @@ bool Requester::start_write(int64_t now, const WritePlan &plan, const char **why
     write_.active = true;
     write_.started = now;
     write_.step = plan_.access.count ? W_AUTHORIZE : plan_.settings ? W_SETTINGS :
-                  plan_.disable_assistants ? W_UNMARK : W_MARK;
+                  plan_.change_assistant_state ? W_UNMARK : W_MARK;
     if (plan_.access.count)
         write_.authorization_deadline = now + (plan_.access.expires() - utc + 1) * 1000000;
     note("# write: %d setting%s%s; no polls or ESS writes meanwhile\n", plan_.settings, plan_.settings == 1 ? "" : "s",
          plan_.assistants ? ", then the assistants and a reset" :
-         plan_.disable_assistants ? ", then disable assistants while retaining their program, and a reset" : "");
+         plan_.change_assistant_state ? ", then change Assistant state while retaining the program, and a reset" : "");
     return true;
 }
 
@@ -1487,7 +1508,7 @@ bool Requester::write_job(int64_t now, Kind *kind) {
         return false;
     }
     if (plan_.retain_assistants && (j.step == W_MARK || j.step == W_RECORDS)) {
-        write_end("disable-only guard stopped Assistant memory programming");
+        write_end("retained-program guard stopped Assistant memory programming");
         return false;
     }
     switch (j.step) {
@@ -1675,7 +1696,7 @@ void Requester::write_advance() {
             return;
         }
         j.index = 0;
-        j.step = plan_.settings ? W_SETTINGS : plan_.disable_assistants ? W_UNMARK : W_MARK;
+        j.step = plan_.settings ? W_SETTINGS : plan_.change_assistant_state ? W_UNMARK : W_MARK;
         note("# write: embedded authorization accepted; applying settings\n");
         return;
     case W_SETTINGS:
@@ -1687,7 +1708,7 @@ void Requester::write_advance() {
             write_end(nullptr);
             return;
         }
-        j.step = plan_.assistants ? W_MARK : plan_.disable_assistants ? W_UNMARK : W_RESET;
+        j.step = plan_.assistants ? W_MARK : plan_.change_assistant_state ? W_UNMARK : W_RESET;
         j.index = 0;
         return;
     case W_MARK:
@@ -1711,7 +1732,7 @@ void Requester::write_advance() {
     case W_UNMARK:
         j.step = W_RESET;
         j.index = 0;
-        if (plan_.disable_assistants) note("# write: assistants disabled, stored program retained; resetting the Multi\n");
+        if (plan_.change_assistant_state) note("# write: Assistant state changed, stored program retained; resetting the Multi\n");
         else note("# write: %d assistant records written, assistant flag on; resetting the Multi\n", j.records_written);
         return;
     case W_RESET:
@@ -1757,7 +1778,7 @@ void Requester::write_end(const char *problem) {
     } else {
         note("# write: done in %.1f s: %d setting%s%s%s%s\n", (j.finished - j.started) / 1e6, j.settings_written,
              j.settings_written == 1 ? "" : "s", plan_.assistants ? ", the assistants and a reset" :
-             plan_.disable_assistants ? ", assistants disabled with stored program retained, and a reset" : plan_.restart ? ", and a reset" : "",
+             plan_.change_assistant_state ? ", Assistant state changed with stored program retained, and a reset" : plan_.restart ? ", and a reset" : "",
              j.startup[0] ? "; " : "", j.startup);
     }
 }

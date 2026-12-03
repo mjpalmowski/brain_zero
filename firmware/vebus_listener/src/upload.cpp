@@ -101,7 +101,7 @@ void Uploader::step(vebus::Requester &r, int64_t now, int64_t utc) {
             else state_ = WRITING;
             return;
         }
-        if (p.settings == 0 && !p.assistants && !p.disable_assistants) {
+        if (p.settings == 0 && !p.assistants && !p.change_assistant_state) {
             finish(DONE, p.retain_assistants ? "nothing written: assistants are already disabled; stored program retained" :
                                             "nothing written: the Multi already holds this file");
             return;
@@ -144,7 +144,7 @@ void Uploader::step(vebus::Requester &r, int64_t now, int64_t utc) {
             const char *why = nullptr;
             if (!rvsc::ready(read, &why) || p.records < 1 || p.records > vebus::Requester::MAX_RECORDS || read.assistants.count != p.records ||
                 memcmp(read.unit_info + 1, p.unit_final, sizeof p.unit_final)) {
-                finish(FAILED, "written, but the disabled Assistant state or full program readback was not confirmed");
+                finish(FAILED, "written, but the requested Assistant state or full program readback was not confirmed");
                 return;
             }
             for (int i = 0; i < p.records; ++i) for (int k = 0; k < vebus::Requester::RECORD; ++k) {
@@ -159,14 +159,15 @@ void Uploader::step(vebus::Requester &r, int64_t now, int64_t utc) {
         const rvsc::Check &after = preview(read, utc);
         if (!after.ok) {
             finish(FAILED, "written, but the read afterwards does not match the file: %s", after.why);
-        } else if (after.plan.settings || after.plan.assistants || after.plan.disable_assistants) {
+        } else if (after.plan.settings || after.plan.assistants || after.plan.change_assistant_state) {
             finish(FAILED, "written, but the Multi still differs from the file: %d setting%s%s", after.plan.settings,
-                   after.plan.settings == 1 ? "" : "s", (after.plan.assistants || after.plan.disable_assistants) ? " and the assistants" : "");
+                   after.plan.settings == 1 ? "" : "s", (after.plan.assistants || after.plan.change_assistant_state) ? " and the assistants" : "");
         } else {
             const vebus::Requester::WriteJob &j = r.write_job();
             finish(DONE, "written and read back: %d setting%s%s, in %.0f s%s%s", p.settings, p.settings == 1 ? "" : "s",
                    p.assistants ? ", the assistants and a reset" :
-                   p.disable_assistants ? ", assistants disabled with stored program retained, and a reset" :
+                   p.change_assistant_state ? (check_.adds_assistants ? ", stored assistants enabled, and a reset" :
+                                                        ", assistants disabled with stored program retained, and a reset") :
                    p.restart ? ", and a reset" : p.retain_assistants ? "; stored Assistant program retained" : "", (now - started_) / 1e6, j.startup[0] ? "; " : "",
                    j.startup);
         }

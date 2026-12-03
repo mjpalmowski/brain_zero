@@ -448,7 +448,7 @@ bool check(const File &f, const Read &r, Check &out, int64_t utc) {
     p.restart = false;
     p.settings = 0;
     p.assistants = false;
-    p.disable_assistants = p.retain_assistants = false;
+    p.change_assistant_state = p.retain_assistants = false;
     p.records = 0;
     // The observed eight-byte 2628459 profile is separately write-qualified.
     // Acceptance of ten-byte unit-2 exports is format support only: their
@@ -559,22 +559,30 @@ bool check(const File &f, const Read &r, Check &out, int64_t utc) {
     // Venus treats F0 as disabled Assistant code on the qualified profiles:
     // it changes the unit state and retains stored memory, including when the
     // file carries VEConfigure's six-byte empty header instead of all FF.
-    const bool disable_intent = ((legacy && records == 64) || (modern && records > 0 && records <= Requester::MAX_RECORDS)) && (f.unit_info[8] >> 4) == 0x0F;
-    if (disable_intent) {
+    const bool qualified_bank = (legacy && records == 64) || (modern && records > 0 && records <= Requester::MAX_RECORDS);
+    const bool disable_intent = qualified_bank && (f.unit_info[8] >> 4) == 0x0F;
+    const bool restore_retained = qualified_bank && (r.unit_info[8] >> 4) == 15 && (f.unit_info[8] >> 4) == 14 &&
+                                  out.assistant_bytes_differ == 0;
+    if (restore_retained && !Requester::valid_stored_program(f.assistants, f.assistant_bytes)) {
+        snprintf(out.why, sizeof out.why, "The stored Assistant program is empty or its directory or checksum is invalid");
+        return false;
+    }
+    if (disable_intent || restore_retained) {
         if ((r.unit_info[8] >> 4) < 0x0E) {
             snprintf(out.why, sizeof out.why, "the live Assistant presence state is not recognized");
             return false;
         }
         p.retain_assistants = true;
-        p.disable_assistants = (r.unit_info[8] >> 4) == 0x0E;
-        p.restart = p.restart || p.disable_assistants;
+        p.change_assistant_state = flag_differs;
+        p.restart = p.restart || p.change_assistant_state;
         p.records = records;
         memcpy(p.unit_marked, r.unit_info + 1, 9);
         p.unit_marked[7] = (uint8_t)(0xF0 | mark);
         memcpy(p.unit_final, f.unit_info + 1, 9);
         for (int i = 0; i < records; ++i) for (int k = 0; k < Requester::RECORD; ++k)
             p.image[i * Requester::RECORD + k] = k < r.assistants.len[i] ? r.assistants.data[i][k] : 0xFF;
-        out.removes_assistants = p.disable_assistants;
+        out.removes_assistants = disable_intent && flag_differs;
+        out.adds_assistants = restore_retained;
     } else if (legacy && (out.assistant_bytes_differ || flag_differs)) {
         if (records != 64) {
             snprintf(out.why, sizeof out.why, "legacy Assistant replacement requires the verified 4096-byte memory area");
@@ -591,11 +599,11 @@ bool check(const File &f, const Read &r, Check &out, int64_t utc) {
             return false;
         }
     }
-    if (!disable_intent && out.assistant_bytes_differ == 0 && flag_differs) {
+    if (!p.retain_assistants && out.assistant_bytes_differ == 0 && flag_differs) {
         snprintf(out.why, sizeof out.why, "the file changes the unit's assistant flag but not its assistants");
         return false;
     }
-    if (!disable_intent && out.assistant_bytes_differ) {
+    if (!p.retain_assistants && out.assistant_bytes_differ) {
         p.assistants = true;
         p.restart = true;
         p.records = records;
@@ -609,7 +617,7 @@ bool check(const File &f, const Read &r, Check &out, int64_t utc) {
         out.adds_assistants = (f.unit_info[8] >> 4) == 0x0E && (r.unit_info[8] >> 4) == 0x0F;
     }
     memcpy(p.unit_id, r.unit_id, sizeof p.unit_id);
-    if (p.settings || p.assistants || p.disable_assistants) {
+    if (p.settings || p.assistants || p.change_assistant_state) {
         if (p.required_access && !f.credentials.count) {
             snprintf(out.why, sizeof out.why, "protected changes need embedded authorization: reopen and save in VEConfigure");
             return false;

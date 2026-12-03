@@ -194,7 +194,7 @@ void export_case(const char *name,Fixture fixture,bool omitted,bool ready) {
             short_read.assistants.count=64;
             // Forged disable/retain plans cannot rewrite records, change the
             // saved image, or bypass the independent identity/capacity guards.
-            valid.assistants=false;valid.retain_assistants=true;valid.disable_assistants=false;
+            valid.assistants=false;valid.retain_assistants=true;valid.change_assistant_state=false;
             valid.restart=false;valid.unit_final[7]=0xF0;
             std::memset(valid.image,0xFF,sizeof valid.image);
             for(unsigned test=0;test<11;++test) {
@@ -202,7 +202,7 @@ void export_case(const char *name,Fixture fixture,bool omitted,bool ready) {
                 switch(test) {
                 case 0: plan.records=63;break;
                 case 1: plan.records=65;break;
-                case 2: plan.disable_assistants=true;break; // already F0
+                case 2: plan.change_assistant_state=true;break; // already F0
                 case 3: plan.assistants=true;break;
                 case 4: plan.unit_final[7]=0xE0;break;
                 case 5: plan.unit_final[0]++;break;

@@ -777,7 +777,7 @@ static void disable_case(const char *name, DisableCase scenario) {
            !memcmp(multi.mem, original.assistants, 4096) ? "true" : "false", multi.setting_attempts, uploader.message());
 }
 
-static void modern_removal_plan_unchanged() {
+static void modern_removal_retains_program() {
     const Bytes base = fixture(8, false, true), edited = inactive_file(base);
     static rvsc::File original, target; static rvsc::Check check;
     char error[180];
@@ -787,8 +787,49 @@ static void modern_removal_plan_unchanged() {
     settle(r, m, t0, index); CHECK(r.read_settings(t0+index*CYCLE));
     for (int end = index+30000; index < end && r.settings().active; ++index) cycle(r, m, t0+index*CYCLE, index);
     CHECK(rvsc::check(target, r.settings(), check, UTC));
-    CHECK(check.plan.assistants && !check.plan.disable_assistants && !check.plan.retain_assistants &&
+    CHECK(!check.plan.assistants && check.plan.change_assistant_state && check.plan.retain_assistants &&
           check.plan.records == 64 && check.removes_assistants);
+}
+
+static void restore_retained_program(bool modern, bool corrupt, bool ignore_flag) {
+    Bytes bank(4096, 0xFF);
+    bank[0] = 0x91;
+    const uint8_t directory[] = {14, 0, 0x90, 1, 21, 0};
+    memcpy(bank.data() + bank.size() - 10, directory, sizeof directory);
+    uint32_t sum = bank.size() / 4;
+    for (size_t i = 0; i < bank.size() - 4; i += 4) sum += u32(bank.data() + i);
+    for (unsigned i = 0; i < 4; ++i) bank[bank.size()-4+i] = uint8_t((0u-sum) >> (8*i));
+    if (corrupt) bank[42] ^= 1;
+    Bytes disabled = inactive_file(fixture(8, true, modern), bank);
+    Bytes target = disabled;
+    target[unit_info_offset(target) + 8] = 0xE0;
+    fix_checksums(target);
+    static rvsc::File base;
+    char error[180] = {};
+    CHECK(rvsc::parse(disabled.data(), disabled.size(), base, error, sizeof error));
+    Multi multi;
+    multi.init(base);
+    multi.ignore_final_mark = ignore_flag;
+    Requester requester;
+    upload::Uploader uploader;
+    int index = 0;
+    const int64_t t0 = 1000000;
+    settle(requester, multi, t0, index);
+    const char *why = nullptr;
+    CHECK(uploader.load(target.data(), target.size(), "restore.rvsc", error, sizeof error));
+    CHECK(uploader.start(requester, t0 + index*CYCLE, &why));
+    run(requester, multi, uploader, t0, index, [](int){}, UTC);
+    CHECK((uploader.state() == upload::DONE) == (!corrupt && !ignore_flag));
+    CHECK(multi.program_writes == 0 && multi.setting_attempts == 0);
+    CHECK(multi.unit_writes == (corrupt ? 0 : 1) && multi.resets == (corrupt ? 0u : 1u));
+    CHECK(!memcmp(multi.mem, bank.data(), bank.size()));
+    CHECK(multi.unit_info[8] == (corrupt || ignore_flag ? 0xF0 : 0xE0));
+    if (!corrupt && !ignore_flag) {
+        CHECK(uploader.job_check().adds_assistants);
+        CHECK(uploader.start(requester, t0 + index*CYCLE, &why));
+        run(requester, multi, uploader, t0, index, [](int){}, UTC);
+        CHECK(uploader.state() == upload::DONE && multi.resets == 1 && multi.unit_writes == 1);
+    }
 }
 
 int main() {
@@ -804,7 +845,12 @@ int main() {
         "disable-empty-bank-refused", "disable-other-master-refused", "disable-stale-snapshot-refused",
         "disable-other-master-after-plan-refused", "disabled-ess-cannot-rearm-retained-ram"};
     for (unsigned i = 0; i < sizeof disabled / sizeof disabled[0]; ++i) disable_case(disabled[i], DisableCase(i));
-    modern_removal_plan_unchanged();
+    modern_removal_retains_program();
+    for (bool modern : {false, true}) {
+        restore_retained_program(modern, false, false);
+        restore_retained_program(modern, true, false);
+        restore_retained_program(modern, false, true);
+    }
     parser_failures();
     return failures ? 1 : 0;
 }
