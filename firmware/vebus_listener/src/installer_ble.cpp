@@ -199,6 +199,8 @@ bool start() {
     ready=service->start();
     if(ready){
         server->start();
+        ready=cmd->getHandle()!=0 && nearby->getHandle()!=0;
+        if(!ready) return false;
         // Bonded clients can retain their old attribute table across firmware
         // updates. NimBLE queues this indication for offline subscribers too.
         constexpr uint8_t schema=1;
@@ -364,8 +366,11 @@ void begin(Preferences &prefs,bool claimed){
     const size_t size=prefs.getBytesLength("ble-phone");
     if((size==sizeof(Peer) || size==sizeof phones) && prefs.getBytes("ble-phone",phones,size)==size)
         phoneCount=size/sizeof(Peer);
-    if(!claimed){forget();return;}
-    if(phoneCount && !firmware_maintenance::state().active()) start();
+    if(!claimed) forget();
+    // createServer resets NimBLE's GATT table. Register it before main starts
+    // the battery central, including on controllers with zero installer phones.
+    // A live central connection or scan makes the GATT database immutable.
+    if(!firmware_maintenance::state().active()) start();
 }
 bool allocated(){return NimBLEDevice::isInitialized();}
 bool selected(){return phoneCount && ready && !adding;}
@@ -409,7 +414,7 @@ bool open_window(String &reply){
     if(firmware_maintenance::state().active() || (phoneCount && (!adding || phoneCount>=2))) return false;
     WiFi.setSleep(WIFI_PS_MIN_MODEM); // Arduino returns false when already set
     wifi_ps_type_t sleep=WIFI_PS_NONE;
-    if(esp_wifi_get_ps(&sleep)!=ESP_OK || sleep!=WIFI_PS_MIN_MODEM || !start()) return false;
+    if(esp_wifi_get_ps(&sleep)!=ESP_OK || sleep!=WIFI_PS_MIN_MODEM || !ready) return false;
     if(!windowOpen()){
         portENTER_CRITICAL(&ownerMux);
         peripheral->nearbyEnabled=false;peripheral->request={};
@@ -467,11 +472,7 @@ bool decide_nearby(const String &id,bool approve){
     return true;
 }
 void poll(bool owner_reachable){
-    if(!ready){
-        if((!phoneCount && !owner_reachable) || firmware_maintenance::state().active() || millis()-tick<5000) return;
-        tick=millis();
-        if(!start()) return;
-    }
+    if(!ready) return;
     if(returnAt && int32_t(millis()-returnAt)>=0){
         returnAt=0;
         if(!web::installer_setup(addRequested))snprintf(peripheral->reason,sizeof peripheral->reason,"Setup Wi-Fi could not start. Use installer setup on USB.");
