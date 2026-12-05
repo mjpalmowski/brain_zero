@@ -28,6 +28,11 @@ R"HTML(<section><h2>BLE BMS settings</h2>
 R"HTML(
 <section><h2>General</h2>
 <p><a href="/firmware">Firmware update</a></p>
+)HTML"
+#ifdef BRAIN_ZERO_INSTALLER
+R"HTML(<p><a href="/installer">Installer Bluetooth</a></p>)HTML"
+#endif
+R"HTML(
 <form id="language"><label>Language<select name="code">)HTML"
 BRAIN_ZERO_LANGUAGE_OPTIONS
 R"HTML(</select></label><button>Save</button></form><output id="language-message" role="status"></output>
@@ -131,7 +136,7 @@ async function wifiAction(path){try{await api('/wifi/'+path,{});await refresh()}
 $('wifi-keep').onclick=()=>wifiAction('keep');
 $('wifi-revert').onclick=()=>wifiAction('revert');
 $('wifi-forget').onclick=async()=>{
-  if(!confirm(tr('Forget the saved Wi-Fi network and reconnect using the QR code on the label?')+'\n'+tr('Restart brain_zero? Local control will pause briefly.')))return;
+  if(!await window.bzConfirm(tr('Forget the saved Wi-Fi network and reconnect using the QR code on the label?')+'\n'+tr('Restart brain_zero? Local control will pause briefly.')))return;
   $('wifi-forget').disabled=true;
   try{await api('/wifi/forget',{confirm:'FORGET'});fields('wifi').ssid.value=fields('wifi').password.value='';
     $('wifi-forget').hidden=true;write('wifi','Reconnect using the QR code on the label.');}

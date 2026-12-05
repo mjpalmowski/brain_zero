@@ -39,6 +39,7 @@ struct InverterSetupView {
     const char *model = "";
     uint8_t nominal_voltage = 0;
     uint8_t ess_setpoint_ram = 0;
+    const char *ess_layout = "unavailable";
     bool can_upload = false;
 };
 
@@ -111,6 +112,12 @@ const char *controller_request(const char *name, bool write, const cJSON *fields
 char *loop_scratch(size_t &capacity);
 #endif
 bool local_host(const String &host);    // permitted controller names and station IP, without port
+#ifdef BRAIN_ZERO_INSTALLER
+bool installer_setup(bool add_phone=false);
+// The returned model lives in the shared loop workspace until the next handler.
+const char *installer_model(uint8_t group, bool edit, const cJSON *fields, int &status);
+bool installer_field(uint8_t group, uint8_t index, char *key, size_t capacity);
+#endif
 void reconnect();                      // cycle the station from the Arduino loop, leaving VE.Bus running
 bool reset_wifi();                     // physical serial console: restore the provisioned Wi-Fi network
 bool reset_password();                 // physical serial console: clear password and API token, back to /setup
@@ -130,7 +137,7 @@ void listener_battery_input(external_battery::View &out);
 #ifdef BRAIN_ZERO_BLE
 void listener_selected_battery(external_battery::View &out);
 void listener_bms_settings(BatterySettings &out);
-void listener_bms_guard(battery_control::View &out);
+const char *listener_bms_guard(battery_control::View &out);
 bool listener_bms_set(BatterySettings settings,char *why,size_t cap);
 #endif
 bool listener_battery_input_enabled(bool value, char *why, size_t cap);

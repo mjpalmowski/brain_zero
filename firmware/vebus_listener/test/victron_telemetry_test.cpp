@@ -33,6 +33,39 @@ int main(int argc, char **argv) {
         if(f)fprintf(f,"%s\t%s\n",topic,payload);
     }
     assert(found==4);if(f)fclose(f);
+    // Standalone MultiPlus: the DC info frame continues when the signed
+    // condition frame stops. Keep the timestamp of the actual measurement.
+    {
+        Snapshot dc = s;
+        dc.bus.bat_a = {};
+        dc.bus.charge_a = reading(0);
+        assert(dc.bus.reported_battery_current().t == vebus::NEVER);
+        dc.bus.discharge_a = reading(8);
+        for (int i = 0; i < topic_count(); ++i) {
+            assert(notification(i, id, dc, topic, sizeof topic, payload, sizeof payload));
+            if (strstr(topic, "/vebus/288/Dc/0/Power"))
+                assert(!strcmp(payload, "{\"value\":-416.000}"));
+        }
+        assert(dc.bus.reported_battery_current().t == dc.bus.charge_a.t);
+        dc.bus.charge_a.v = 10;
+        assert(dc.bus.reported_battery_current().v == 2);
+        dc.bus.charge_a.v = 8;
+        assert(dc.bus.reported_battery_current().v == 0);
+        dc.bus.bat_a = reading(-1.5f);
+        assert(dc.bus.reported_battery_current().v == -1.5f);
+        dc.bus.bat_a.t -= 2000000;
+        assert(dc.bus.reported_battery_current().v == 0);
+        dc.bus.discharge_a.t--;
+        assert(dc.bus.reported_battery_current().t == dc.bus.bat_a.t);
+        dc.bus.discharge_a.t = dc.bus.charge_a.t;
+        dc.now += 10000000;
+        dc.bus.last_multi = dc.bus.bat_v.t = dc.now;
+        for (int i = 0; i < topic_count(); ++i) {
+            assert(notification(i, id, dc, topic, sizeof topic, payload, sizeof payload));
+            if (strstr(topic, "/vebus/288/Dc/0/Power"))
+                assert(!strcmp(payload, "{\"value\":null}"));
+        }
+    }
     assert(!notification(0,id,s,topic,8,payload,sizeof payload));
     assert(!notification(0,id,s,topic,sizeof topic,payload,8));
     r=Request{};strcpy(r.echo,"client-\\\"1");

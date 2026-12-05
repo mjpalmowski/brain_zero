@@ -1,0 +1,153 @@
+diff --git a/shop/compliance/bench/vebus-dummy/MK3-BENCH.md b/shop/compliance/bench/vebus-dummy/MK3-BENCH.md
+--- a/shop/compliance/bench/vebus-dummy/MK3-BENCH.md
++++ b/shop/compliance/bench/vebus-dummy/MK3-BENCH.md
+@@ -1,6 +1,12 @@
+ # MK3 bench for HF measurements
+ 
+ Connect the separately powered dummy to the physical MK3 on the Venus Pi. Keep the bench VE.Bus cable disconnected from the installation. The default dummy identity is `HQ00000DUMY` and its emulated application firmware is `2623563`.
++
++## AC input and AC-coupled PV readback
++
++The dummy accepts the VE.Bus Ignore AC command in RAM 23 bit 3, reports it in RAM 11 bit 4, and changes the reported L1 operating state from 9 on grid to 4 on battery. While islanded, it supplies the simulated load with zero AC input power. The separate mains input stays available for the controller to reconnect. The ESS flags word in RAM 132 carries the AC PV restriction in bit 3.
++
++Read `GET /api/log` and inspect `operating` for the current grid connection, physical mains input, L1 state and both raw words. The `ac_changes` and `pv_changes` counters count edges since dummy boot, including releases. Use the authenticated `POST /api/values` with `soc` or `battery` to exercise the controller's return thresholds. PV readback measures the emulated inverter flag. The fixture has no physical solar output.
+ 
+ Build the dummy with `pio run -e mk3_bench` in this directory. The default `vebus_dummy` environment builds the E-7 fixture. Each environment has its own log and settings image. A valid inverter sync stops both environments. The MK3 build accepts recognised MK3 polls during its five-second listen period.
+ 
+diff --git a/shop/compliance/bench/vebus-dummy/src/dummy_multi.h b/shop/compliance/bench/vebus-dummy/src/dummy_multi.h
+--- a/shop/compliance/bench/vebus-dummy/src/dummy_multi.h
++++ b/shop/compliance/bench/vebus-dummy/src/dummy_multi.h
+@@ -173,6 +173,10 @@
+ 
+     // The made-up Multi's values, for the tests.
+     uint16_t ram(uint8_t address) const { return ram_[address]; }
++    bool grid_connected() const { return log_->values.mains && !(ram_[11] & 0x10); }
++    unsigned main_state() const { return grid_connected() ? 9 : 4; }
++    uint32_t ac_changes() const { return ac_changes_; }
++    uint32_t pv_changes() const { return pv_changes_; }
+     uint16_t setting(uint8_t id) const { return image_->value[id]; }
+     bool restarting(int64_t t) const { return restart_at_ >= 0 && t >= restart_at_; }
+ 
+@@ -219,6 +223,7 @@
+     uint8_t later_[16] = {};    // a reply for the next cycle (0x3C's second)
+     size_t later_n_ = 0;
+     uint16_t ram_[256] = {};
++    uint32_t ac_changes_ = 0, pv_changes_ = 0;
+ };
+ 
+ }  // namespace dummy
+diff --git a/shop/compliance/bench/vebus-dummy/src/dummy_multi.cpp b/shop/compliance/bench/vebus-dummy/src/dummy_multi.cpp
+--- a/shop/compliance/bench/vebus-dummy/src/dummy_multi.cpp
++++ b/shop/compliance/bench/vebus-dummy/src/dummy_multi.cpp
+@@ -473,8 +473,8 @@
+ void Multi::powers(int &inverter, int &acout, int &acin) const {
+     const int setpoint = int16_t(ram_[SETPOINT_RAM]);  // + = export
+     acout = log_->values.load_w;
+-    acin = log_->values.mains ? -setpoint : 0;   // off the grid it inverts for the load alone
+-    inverter = log_->values.mains ? -(setpoint + acout) : -acout;  // + = charging
++    acin = grid_connected() ? -setpoint : 0;
++    inverter = acin - acout;  // positive means charging
+ }
+ 
+ // A chunk of a grid info or Assistant record: up to 11 bytes of its data, fewer (or none) where the data ends, and
+@@ -581,7 +581,7 @@
+             } else {  // L1: mains and inverter voltage in 0.01 V and current in 0.01 A
+                 const int mains_cv = v.mains ? MAINS_CV : 0;
+                 const int16_t mains_a = int16_t(acin * 10000 / MAINS_CV), out_a = int16_t(acout * 10000 / MAINS_CV);
+-                const uint8_t info[] = {0x20, 0x01, 0x01, 0x01, 0x09, 0x08, uint8_t(mains_cv), uint8_t(mains_cv >> 8),
++                const uint8_t info[] = {0x20, 0x01, 0x01, 0x01, uint8_t(main_state()), 0x08, uint8_t(mains_cv), uint8_t(mains_cv >> 8),
+                                         uint8_t(mains_a), uint8_t(uint16_t(mains_a) >> 8), uint8_t(MAINS_CV),
+                                         uint8_t(MAINS_CV >> 8), uint8_t(out_a), uint8_t(uint16_t(out_a) >> 8)};
+                 memcpy(q, info, sizeof info);
+@@ -636,8 +636,8 @@
+         q[2] = 0x85;
+         for (size_t i = 3; i < k && qn + 2 <= 24; i++) put(ram_[p[i]]);
+         return true;
+-    case 0x36: {  // GetRAMVarInfo used by mk2vsc when starting a download.
+-        if (!mk3_bench_ || k != 5) return false;
++    case 0x36: {  // GetRAMVarInfo: the controller monitors the auxiliary relay in both fixture modes.
++        if (k != 5 || (!mk3_bench_ && u16(p, 3) != 12)) return false;
+         int16_t scale = 0, offset = 0;
+         switch (u16(p,3)) {
+             case 0: case 1: case 2: case 3: case 4: case 6: scale = 32668; break;
+@@ -668,7 +668,15 @@
+             }
+             q[2] = 0x88;
+         } else {
+-            ram_[p[4]] = u16(p, 5);
++            const uint16_t value = u16(p, 5);
++            if (p[4] == 23) {  // Ignore AC bit in the command word is reported at a different bit in RAM 11.
++                const uint16_t status = (ram_[11] & ~0x10) | ((value & 0x08) << 1);
++                if (status != ram_[11]) ++ac_changes_;
++                ram_[11] = status;
++            }
++            // For the emulated ESS layout, RAM 132 is the flags word. Count edges, not refresh writes.
++            if (p[4] == 132 && ((ram_[132] ^ value) & 0x08)) ++pv_changes_;
++            ram_[p[4]] = value;
+             q[2] = 0x87;
+         }
+         return true;
+@@ -687,7 +695,7 @@
+         return true;
+     case 0x0E:  // GetSetDeviceState
+         q[2] = 0x94;
+-        q[qn++] = 0x09;
++        q[qn++] = uint8_t(main_state());
+         q[qn++] = 0x01;
+         return true;
+     case 0x44:  // alarms: capability, extended status (no alarm), or a selector this dummy does not know
+diff --git a/shop/compliance/bench/vebus-dummy/src/main.cpp b/shop/compliance/bench/vebus-dummy/src/main.cpp
+--- a/shop/compliance/bench/vebus-dummy/src/main.cpp
++++ b/shop/compliance/bench/vebus-dummy/src/main.cpp
+@@ -578,15 +578,20 @@
+     snprintf(serial, sizeof serial, "%s", im.serial);
+     const unsigned records = im.assistant_bytes / dummy::RECORD, grid = im.grid_len;
+     const unsigned absorption = im.value[2], floating = im.value[3], charge_a = im.value[4];
++    const unsigned ac_status = multi.ram(11), ess_flags = multi.ram(132), main_state = multi.main_state();
++    const bool mains = log_now.values.mains, connected = multi.grid_connected();
++    const unsigned long ac_changes = multi.ac_changes(), pv_changes = multi.pv_changes();
+     unlock();
+     for (char *c = serial; *c; c++)
+         if (*c == '"' || *c == '\\' || *c < 0x20) *c = '?';
+     snprintf(tail, sizeof tail,
+              "],\"image\":{\"serial\":\"%s\",\"firmware\":%lu,\"settings\":%d,\"records\":%u,\"records_with_data\":%d,"
+              "\"grid_bytes\":%u,\"absorption_v\":%.2f,\"float_v\":%.2f,\"charge_a\":%u},\"controls\":%s,"
+-             "\"wifi\":{\"rssi\":%d},\"files\":%s,\"uptime_s\":%lu}",
++             "\"operating\":{\"mains\":%s,\"grid_connected\":%s,\"main_state\":%u,\"ac_status\":%u,"
++             "\"ess_flags\":%u,\"ac_changes\":%lu,\"pv_changes\":%lu},\"wifi\":{\"rssi\":%d},\"files\":%s,\"uptime_s\":%lu}",
+              serial, (unsigned long)firmware, settings, records, with_data, grid, absorption / 100.0, floating / 100.0,
+-             charge_a, controls_on() ? "true" : "false", wifi_on && WiFi.status() == WL_CONNECTED ? int(WiFi.RSSI()) : 0,
++             charge_a, controls_on() ? "true" : "false", mains ? "true" : "false", connected ? "true" : "false",
++             main_state, ac_status, ess_flags, ac_changes, pv_changes, wifi_on && WiFi.status() == WL_CONNECTED ? int(WiFi.RSSI()) : 0,
+              files_ok ? "true" : "false", (unsigned long)(millis() / 1000));
+     body += tail;
+     server.sendHeader("Cache-Control", "no-store");
+diff --git a/shop/compliance/bench/vebus-dummy/test/dummy_test.cpp b/shop/compliance/bench/vebus-dummy/test/dummy_test.cpp
+--- a/shop/compliance/bench/vebus-dummy/test/dummy_test.cpp
++++ b/shop/compliance/bench/vebus-dummy/test/dummy_test.cpp
+@@ -494,6 +494,25 @@
+     query({0,0xE5,0x07,0x43,0x34}, {0,0xE5,0x84,0x50,0xC3,0});
+     query({0,0xE6,0x07,0x0C,0x61}, {0,0xE6,0x84,0x50,0x14,0x50,0x14,0,0});
+     query({0,0xE4,0x36,0,0}, {0,0xE4,0x8E,0x9C,0x7F,0,0});
++    query({0,0xE5,0x37,0,131,100,0}, {0,0xE5,0x87});
++    query({0,0xE5,0x38}, {0,0xE5,0x99,0x70,0xfe,0x2c,1,0x9c,0xff});
++    query({0,0xE5,0x37,0,23,8,0}, {0,0xE5,0x87});
++    query({0,0xE5,0x30,11,23}, {0,0xE5,0x85,16,0,8,0});
++    query({0,0xE5,0x0E,0,0}, {0,0xE5,0x94,4,1});
++    CHECK(!m.grid_connected() && log.values.mains && m.ac_changes() == 1);
++    query({0,0xE5,0x38}, {0,0xE5,0x99,0xd4,0xfe,0x2c,1,0,0});
++    query({0,0xE5,0x37,0,132,12,48}, {0,0xE5,0x87});
++    query({0,0xE5,0x37,0,132,12,48}, {0,0xE5,0x87});
++    query({0,0xE5,0x30,132}, {0,0xE5,0x85,12,48});
++    CHECK(m.pv_changes() == 1);
++    query({0,0xE5,0x37,0,132,4,48}, {0,0xE5,0x87});
++    query({0,0xE5,0x37,0,23,0,0}, {0,0xE5,0x87});
++    query({0,0xE5,0x30,11,132}, {0,0xE5,0x85,0,0,4,48});
++    CHECK(m.grid_connected() && m.ac_changes() == 2 && m.pv_changes() == 2);
++    query({0,0xE5,0x38}, {0,0xE5,0x99,0x70,0xfe,0x2c,1,0x9c,0xff});
++    auto inputs = log.values;
++    inputs.mains = 0;
++    CHECK(m.set_values(inputs, nullptr) && !m.grid_connected() && m.main_state() == 4 && m.ram(11) == 0);
+     query({0,0xE5,0x37,1,2,0x01,0x19}, {0,0xE5,0x9B}); // 64.01 V exceeds the 64 V descriptor.
+     CHECK(m.setting(2) == 5760);
+     query({0,0xE5,0x37,1,0xFF,1,0}, {0,0xE5,0x9B});

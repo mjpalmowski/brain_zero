@@ -14,6 +14,7 @@
 #include "firmware_ota.h"
 #include "firmware_release_job.h"
 #include "security_log.h"
+#include "restart_trigger.h"
 
 #include <setjmp.h>
 
@@ -77,20 +78,44 @@ bool listener_battery_input_message(const char *, size_t, bool, int64_t, const c
 }
 void listener_battery_input_connection(bool) {}
 const char *listener_time_zone(bool &manual) { manual = false; return "Europe/London"; }
-bool listener_restart(char *why, size_t cap) {
+restart_trigger::Cause requested_restart = restart_trigger::Cause::NONE;
+void listener_cancel_manual_restart() { requested_restart = restart_trigger::Cause::NONE; }
+bool listener_restart(restart_trigger::Cause cause, char *why, size_t cap) {
     if (restart_busy) {
         snprintf(why, cap, "busy");
         return false;
     }
+    requested_restart = cause;
     ++restarts;
     return true;
 }
 namespace firmware_ota {
-Status status() { return Status(); }
+Status status() { Status s{}; s.max_bytes = 3342336; return s; }
 #ifdef BRAIN_ZERO_BLE
 bool authorized(const char *) { return true; }  // so that the test reaches the update check itself
 #endif
 }
+#ifdef BRAIN_ZERO_BLE
+const char *listener_firmware_release_check() { return "reached maintenance check"; }
+const char *listener_firmware_release_stage(const char *tag) { return strcmp(tag, "firmware-20991231.1") ? "wrong tag" : "firmware-20991231.1"; }
+#endif
+#ifdef BRAIN_ZERO_INSTALLER
+#include "installer_ble.h"
+#include "firmware_maintenance.h"
+namespace installer_ble {
+bool available = true;
+unsigned closed = 0;
+void begin(Preferences &, bool) {}
+bool selected() { return false; }
+bool can_invite() { return available; }
+void close_invitation() { ++closed; }
+void poll() {}
+}
+namespace firmware_maintenance {
+State &state() { static State test; return test; }
+bool State::active() const { return false; }
+}
+#endif
 namespace firmware_release_job {
 bool busy() { return false; }
 void poll(const char *(*)()) {}
@@ -377,11 +402,12 @@ void uploads_run_when_signed_in(const std::string &cookie) {
 void configured(std::string cookie) {
     uploads_run_when_signed_in(cookie);
 #ifdef BRAIN_ZERO_BLE
-    for (const char *route : {"/api/firmware/release/check", "/api/firmware/release/stage"}) {
-        const Result offered = post(route, {{"tag", "firmware-20991231.1"}}, cookie);
-        check(!offered.ran && offered.code == 409 && contains(offered.body, "file upload only"),
-              "a Bluetooth build is never offered a public release, which has no Bluetooth");
-    }
+    const Result check_update = post("/api/firmware/release/check", {}, cookie);
+    check(check_update.code == 409 && contains(check_update.body, "reached maintenance check"),
+          "the signed-in Bluetooth build uses the maintenance-aware public release check");
+    const Result stage_update = post("/api/firmware/release/stage", {{"tag", "firmware-20991231.1"}}, cookie);
+    check(stage_update.code == 409 && contains(stage_update.body, "firmware-20991231.1"),
+          "the public release selection reaches the maintenance-aware stage handler");
 #endif
     get("/api/ess", cookie);
     check(gate(), "a session may send an upload body");
@@ -444,6 +470,10 @@ void configured(std::string cookie) {
     check(r.code == 200 && token.size() == 64, "a signed-in owner can make an API token");
     Fields bearer;
     bearer["Authorization"] = "Bearer " + token;
+    check(post("/api/system", {{"reboot","PRESS"}}, cookie).code == 202 && requested_restart == restart_trigger::Cause::CONSOLE,
+          "signed-in restart records the web session");
+    check(request(HTTP_POST, "/api/system", {{"reboot","PRESS"}}, bearer).code == 202 && requested_restart == restart_trigger::Cause::API,
+          "API restart records the token transport");
     r = request(HTTP_GET, "/api/ess", Fields(), bearer);
     check(r.ran || r.code == 200, "the token reaches the control API");
     check(refused(request(HTTP_GET, "/api/device", Fields(), bearer)), "the token cannot manage the device");
@@ -664,8 +694,10 @@ void product(const std::string &mode) {
     factory_data::resume_erase();
     check(!host::nvs.empty(), "a refused erase deletes nothing");
     restart_busy = false;
+    const auto restarts_before_erase = restarts;
     r = post("/api/device/erase", {{"current", PASSWORD}, {"confirm", "ERASE"}}, cookie);
-    check(r.code == 200 && restarts == 1, "DLM-1: the owner can erase");
+    check(r.code == 200 && restarts == restarts_before_erase + 1 && requested_restart == restart_trigger::Cause::FACTORY_ERASE,
+          "DLM-1: the owner can erase and the restart is attributed to factory erase");
 
     std::fill(host::coredump.begin(), host::coredump.begin() + 64, 'S');
     host::dump_erase_fails = true;  // power lost half-way
@@ -721,12 +753,45 @@ void qr_setup() {
     restart_busy = true;
     check(post("/api/device/wifi/forget", {{"confirm","FORGET"}}, cookie).code == 409 && host::nvs.count("brain-ui/wifi"), "busy restart preserves network");
     restart_busy = false;
+    host::nvs_fails = true;
+    check(post("/api/device/wifi/forget", {{"confirm","FORGET"}}, cookie).code == 500 &&
+          requested_restart == restart_trigger::Cause::NONE && host::nvs.count("brain-ui/wifi"),
+          "storage failure cancels the reserved Wi-Fi forget restart");
+    host::nvs_fails = false;
     const auto previous_restarts = restarts;
     check(post("/api/device/wifi/forget", {{"confirm","FORGET"}}, cookie).code == 200 && restarts == previous_restarts + 1, "forget queues the controller restart");
+    check(requested_restart == restart_trigger::Cause::FORGET_WIFI, "Wi-Fi forget records its restart trigger");
     check(!host::nvs.count("brain-ui/wifi"), "forget removes saved Wi-Fi before acknowledging");
     check(web::password_set(), "forget retains the owner password");
 }
 
+#ifdef BRAIN_ZERO_INSTALLER
+void commissioned_invitation(bool labelled) {
+    const char *invite = "/api/device/installer/invite";
+    auto signed_in = post("/login", {{"password", PASSWORD}}).cookie();
+    check(!signed_in.empty(), "legacy owner can sign in");
+    check(refused(post(invite)), "the invitation needs an owner session");
+    installer_ble::available = false;
+    check(post(invite, {}, signed_in).code == 409 && !host::nvs.count("brain-ui/installer-ap"),
+          "an occupied controller keeps its current radio settings");
+    installer_ble::available = true;
+    const auto first = post(invite, {}, signed_in);
+    const char *ssid = labelled ? SETUP_SSID : "bz-000000000001";
+    check(first.code == 200 && contains(first.body, ssid) && first.headers.at("Cache-Control") == "no-store",
+          "the owner receives the setup network on the station interface");
+    check(host::nvs.count("brain-ui/installer-ap") == (labelled ? 0u : 1u),
+          "only a legacy controller needs a generated key");
+    run_loop(2);
+    check(host::ap_active && host::joined == "testnet", "setup AP and the saved station are active");
+    host::local_ip = uint32_t(WiFi.softAPIP());
+    check(post(invite, {}, signed_in).code == 409, "the setup AP cannot issue another invitation");
+    host::local_ip = host::sta_ip;
+    run_loop(182);
+    check(!host::ap_active && host::joined == "testnet" && installer_ble::closed == 1,
+          "expiration closes the claim and restores the normal Dashboard");
+    check(post(invite, {}, signed_in).body == first.body, "the next owner invitation reuses the correct key");
+}
+#endif
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -740,6 +805,18 @@ int main(int argc, char **argv) {
     host::radio_fails = mode == "radio-fails";
     if (mode.compare(0, 6, "fault:") == 0) host::radio_fault = mode.substr(6);
     if (mode.compare(0,9,"ap-fault:") == 0) host::radio_fault = mode.substr(9);
+#ifdef BRAIN_ZERO_INSTALLER
+    if (mode.rfind("invite-",0) == 0) {
+        if (mode == "invite-labelled") program_unit();
+        existing_password();
+        host::local_ip = host::sta_ip = uint32_t(IPAddress(192,168,10,20));
+        host::remote_ip = uint32_t(IPAddress(192,168,10,21));
+        web::begin();
+        commissioned_invitation(mode == "invite-labelled");
+        printf("%s: %u checks, %u failed\n", mode.c_str(), checks, failures);
+        return failures ? 1 : 0;
+    }
+#endif
     web::begin();
     mqtt_link::begin(ha::Settings());
 

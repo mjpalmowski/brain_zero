@@ -1,7 +1,7 @@
 R"HTML(<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'">
-<title>brain_zero</title><link rel="icon" type="image/svg+xml" href="/brand/brain-zero-icon.svg"><link rel="stylesheet" href="/brand/brand.css">
+<title>Dashboard · brain_zero</title><link rel="icon" type="image/svg+xml" href="/brand/brain-zero-icon.svg"><link rel="stylesheet" href="/brand/brand.css">
 <style>[hidden]{display:none!important}.tab-fields{min-inline-size:0;border:0;margin:0;padding:0}</style></head><body>)HTML"
 BRAIN_ZERO_NAV
 R"HTML(<script>
@@ -92,7 +92,7 @@ const consoleViews=(()=>{
             }
             current=next;next.mount?.();
             next.style.media="all";next.panel.hidden=false;
-            document.title=next.title?next.title+" · brain_zero":"brain_zero";
+            document.title=next.title?next.title+" · brain_zero":"Dashboard · brain_zero";
             for(const link of document.querySelectorAll(".site-nav-links a")){
                 if(link.pathname===next.path)link.setAttribute("aria-current","page");
                 else link.removeAttribute("aria-current");

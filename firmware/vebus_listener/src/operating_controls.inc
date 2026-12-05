@@ -11,8 +11,8 @@ async function command(key,value,target='feedback'){busy=true;feedbackId=target;
 async function readEssSettings(signal){
     const response=await fetch('/api/ess',{cache:'no-store',signal});
     if(!response.ok)throw Error();
-    const {settings,limits}=await response.json();
-    return {...settings,limits};
+    const {settings,limits,status}=await response.json();
+    return {...settings,limits,ess_layout:status.ess_layout};
 }
 function bindEssLimit(form){
     const input=form.querySelector('input'), button=form.querySelector('button');
@@ -31,8 +31,9 @@ function bindEssLimit(form){
                 const result=await response.json();
                 if(!response.ok||!result.ok)throw Error(result.error||'Could not verify the save. Reload to check the settings.');
             }
-            if((await readEssSettings())[key]!==value)throw Error('Could not verify the save. Reload to check the settings.');
-            feedback(status,'Saved');
+            const saved=await readEssSettings();
+            if(saved[key]!==value)throw Error('Could not verify the save. Reload to check the settings.');
+            feedback(status,key==='charge_input_da'&&saved.ess_layout==='absent'?'Saved for when ESS is installed.':'Saved');
         }catch(error){feedback(status,error.message||'Could not verify the save. Reload to check the settings.',true)}
         finally{delete input.dataset.saving;input.disabled=button.disabled=key==='charge_input_da'&&!input.hasAttribute('max')}
     };

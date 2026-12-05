@@ -286,13 +286,20 @@ void lock() {
 // entity's message at once. With discovery off, send the same tombstones.
 void publish_discovery(uint32_t now) {
     if (now - discovery_at < DISCOVERY_GAP_MS) return;
-    static char topic[160], payload[1024];
+    static char topic[160];
+#ifdef BRAIN_ZERO_BLE
+    size_t capacity;
+    char *payload = web::loop_scratch(capacity);
+#else
+    static char payload[1024];
+    constexpr size_t capacity = sizeof payload;
+#endif
     // Re-publish only affected number entities when model or voltage changes.
     // Leave the full discovery sweep (including the BMS entities) uninterrupted.
     if (discovery_cursor < 0 && limits_cursor >= 0) {
         while (limits_cursor < ha::entity_count() && !ha::model_number(limits_cursor)) ++limits_cursor;
         if (limits_cursor < ha::entity_count()) {
-            if (ha::discovery(limits_cursor,cfg,ids,!cfg.discovery,topic,sizeof topic,payload,sizeof payload) &&
+            if (ha::discovery(limits_cursor,cfg,ids,!cfg.discovery,topic,sizeof topic,payload,capacity) &&
                 esp_mqtt_client_enqueue(client,topic,payload,strlen(payload),1,1,true) >= 0) ++limits_cursor;
             discovery_at=now;
         } else { limits_cursor=limits_again ? 0 : -1; limits_again=false; }
@@ -303,15 +310,15 @@ void publish_discovery(uint32_t now) {
 #ifdef BRAIN_ZERO_BLE
     const int base_count=ha::entity_count();
     bool ready;
-    if(discovery_cursor<base_count)ready=ha::discovery(discovery_cursor,cfg,ids,!cfg.discovery,topic,sizeof topic,payload,sizeof payload);
+    if(discovery_cursor<base_count)ready=ha::discovery(discovery_cursor,cfg,ids,!cfg.discovery,topic,sizeof topic,payload,capacity);
     else {
         BatterySettings b;listener_bms_settings(b);
         ready=battery_mqtt::discovery(discovery_cursor-base_count,cfg,ids,!cfg.discovery || !b.ble.enabled,
-                                      topic,sizeof topic,payload,sizeof payload);
+                                      topic,sizeof topic,payload,capacity);
     }
     if (ready) {
 #else
-    if (ha::discovery(discovery_cursor, cfg, ids, !cfg.discovery, topic, sizeof topic, payload, sizeof payload)) {
+    if (ha::discovery(discovery_cursor, cfg, ids, !cfg.discovery, topic, sizeof topic, payload, capacity)) {
 #endif
         if (esp_mqtt_client_enqueue(client, topic, payload, strlen(payload), 1, 1, true) < 0) return;
         ++published;

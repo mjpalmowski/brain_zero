@@ -20,6 +20,7 @@ body{font:15px/1.5 system-ui,sans-serif;margin:0}main{max-width:900px;margin:aut
 <label>PACE capacity for combined SOC (Ah)<input name="pace_capacity_ah" type="number" min="0" max="10000" step="0.1"></label>
 <small>Enter the pack's usable capacity. CAN does not supply it in this profile.</small>
 </section><section><h2>Battery control</h2>
+<p id="bms-ess-note" hidden>ESS Assistant not installed. Battery monitoring continues. The charge guard needs ESS to limit charging. <a href="/multi">Inverter setup</a></p>
 <label>ESS SOC source<select name="soc_source"><option value="0">Existing source</option><option value="1">JK</option><option value="2">PACE over BLE</option><option value="3">Combined bank</option></select></label>
 <label><input type="checkbox" name="charge_guard"> Enable battery charge limits</label>
 <p>When enabled, these limits temporarily cap the MultiPlus charge request. They do not reconfigure the inverter or control other chargers.</p>
@@ -37,12 +38,12 @@ for(const row of rows){const r=document.createElement('tr'),label=document.creat
 form.addEventListener('input',()=>{edited=true;updatePower();});
 function updatePower(){form.elements.limited_charge_w.disabled=!form.elements.charge_guard.checked;}
 async function api(data){const r=await fetch('/api/bms',data?{method:'POST',body:new URLSearchParams(data),signal:AbortSignal.timeout(12000)}:{cache:'no-store',signal:AbortSignal.timeout(5000)});if(r.status===401){throw Error('Sign in');}const j=await r.json();if(!r.ok)throw Error(j.error||'Request failed');return j;}
-function paint(j){const power=form.elements.limited_charge_w;power.max=Math.max(0,j.max_charge_w);
+function paint(j){$('bms-ess-note').hidden=j.ess_layout!=='absent';const power=form.elements.limited_charge_w;power.max=Math.max(0,j.max_charge_w);
 if(!loaded||!edited){for(const [k,v] of Object.entries(j.settings)){const e=form.elements[k];if(e)e.type==='checkbox'?e.checked=!!v:e.value=v;}loaded=true;}
 updatePower();
 for(const p of ['jk','pace']){const link=$(p+'-link'),text=tr(j[p].online?'Connected':'Disconnected');if(link.textContent!==text)link.textContent=text;}
 for(const [label,key,unit,dp,mult=1] of rows)for(const p of ['jk','pace','bank']){const v=j[p][key];$(p+'-'+key).textContent=typeof v==='number'?(v*mult).toFixed(dp)+' '+unit:'–';}
-$('bank-note').textContent=tr(j.bank.complete?'Both packs are reporting':'Combined bank incomplete');$('guard-status').textContent=tr(j.guard.reason);}
+$('bank-note').textContent=tr(j.bank.complete?'Both packs are reporting':'Combined bank incomplete');$('guard-status').textContent=j.ess_layout==='absent'?'':tr(j.guard.reason);}
 async function read(){if(busy||saving||document.hidden)return;busy=true;const start=revision;try{const j=await api();if(start===revision)paint(j);}catch(e){if(start===revision)$('message').textContent=tr(e.message);}finally{busy=false;}}
 form.addEventListener('submit',async e=>{e.preventDefault();if(!loaded||saving)return;saving=true;++revision;form.querySelector('button').disabled=true;const data=Object.fromEntries(new FormData(form));for(const k of ['enabled','charge_guard'])data[k]=form.elements[k].checked?'1':'0';try{const j=await api(data);edited=false;paint(j);$('message').textContent=tr('Saved');}catch(e){$('message').textContent=tr(e.message);}finally{saving=false;form.querySelector('button').disabled=false;}});
 read();setInterval(read,3000);

@@ -2,6 +2,7 @@ R"HTML(<template id="inverter-template">
 <header><h1>Inverter controls</h1></header>
 <main><p id="availability" class="muted" role="status">Connecting…</p>
 <section id="grid-support" aria-labelledby="grid-title"><h2 id="grid-title">Grid Support</h2>
+<p id="support-ess-note" class="muted" hidden>Grid Support needs the ESS Assistant. You can save these settings for later. <a href="/multi">Inverter setup</a></p>
 <form id="support-form" novalidate><fieldset id="support-fields" disabled>
 <div class="row"><label for="grid-target">Target grid power</label><input id="grid-target" name="grid_setpoint" type="number" step="1" required aria-describedby="target-help"> W</div>
 <p id="target-help" class="muted">+ imports from the grid, − exports, as in Venus.</p>
@@ -133,12 +134,12 @@ supportForm.onsubmit=async e=>{
         if(!r.ok||!reply.ok)throw Error(reply.error||'Request refused');
         const saved=await readEssSettings();
         for(const [key,value] of changes)if(saved[key]!==Number(value))throw Error('The controller readback differs from the settings submitted.');
-        fillSupport(saved,false);feedback('support-status','Saved');
+        fillSupport(saved,false);feedback('support-status',saved.ess_layout==='absent'?'Saved for when ESS is installed.':'Saved');
     }catch(error){feedback('support-status',error.message,true)}
     finally{supportSaving=false;supportFields.disabled=false;updateSupportForm()}
 };
 let first=true;
-function paintOperating(state){showPowerAssist(state.ess_layout==='absent');$('aux-relay').textContent=t(state.aux_relay||'Unknown');acDisplay(state.ac_input);pvDisplay(state.pv_disable);$('reported-mode').textContent=t(state.mode_name);$('reported-current').textContent=state.current_a<0?'Unknown':fmt('{value} A',{value:state.current_a.toFixed(1)});
+function paintOperating(state){$('support-ess-note').hidden=state.ess_layout!=='absent';showPowerAssist(state.ess_layout==='absent');$('aux-relay').textContent=t(state.aux_relay||'Unknown');acDisplay(state.ac_input);pvDisplay(state.pv_disable);$('reported-mode').textContent=t(state.mode_name);$('reported-current').textContent=state.current_a<0?'Unknown':fmt('{value} A',{value:state.current_a.toFixed(1)});
 if(first){if(state.mode>=4)$('inverter-mode').value=state.mode_name;if(state.current_a>=0){$('current').value=state.current_a;first=false}}
 $('range').textContent=state.minimum_a<0?'Waiting for the inverter’s current-limit range.':fmt(state.minimum_a>0?
 'Reported range {minimum}–{maximum} A or 0 A. Zero changes grid/PowerAssist behaviour.':
@@ -149,10 +150,10 @@ $('mode-send').disabled=busy||!state.mode_adjustable;$('current-send').disabled=
 for(const k of ['restart_vebus','redetect_vebus'])$(k).disabled=busy||!state.available;
 $('restart-controller').disabled=busy;
 }
-$('mode-form').onsubmit=e=>{e.preventDefault();const m=$('inverter-mode').value;if(m==='Off'&&!confirm(t('Turn off the inverter/charger? AC-out loads may lose power.')))return;if(m==='Inverter only'&&!confirm(t('Switch to inverter only? The battery will supply AC-out loads.')))return;command('inverter_mode',m)};
+$('mode-form').onsubmit=async e=>{e.preventDefault();const m=$('inverter-mode').value;if(m==='Off'&&!await window.bzConfirm(t('Turn off the inverter/charger? AC-out loads may lose power.')))return;if(m==='Inverter only'&&!await window.bzConfirm(t('Switch to inverter only? The battery will supply AC-out loads.')))return;command('inverter_mode',m)};
 $('current-form').onsubmit=e=>{e.preventDefault();command('ac_input_limit',$('current').value)};
 const confirmations={restart_vebus:'Restart the VE.Bus system? AC output will be interrupted.',redetect_vebus:'Redetect the VE.Bus system? Bus control will pause during discovery.'};
-for(const k of ['restart_vebus','redetect_vebus'])$(k).onclick=()=>{if(confirmations[k]&&!confirm(t(confirmations[k])))return;command(k,'PRESS','maintenance-feedback')};
+for(const k of ['restart_vebus','redetect_vebus'])$(k).onclick=async()=>{if(confirmations[k]&&!await window.bzConfirm(t(confirmations[k])))return;command(k,'PRESS','maintenance-feedback')};
 let assistData,assistBusy=false,assistDirty=false;
 function showPowerAssist(visible){
     const section=$('assist-section');
@@ -177,9 +178,9 @@ try{const r=await fetch(path,{method:'POST',body});const j=await r.json();if(!r.
 let done=false;for(let i=0;i<20;i++){const status=await assistCached();assistDisplay(status);if(!['reading','writing','verifying'].includes(status.state)){if(status.state!=='done')throw Error(status.message);assistDirty=false;done=true;break}await new Promise(resolve=>setTimeout(resolve,1000))}if(!done)throw Error('Readback timed out; request was not repeated')}
 catch(e){assistError=e.message}finally{assistBusy=false;if(assistData)assistDisplay(assistData);if(assistError)$('assist-feedback').textContent=assistError}}
 for(const k of ['power-assist','assist-boost'])$(k).oninput=()=>assistDirty=true;
-$('assist-read').onclick=()=>{if(!assistDirty||confirm(t('Discard PowerAssist edits and read stored settings?'))){assistDirty=false;assistAction('/api/assist/read')}};
-$('assist-form').onsubmit=e=>{e.preventDefault();if(!assistData||assistBusy)return;const p=assistData.parameters;if(!confirm(t('Save PowerAssist settings and verify inverter readback?')))return;assistAction('/api/assist',new URLSearchParams({power_assist:$('power-assist').checked?'1':'0',boost_factor:$('assist-boost').value,base:p.map(x=>x.raw).join(',')}))};
-$('restart-controller').onclick=async()=>{if(!confirm(t('Restart brain_zero? Local control will pause briefly.')))return;try{const r=await fetch('/api/system',{method:'POST',body:new URLSearchParams({reboot:'PRESS'})});const j=await r.json();feedback('restart-feedback',j.message||j.error,!r.ok)}catch(e){feedback('restart-feedback','Restart outcome unknown. Refresh before retrying.',true)}};
+$('assist-read').onclick=async()=>{if(!assistDirty||await window.bzConfirm(t('Discard PowerAssist edits and read stored settings?'))){assistDirty=false;assistAction('/api/assist/read')}};
+$('assist-form').onsubmit=async e=>{e.preventDefault();if(!assistData||assistBusy)return;const p=assistData.parameters;if(!await window.bzConfirm(t('Save PowerAssist settings and verify inverter readback?')))return;assistAction('/api/assist',new URLSearchParams({power_assist:$('power-assist').checked?'1':'0',boost_factor:$('assist-boost').value,base:p.map(x=>x.raw).join(',')}))};
+$('restart-controller').onclick=async()=>{if(!await window.bzConfirm(t('Restart brain_zero? Local control will pause briefly.')))return;try{const r=await fetch('/api/system',{method:'POST',body:new URLSearchParams({reboot:'PRESS'})});const j=await r.json();feedback('restart-feedback',j.message||j.error,!r.ok)}catch(e){feedback('restart-feedback','Restart outcome unknown. Refresh before retrying.',true)}};
 let acData=null,acBusy=false,acDirty=false,acBase,acExpiry;
 const acFields={reconnect_soc:$('ac-soc'),reconnect_v:$('ac-voltage'),minutes:$('ac-minutes')};
 const acPhases={connected:'Grid connected',islanded:'Running from battery',disconnecting:'Switching to battery',
@@ -244,7 +245,7 @@ async function acPost(button,settings,fields){
     }catch(e){feedback('ac-feedback',e.message||'Outcome unknown; check readback before retrying',true)}
     finally{acBusy=false;acDisplay(null);await refresh()}
 }
-$('ac-ignore').onclick=()=>{if(confirm($('ac-help').textContent))acPost($('ac-ignore'),false,{ignore:1})};
+$('ac-ignore').onclick=async()=>{if(await window.bzConfirm($('ac-help').textContent))acPost($('ac-ignore'),false,{ignore:1})};
 $('ac-reconnect').onclick=()=>acPost($('ac-reconnect'),false,{ignore:0});
 $('ac-settings').onsubmit=e=>{
     e.preventDefault();
@@ -305,8 +306,8 @@ async function pvPost(button,settings,fields){
         await refresh();
     }
 }
-$('pv-disable').onclick=()=>{
-    if(pvData?.can_enable && confirm(fmt('Raise the AC output frequency for up to {seconds} seconds? This stops compatible solar and affects connected appliances.',{seconds:pvData.settings.seconds})))
+$('pv-disable').onclick=async()=>{
+    if(pvData?.can_enable && await window.bzConfirm(fmt('Raise the AC output frequency for up to {seconds} seconds? This stops compatible solar and affects connected appliances.',{seconds:pvData.settings.seconds})))
         pvPost($('pv-disable'),false,{disable:1});
 };
 $('pv-restore').onclick=()=>pvPost($('pv-restore'),false,{disable:0});

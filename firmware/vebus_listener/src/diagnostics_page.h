@@ -61,7 +61,9 @@ $('record-bus').onclick=async()=>{
    parts.push(await res.text());lost+=first-cursor;cursor=next;
    status.textContent=(cursor-lost)+' frames recorded · '+lost+' missed';
    if(res.headers.get('X-Finished')==='1' && next===total) {
-    const link=document.createElement('a');link.href=URL.createObjectURL(new Blob(parts,{type:'text/csv'}));
+    const csv=new Blob(parts,{type:'text/csv'});
+    if(window.bzExportDiag){await window.bzExportDiag('brain-zero-vebus-'+new Date().toISOString().replace(/:/g,'-')+'.csv',csv);return;}
+    const link=document.createElement('a');link.href=URL.createObjectURL(csv);
     link.download='brain-zero-vebus-'+new Date().toISOString().replace(/:/g,'-')+'.csv';link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),5000);return;
    }
@@ -98,10 +100,14 @@ function row(label,value,stack=false){return `<div class="row${stack?' stack':''
 function metric(label,value,a=0,max=5){const timing=ageText(a);return `<div class="metric${a>=max?' stale':''}"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div><small>${esc(a>=max?format('{age} · stale',{age:timing}):timing)}</small></div>`;}
 function event(text,tone=''){const s=sample;events.unshift({uptime_s:s?.now_s??null,at:s?.ess?.clock_valid?s.ess.clock:format('S3 {duration}',{duration:duration(s?.now_s)}),text:String(tr(text)).slice(0,220),tone});events=events.slice(0,60);}
 function owner(s){if(s.multi_age_s==null||s.multi_age_s>=5)return'No fresh inverter traffic';if(s.master_age_s!=null&&s.master_age_s<10)return'External master / MK3 detected';return['polling','checking','writing'].includes(s.ctl?.state)?'brain_zero':s.ctl?.state==='paused'?'Paused for another master':format('Not controlling ({state})',{state:tr(s.ctl?.state||'unknown')});}
+function restartDescription(d){
+ if(d.reset_code!==3)return tr(d.reset_reason);
+ return d.restart_trigger?tr(d.restart_trigger):tr('Software restart (trigger not recorded)');
+}
 function observe(s){
  if(!previous){event(format('Connected. Current inverter state: {state}',{state:tr(stateName(s.device_state,STATES))}));previous=s;return;}
  const p=previous,restarted=p.diagnostics.boot_id!==s.diagnostics.boot_id;
- if(restarted){event(format('S3 restarted: {reason}',{reason:tr(s.diagnostics.reset_reason)}),'warn');rates={};}
+ if(restarted){event(format('S3 restarted: {reason}',{reason:restartDescription(s.diagnostics)}),'warn');rates={};}
  else{
   const dt=s.now_s-p.now_s;if(dt>0)rates={frames:Math.max(0,s.frames-p.frames)/dt,failed:Math.max(0,s.ctl.failed-p.ctl.failed),bad:Math.max(0,s.bad-p.bad),gaps:Math.max(0,s.gaps-p.gaps)};
   if(rates.bad||rates.gaps||rates.failed)event(format('Since previous sample: {bad} bad frames, {gaps} counter gaps, {failed} request failures',{bad:rates.bad||0,gaps:rates.gaps||0,failed:rates.failed||0}),'warn');
@@ -147,7 +153,7 @@ function render(){
   format('FF {word} · read {age} · changes appear in the event list when a new snapshot is observed.',{word:'0x'+Number(ff.extended_flags).toString(16).toUpperCase().padStart(8,'0'),age:ageText(ffAge)});
  const firmware=connected&&!stale&&Number.isInteger(s.inverter_firmware)&&s.inverter_firmware>0?String(s.inverter_firmware):tr('Unknown');
  $('bus').innerHTML=row(tr('VE.Bus firmware version'),firmware)+row('Control owner',stale?'Unknown / stale':owner(s))+row('Last inverter frame',ageText(busAge))+row('Last external master',ageText(age(s.master_age_s)))+row('Sync period',number(s.sync_ms,'ms',3))+row('Frame rate',stale||!connected?'No recent rate':number(rates.frames,'frames/s',1))+row('Frames since startup',number(s.frames,'',0))+row('Bad checksums / counter gaps',number(s.bad,'',0)+' / '+number(s.gaps,'',0))+row('Read requests / replies',number(ct.polls,'',0)+' / '+number(ct.answered,'',0))+row('Unanswered / delivery failures',number(ct.unanswered,'',0)+' / '+number(ct.failed,'',0))+row('ESS writes / acknowledgements',number(ct.writes,'',0)+' / '+number(ct.acked,'',0))+row('Flag writes / acknowledgements',number(ct.flag_writes,'',0)+' / '+number(ct.flag_acks,'',0))+row('Cycles yielded / backoffs',number(ct.yielded,'',0)+' / '+number(ct.backoffs,'',0))+row('UART framing / parity errors',number(c.uart.frame_errors,'',0)+' / '+number(c.uart.parity_errors,'',0))+row('UART FIFO / buffer overflows',number(c.uart.fifo_overflows,'',0)+' / '+number(c.uart.buffer_full,'',0));
- $('system').innerHTML=row('Wi-Fi signal',number(s.rssi,'dBm',0))+row('Free memory',number(s.heap/1024,'KiB',1))+row('Lowest free / largest block',number(d.min_heap/1024,'KiB',1)+' / '+number(d.max_alloc_heap/1024,'KiB',1))+row('Minimum free loop stack',number(d.loop_stack_min_free,'bytes',0))+row('Uptime at last response',duration(s.now_s))+row('Restart reason',format('{reason} ({code})',{reason:tr(d.reset_reason),code:d.reset_code}))+row('Restart pending',bool(d.restart_pending))+row('Controller clock',e.clock_valid?e.clock:'Not synchronized')+row('Firmware build',d.build);
+ $('system').innerHTML=row('Wi-Fi signal',number(s.rssi,'dBm',0))+row('Free memory',number(s.heap/1024,'KiB',1))+row('Lowest free / largest block',number(d.min_heap/1024,'KiB',1)+' / '+number(d.max_alloc_heap/1024,'KiB',1))+row('Minimum free loop stack',number(d.loop_stack_min_free,'bytes',0))+row('Uptime at last response',duration(s.now_s))+row('Last restart',restartDescription(d))+row('Reset reason',format('{reason} ({code})',{reason:tr(d.reset_reason),code:d.reset_code}))+row('Restart pending',bool(d.restart_pending))+row('Controller clock',e.clock_valid?e.clock:'Not synchronized')+row('Firmware build',d.build);
  const wifi=s.wifi_recovery||{},mqtt=s.mqtt||{},tx=s.tx||{};
  $('wifi').innerHTML=row('Gateway reachable',bool(wifi.gateway_verified))+row('Gateway probe misses',number(wifi.gateway_misses,'',0))+row('Radio cycles / disconnects',number(wifi.radio_cycles,'',0)+' / '+number(wifi.disconnects,'',0))+row('Last disconnect code',wifi.disconnects?number(wifi.disconnect_reason,'',0):'None recorded')+row('Recovery restart used',bool(wifi.restart_used))+row('Channel / width',wifi.channel?number(wifi.channel,'',0)+' / '+number(wifi.width_mhz,'MHz',0):'Unknown')+row('Transmit power limit',number(wifi.tx_power_qdbm/4,'dBm',2));
  $('mqtt').innerHTML=row('Connection',mqtt.state||'Unknown')+row('Broker / client ID',[mqtt.broker,mqtt.node].filter(Boolean).join(' / ')||'Unknown')+row('Published / received / refused',[mqtt.published,mqtt.commands,mqtt.refused].map(n=>number(n,'',0)).join(' / '))+row('Last command',tr(mqtt.last_command||'None recorded'))+row('Connection error',tr(mqtt.error||'None reported'))+row('State topic',mqtt.state_topic||'Unknown')+row('Availability topic',mqtt.status_topic||'Unknown')+row('Command topic',mqtt.command_topic||'Unknown');
@@ -200,12 +206,14 @@ async function readFaultReport(){
  }catch(error){faultMessage=error.name==='AbortError'?'Read request timed out. Check the next cached snapshot before retrying.':String(error.message);}
  finally{clearTimeout(timeout);faultPosting=false;render();}
 }
-function exportSnapshot(){
+async function exportSnapshot(){
  if(!sample)return;const s=sample,keys=['now_s','frames','bad','gaps','multi_frames','master_frames','own_frames','multi_age_s','master_age_s','sync_ms','inverter_w','acout_w','acin_w','bat_v','bat_a','dc_info_v','soc','mains_v','mains_a','inverter_v','inverter_a','ac_hz','ac_monitor','inverter_firmware','multiplus_ii','device_state','device_state_age_s','led_on','led_blink','led_age_s','actual_mode','actual_mode_age_s','mode_cmd','mode_age_s','charge_state','charge_state_age_s','limit_a','limit_cmd_a','temp_raw','flags','setpoint_w','accepted_setpoint_w','setpoint_fresh','setpoint_ack_age_s','tx','ctl','ess','ac_input','pv_disable','settings_read','write','rssi','heap','diagnostics'];
  const snapshot=Object.fromEntries(keys.filter(k=>k in s).map(k=>[k,s[k]]));snapshot.diagnostics={...s.diagnostics};delete snapshot.diagnostics.boot_id;
  snapshot.mqtt={state:s.mqtt?.state,published:s.mqtt?.published,refused:s.mqtt?.refused};
  const data={product:'brain_zero',format:1,exported_at:new Date().toISOString(),read_only:true,snapshot_age_s:Number(elapsed().toFixed(1)),connected,snapshot,events};
- const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})),link=document.createElement('a');link.href=url;link.download='brain-zero-diagnostics-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+ if(window.bzExportDiag){await window.bzExportDiag('brain-zero-diagnostics-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',blob);return;}
+ const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='brain-zero-diagnostics-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 async function poll(){
  if(document.hidden||controller)return;const token=generation;controller=new AbortController();const current=controller,timeout=setTimeout(()=>current.abort(),4500);

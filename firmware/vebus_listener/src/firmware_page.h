@@ -243,13 +243,21 @@ R"HTML(el('release-cancel').addEventListener('click',()=>releaseAction('cancel')
 )HTML"
 #endif
 R"HTML(el('file').addEventListener('change',()=>{error();render()});
-el('upload').addEventListener('click',()=>{
+el('upload').addEventListener('click',async()=>{
     const f=el('file').files[0], s=state;
     if(!f||!s?.token||el('upload').disabled)return;
     actionGeneration++;
     busy=true;error();render();
     el('status').textContent='Uploading to the inactive slot…';
     el('progress').hidden=false;el('progress').value=0;
+    if(window.bzStageImage){
+        try {
+            await window.bzStageImage(f,s.token,n=>{el('progress').value=100*n/f.size});
+            el('file').value='';
+        } catch(e){error(e.message)}
+        finally{busy=false;render();void refresh()}
+        return;
+    }
     const body=new FormData();body.append('firmware',f);
     const xhr=new XMLHttpRequest();xhr.open('POST','/api/firmware/upload');
     xhr.setRequestHeader('X-Brain-Zero-OTA',s.token);

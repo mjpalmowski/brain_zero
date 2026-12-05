@@ -65,6 +65,7 @@ const char *state_name(State s) {
 #if defined(ARDUINO_ARCH_ESP32)
 #include <Arduino.h>
 #include <NimBLEDevice.h>
+#include "installer_ble.h"
 #include <NimBLEClient.h>
 #include <NimBLERemoteService.h>
 #include <NimBLERemoteCharacteristic.h>
@@ -605,7 +606,11 @@ void start_worker(void *argument) {
             vTaskDelay(pdMS_TO_TICKS(100)); continue;
         }
         const bool coexistence = prepare_coexistence();
+#ifdef BRAIN_ZERO_INSTALLER
+        if (coexistence && installer_ble::init_host()) break;
+#else
         if (coexistence && NimBLEDevice::init("brain_zero")) break;
+#endif
         for (auto &link : r.links) {
             link.state = State::STACK_FAILED;
             link.last_error = coexistence ? 0 : WIFI_COEX_ERROR;
@@ -615,7 +620,9 @@ void start_worker(void *argument) {
         retry_at = operation_deadline(RETRY_MAX_MS);
         vTaskDelay(pdMS_TO_TICKS(100));
     }
+#ifndef BRAIN_ZERO_INSTALLER
     NimBLEDevice::setMTU(64);
+#endif
     for (auto &link : r.links) {
         link.client = NimBLEDevice::createClient();
         if (!link.client) { link.state = State::NO_MEMORY; continue; }

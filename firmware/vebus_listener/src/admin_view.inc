@@ -40,7 +40,7 @@ form('password',async f=>{
   await api('/password',{current:f.current.value,password:f.password.value});
   $('password').reset();write('password','Password saved');
 });
-$('logout').onclick=async()=>{await fetch('/logout',{method:'POST',body:new URLSearchParams()});location.replace('/login')};
+$('logout').onclick=async()=>{if(window.bzEndSession){await window.bzEndSession();return;}await fetch('/logout',{method:'POST',body:new URLSearchParams()});location.replace('/login')};
 form('token',async f=>{
   $('token-value').hidden=true;$('token-value').textContent='';
   const j=await api('/token',{current:f.current.value});
@@ -48,7 +48,7 @@ form('token',async f=>{
   write('token','Copy this token now');
 });
 form('erase',async f=>{
-  if(!confirm($('erase-warning').textContent))return;
+  if(!await window.bzConfirm($('erase-warning').textContent))return;
   await api('/erase',{current:f.current.value,confirm:'ERASE'});
   f.current.value='';write('erase','Erase started. Reconnect through the setup network on the label.');
 });

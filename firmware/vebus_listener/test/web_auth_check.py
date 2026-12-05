@@ -1,6 +1,7 @@
 """Build and run web_auth_test.cpp against the real web, auth, MCP and MQTT sources.
 
     python firmware/vebus_listener/test/web_auth_check.py
+    python firmware/vebus_listener/test/web_auth_check.py --installer
 
 Uses PlatformIO's MinGW g++ and cJSON (override with CXX, CJSON_C and CJSON_INCLUDE). Anything those
 sources need from the rest of the firmware becomes a stub that reports "handler ran" to the test.
@@ -90,6 +91,9 @@ def main():
 
         flags = ["-std=gnu++14", "-O0", "-I", shims, "-I", HERE.parent / "lib/mdns_patched/src", "-I", STUBS, "-I", SRC, "-I", CJSON_INCLUDE,
                  "-include", STUBS / "platform.h"]
+        installer = "--installer" in sys.argv
+        if installer:
+            flags.extend(["-DBRAIN_ZERO_BLE", "-DBRAIN_ZERO_INSTALLER"])
         objects = []
         for source in [Path(os.environ["RADIO_GUARD_SOURCE"]) if name == "radio_guard.cpp" and os.environ.get("RADIO_GUARD_SOURCE") else SRC / name for name in SOURCES] + [HERE / "web_auth_test.cpp"]:
             objects.append(build / (source.stem + ".o"))
@@ -103,7 +107,7 @@ def main():
             must([CXX, *objects, stub_missing(objects, link.stderr, build / "stubs.s"), "-o", binary])
 
         failed = 0
-        for mode in MODES:
+        for mode in (("invite-legacy", "invite-labelled") if installer else MODES):
             result = run([binary, mode])
             lines = result.stdout.splitlines()
             shown = [line for line in lines if line.startswith("FAIL")]

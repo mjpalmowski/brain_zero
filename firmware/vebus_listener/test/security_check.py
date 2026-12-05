@@ -151,7 +151,7 @@ def wired_in():
         "setup AP config is checked before radio start": "!ap_config_ok()" in (SRC / "radio_guard.cpp").read_text() and (SRC / "radio_guard.cpp").read_text().index("!ap_config_ok() || !width_ok(WIFI_IF_AP)") < (SRC / "radio_guard.cpp").read_text().index("result = __real_esp_wifi_start()"),
         "owner claim and confirmation bind to their network interfaces": all(check in web for check in (
             "setup_ap && server.client().localIP() != WiFi.softAPIP()",
-            "if (!on_home_interface())",
+            "if (io.is_http() && !on_home_interface())",
             "server.client().localIP() == WiFi.localIP()",
             "(peer & ap_mask) != (uint32_t(WiFi.softAPIP()) & ap_mask)",
         )),
@@ -159,7 +159,7 @@ def wired_in():
             any(line.strip() == "-Wl,--wrap=esp_wifi_start" for line in ini.splitlines()),
         "only the guard sets the channel width": width_setters == ["radio_guard.cpp"],
         "an interrupted erase resumes before Preferences open":
-            "void setup() {\n    factory_data::resume_erase();" in main_cpp,
+            re.search(r"void setup\(\) \{(?:\s+const auto \*boot_slot = esp_ota_get_running_partition\(\);\s+last_trigger = restart_trigger::take\([^;]*;)?\s+factory_data::resume_erase\(\);", main_cpp) is not None,
         "update connections use the date-checked trust": "config.crt_bundle_attach = attach_trust;" in release,
         "updates use TLS 1.2, strong suites and curves only": all(call in release for call in (
             "mbedtls_ssl_conf_min_version(", "mbedtls_ssl_conf_curves(", "mbedtls_ssl_conf_ciphersuites(")),

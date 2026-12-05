@@ -1,6 +1,6 @@
 # Bluetooth batteries
 
-These features are only in the `listener_ble` build, which is not for sale. The product is Wi-Fi only.
+The public Rev C firmware includes optional battery monitoring and the installer phone Dashboard. Enable the battery links individually in the Dashboard.
 
 Open **Settings → Batteries** to configure direct battery monitoring. brain_zero
 can read the qualified JK Bluetooth profile and the PACE CAN-to-BLE bridge at

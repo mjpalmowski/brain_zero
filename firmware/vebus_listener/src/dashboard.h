@@ -70,6 +70,7 @@ footer{max-width:1100px;margin:auto;padding:0 16px 20px;color:var(--muted);font-
 <section aria-labelledby="battery-heading"><h2 id="battery-heading">Battery</h2><div class="grid" id="battery-gauges"></div></section>
 <h2>ESS control</h2>
 <div class="card"><div class="k">Grid setpoint</div><div class="v" id="ctl">–</div><div class="s" id="ctl-s"></div><div class="s" id="ctl-why"></div>
+<a id="overview-ess-setup" href="/multi" hidden>Inverter setup</a>
 <details class="overview-fold"><summary>ESS settings</summary><div class="ctl"><button type="button" id="ess-run" disabled>Start ESS</button><button type="button" id="ess-stop" disabled>Stop ESS</button><a href="/ess">ESS settings</a></div>
 <div class="s" id="ctl-msg">ESS pauses while another VE.Bus controller is active.</div></details></div>
 <details class="card overview-fold"><summary>AC readings</summary><div class="grid" id="ac-gauges"></div></details>
@@ -313,6 +314,15 @@ const grid=w=>w===0?"0 W":format(w>0?"Export {watts} W":"Import {watts} W",{watt
 function renderCtl(s){
 const c=s.ctl,e=s.ess;
 if(!c||!e)return;
+const missing=c.ess_layout==="absent";
+$("overview-ess-setup").hidden=!missing;
+$("ess-run").disabled=missing;
+$("ess-stop").disabled=missing;
+if(missing){
+    put("ctl",tr("Inactive"),false);
+    $("ctl").className="v";$("ctl-s").textContent=tr("ESS Assistant not installed");$("ctl-why").textContent="";
+    return;
+}
 const writing=e.run&&c.state==="writing",confirmed=writing&&s.setpoint_fresh===1;
 put("ctl",!e.run?"Off":writing&&Number.isFinite(e.setpoint_w)?esc(grid(e.setpoint_w)):"Waiting",false);
 $("ctl").className="v"+(confirmed?" good":e.run?" warn":"");
@@ -337,6 +347,7 @@ function unavailable(){
     for(const {card,note} of gauges){card.classList.add("stale");note.textContent="Controller unavailable"}
 }
 function lockOverview(){
+    $("overview-ess-setup").hidden=true;
     $("ess-run").disabled=$("ess-stop").disabled=true;
     $("overview-status").textContent="connecting…";
     $("overview-view").classList.add("awaiting-data");
@@ -348,7 +359,7 @@ consoleViews.register("/",1000,lockOverview,async function refreshOverview(signa
     if(signal.aborted)return;
     render(state);
     $("overview-view").classList.remove("awaiting-data");
-    $("ess-run").disabled=$("ess-stop").disabled=false;
+
 },unavailable);
 })();
 </script></section>)HTML"

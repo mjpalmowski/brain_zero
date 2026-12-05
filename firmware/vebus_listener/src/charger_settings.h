@@ -46,6 +46,7 @@ uint8_t setting_id(int index, Profile profile = Profile::CHARGER);
 const char *key(int index, Profile profile = Profile::CHARGER);
 const char *stage_name(Stage stage);
 bool schema_ok(int index, const Parameter &p, Profile profile, uint8_t nominal_voltage, uint32_t firmware);
+int power_limit(const View &view);
 // Parse the form's encoding. The connected device's descriptor and voltage class
 // establish the range in plan().
 bool power_change(const View &view, int watts, float battery_v, Change &change, char *why, size_t cap);

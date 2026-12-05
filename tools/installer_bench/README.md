@@ -1,0 +1,71 @@
+# Installer Dashboard acceptance harness
+
+The UI replay uses the actual compiled web pages and the app's packaged pages. The USB scenarios use a paired phone, the labelled spare `bz-test-0001` and the independent MK3 dummy. They assert control values, native picker state, firmware responses and dummy write counts.
+
+## Replay the web and mobile forms
+
+Build the public listener PlatformIO environment, run `export_dashboard.py` on its ELF to update the app's `src/dashboard-assets.zip`, then run `npm run build` in each mobile app. Install Python dependencies `pyelftools`, `requests` and `playwright`. The default browser is Microsoft Edge.
+
+```text
+python tools/installer_bench/capture_reference.py --origin http://<controller> --owner <private-owner-file> --output <private-readings.json>
+python tools/installer_bench/compare_views.py --elf <installer-firmware.elf> --mobile <mobile-app>/www/dashboard --readings <private-readings.json>
+node tools/installer_bench/panel_language.mjs <mobile-app>
+python tools/installer_bench/check_settings_routes.py
+```
+
+The capture opens an owner session and reads the models. Replay runs locally, blocks extra frame resource loads, compares field values, labels, option sets and disabled states, and exercises the indexed fields in each writable group. The charger scenario verifies cancellation, confirmation and the original-value fields against a submission from the compiled web form. Pass `--grid-fixture` for a separate run with confirmed grid and PV support. It exercises the AC reconnect and PV duration form values and revision guards. The language test drives the production panel and binary wire client against an in-memory peripheral. The route audit detects an unclassified web mutation.
+
+## Android over USB
+
+Use the onboarding debug APK on the bench phone. Open the app and run the pairing script while the labelled spare is in setup. The script prints a local CDP endpoint. The files scenario uses Android DocumentsUI, device accessibility labels and scrcpy 4.0 touch input. The dummy must identify itself as `HQ00000DUMY` in `mk3-bench` mode.
+
+```text
+python pair_android.py --serial <adb-serial> --package uk.mjpalmowski.brainzero.configure.onboarding --label <private-unit.json> --owner <private-owner-file>
+python qualify_phone.py --cdp <usb-cdp> --unit bz-test-0001 --dummy http://<dummy>
+python files_roundtrip.py --cdp <usb-cdp> --serial <adb-serial> --dummy http://<dummy>
+```
+
+## iPhone over USB
+
+Install the internal TestFlight build. On a paired developer iPhone, launch the app with its explicit inspection argument. The normal launch keeps inspection disabled. The documented CoreDevice and Web Inspector services provide USB input and web control contexts.
+
+```text
+python -m pymobiledevice3 developer core-device launch-application --userspace --kill-existing -- uk.mjpalmowski.brainzero.configure --inspect-dashboard
+python -m pymobiledevice3 webinspector cdp --udid <udid> --port 19223
+python pair_iphone.py --device <udid> --label <private-unit.json> --owner <private-owner-file>
+python ios_webview.py saved
+python ios_webview.py state
+python iphone_files.py --device <udid> --dummy http://<dummy>
+python iphone_settings.py --dummy http://<dummy>
+```
+
+The files scenario uses On My iPhone and searches for the exact bench file. Its confirmation requires one changed setting. It checks the inverter image and write counter after restoring the original file. Use `--existing` when resuming after a verified export into that folder. The preference scenario restores each controller value before proceeding. Keep the phone unlocked.
+
+On Windows the iPhone tools use `pymobiledevice3`, `websocket-client`, `requests` and the WinRT bindings for Windows Media OCR, Graphics Imaging, Storage Streams and Globalization. Native sheets are asserted by accessibility labels. For icon-only toolbars the bench profile supplies a normalized hit point, and some text controls use local OCR for hit testing. Images stay in memory. Web and inverter assertions use structured data.
+
+## Two-phone Bluetooth handoff
+
+Run `invite_phone.py --serial <adb-serial> --port <android-port>` after enrolling Android to check its native confirmation and open the second pairing window. Then enroll the iPhone.
+
+Use the foreground handoff harness with both phones unlocked and their apps in the foreground. Each run waits for the second phone to report that the spare is occupied, triggers the event on the holder and measures time to the first live snapshot on the waiting phone. It also requires two live updates and a battery reading. Use `--prepare` to establish the requested holder before measurement. Unlock the holder before the next run.
+
+```text
+python lifecycle_handoff.py --android <adb-serial> --android-port <android-port> --iphone <udid> --ios-python <python-with-pymobiledevice3> --holder android --event background --prepare
+```
+
+Repeat with each holder for `background`, `link-loss` and `lock`. Controlled link loss disconnects the holder's native GATT link while its Dashboard stays open. The Android-only `suspend` case pauses the WebView debugger with the connection intact to exercise the controller's foreground timeout.
+
+For a Bluetooth handoff check, enroll both physical phones, connect the iPhone Dashboard and close the Android Dashboard. Run `python two_phones.py --android-port <android-port>` with Web Inspector on the iPhone. The harness checks the waiting message, keeps the holder connected until release, and waits for the other phone to open its live Dashboard without another tap. It repeats with the phones reversed.
+
+## AC input and AC-coupled PV
+
+The physical MK3 dummy uses the separate bench source tree under `shop/compliance/bench/vebus-dummy`. That tree on the bench already includes the changes. For another copy of the same MK3 source, apply the [dummy firmware and native test patch](vebus-dummy-ac-pv.patch) from the bench repository root, build the `mk3_bench` PlatformIO environment and install through the dummy's firmware page.
+
+Pair one phone to `bz-test-0001` and open its Dashboard. Use the Android port printed by `pair_android.py` or the iPhone Web Inspector port. Run from this directory with a fresh, private baseline filename for each phone.
+
+```text
+python ac_pv.py --phone android --port <android-port> --dummy http://<dummy> --dummy-password <password-file> --baseline <android-baseline.json>
+python ac_pv.py --phone iphone --port 19223 --dummy http://<dummy> --dummy-password <password-file> --baseline <iphone-baseline.json>
+```
+
+The harness temporarily enables ESS control, saves three AC return limits and a PV duration, and operates the normal Dashboard buttons and confirmations. It exercises manual and timed restoration of both controls. Separate SOC and voltage changes on the dummy test each AC return threshold while the other input stays above its threshold. Each observation is a JSON line with the dummy's mains state, grid connection, status words and transition counts. The full run also verifies the original ESS settings, battery inputs, inverter write count and settings-file digest. If USB disconnects, reconnect the same Dashboard and repeat the command with `--restore <baseline.json>`.

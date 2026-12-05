@@ -14,7 +14,7 @@
     "<a href='/charger'>Charger</a><a href='/system'>System</a><a href='/user-admin'>User Admin</a>" \
     "</div></nav>" \
     "<script>(()=>{" \
-    "const send=window.fetch.bind(window);let leaving=false;" \
+    "window.bzConfirm=window.bzConfirm||(message=>window.confirm(message));const send=window.fetch.bind(window);let leaving=false;" \
     "window.fetch=async(...args)=>{const r=await send(...args);" \
     "if(r.status===401&&!leaving&&r.url.startsWith(location.origin+'/')){leaving=true;location.reload()}" \
     "return r};" \

@@ -151,7 +151,7 @@ class Preferences {
   public:
     bool begin(const char *name, bool = false) { space = name; return true; }
     bool isKey(const char *k) { return host::nvs.count(key(k)) != 0; }
-    bool remove(const char *k) { return host::nvs.erase(key(k)) != 0; }
+    bool remove(const char *k) { return !host::nvs_fails && host::nvs.erase(key(k)) != 0; }
     size_t getBytesLength(const char *k) { return isKey(k) ? host::nvs[key(k)].size() : 0; }
     size_t getBytes(const char *k, void *out, size_t cap) {
         if (!isKey(k) || host::nvs[key(k)].size() > cap) return 0;
@@ -163,6 +163,11 @@ class Preferences {
         if (host::nvs_fails) return 0;
         host::nvs[key(k)].assign(static_cast<const uint8_t *>(data), static_cast<const uint8_t *>(data) + n);
         return n;
+    }
+    size_t putBool(const char *k, bool v) { return putBytes(k, &v, sizeof v); }
+    bool getBool(const char *k, bool fallback) {
+        bool v;
+        return getBytes(k, &v, sizeof v) == sizeof v ? v : fallback;
     }
     size_t putString(const char *k, const String &v) { return putBytes(k, v.c_str(), v.length()); }
     String getString(const char *k, const char *fallback = "") {

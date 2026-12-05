@@ -31,9 +31,9 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <soc/esp32s3/rtc.h>
+#include <esp_ota_ops.h>
 #ifdef BRAIN_ZERO_BLE
 #include <WiFi.h>
-#include <esp_ota_ops.h>
 #include <esp_system.h>
 #endif
 #include <atomic>
@@ -50,6 +50,10 @@
 #include "freertos/stream_buffer.h"
 #include "controller_time.h"
 #include "diagnostics.h"
+#include "restart_trigger.h"
+#ifdef BRAIN_ZERO_INSTALLER
+bool listener_restart(restart_trigger::Cause cause,char *why,size_t cap);
+#endif
 #include "bus_recorder.h"
 #ifdef BRAIN_ZERO_BLE
 #include "debug_log.h"
@@ -83,6 +87,7 @@
 #include "warning_history.h"
 #include "factory_data.h"
 #include "web.h"
+#include "installer_ble.h"
 #include "wifi_recovery.h"
 
 #ifndef VEBUS_INVERT_RX
@@ -154,6 +159,9 @@ warnings::Live warning_live;
 warnings::InputWatch input_watch;
 constexpr char WARNING_HISTORY_KEY[] = "warnhist1";
 uint32_t system_boot_id = 0;
+extern "C" volatile restart_trigger::Record brain_zero_restart_record;
+using restart_trigger::Cause;
+Cause pending_trigger = Cause::NONE, last_trigger = Cause::NONE;
 int64_t system_restart_at = -1;
 bool system_restart_wifi = false;
 bool system_restart_firmware = false;
@@ -868,6 +876,21 @@ void read_commands() {
             web::reconnect();
             continue;
         }
+#ifdef BRAIN_ZERO_INSTALLER
+        if (strcmp(cmd, "installer restart") == 0) {
+            char why[120]{};
+            say("# installer: %s\n",listener_restart(restart_trigger::Cause::INSTALLER_UART,why,sizeof why)?"restart queued":why);
+            continue;
+        }
+        if (strcmp(cmd, "installer status") == 0) {
+            char line[160]; installer_ble::describe(line,sizeof line); say("# installer: %s\n",line);
+            continue;
+        }
+        if (strcmp(cmd, "installer setup") == 0) {
+            say("# installer: %s\n",web::installer_setup()?"setup Wi-Fi active":"setup unavailable");
+            continue;
+        }
+#endif
         if (strcmp(cmd, "wifi reset") == 0) {
             say("# wifi: %s\n", web::reset_wifi() ? "restoring provisioned network" : "could not restore provisioned network");
             continue;
@@ -1023,6 +1046,10 @@ void listener_ess(web::EssView &v) {
     }
     v.multi_flags = requester.multi_flags();
     v.inverter = requester.inverter_view(now, st);
+    if (!strcmp(v.inverter.ess_layout, "absent")) {
+        v.decision = {};
+        snprintf(v.decision.why, sizeof v.decision.why, "ESS Assistant not installed");
+    }
     v.voltage_valid = fresh(st.bat_v, now, ess::HOLD_SAMPLE_MAX_US) && isfinite(st.bat_v.v) && st.bat_v.v > 0;
     v.voltage = st.bat_v.v;
     v.voltage_hold_confirmed = v.decision.voltage_hold && ac_input.grid == 1 &&
@@ -1088,6 +1115,17 @@ bool listener_inverter_command(const char *key, const char *value, char *why, si
     xSemaphoreGive(state_lock);
     return ok;
 }
+
+#ifdef BRAIN_ZERO_INSTALLER
+void listener_installer_read_state(bool &active,bool &done) {
+    xSemaphoreTake(state_lock,portMAX_DELAY);
+    const auto &read=requester.settings();
+    active=read.active;done=read.done && !read.inspection;
+    xSemaphoreGive(state_lock);
+}
+bool listener_installer_access() { return requester.settings_allowed(); }
+int listener_installer_target() { return ess_settings.max_charge_w; }
+#endif
 
 void listener_charger(charger::View &v) {
     xSemaphoreTake(state_lock, portMAX_DELAY);
@@ -1193,6 +1231,8 @@ bool listener_pv_request(bool disable,uint32_t base,char *why,size_t cap){
     const int64_t now = esp_timer_get_time();
     const char *blocked = !requester.runtime_allowed() ? "Requires Control my inverter" : disable ? requester.firmware_gate(now) : nullptr;
     const auto &wire = requester.pv_wire();
+    if (!blocked && disable && !strcmp(requester.ess_layout_status(now), "absent"))
+        blocked = "AC PV control requires the ESS Assistant";
     if (!blocked && disable && !wire.wanted && !wire.ready(now))
         blocked = "Wait for fresh PV flag readback and idle controls";
     const bool ok = !blocked && pv_disable.request(disable,base,why,cap);
@@ -1257,7 +1297,16 @@ static const restart_bluetooth::Hooks restart_bluetooth_hooks{
     restart_pause_bluetooth, battery_ble::quiescent, restart_restore_bluetooth};
 
 #endif
-bool listener_restart(char *why, size_t cap) {
+const char *listener_last_restart_trigger() { return restart_trigger::label(last_trigger); }
+
+void listener_cancel_manual_restart() {
+    // Called synchronously by the request that reserved the restart, before the loop can service it.
+    system_restart_at = -1;
+    pending_trigger = Cause::NONE;
+    system_restart_message = "Restart cancelled: settings storage failed";
+}
+
+bool listener_restart(Cause cause, char *why, size_t cap) {
     xSemaphoreTake(state_lock, portMAX_DELAY);
     const bool busy = manual_restart_busy_locked(esp_timer_get_time());
     xSemaphoreGive(state_lock);
@@ -1271,6 +1320,7 @@ bool listener_restart(char *why, size_t cap) {
         snprintf(why, cap, "Finish the current firmware update first."); return false;
     }
 #endif
+    pending_trigger = cause;
     system_restart_at = esp_timer_get_time() + 1000000; // send the HTTP response first
     system_restart_message = "Controller restart queued";
     return true;
@@ -1288,13 +1338,14 @@ static bool wifi_restart_safe_locked(int64_t now) {
            s.actual_mode == 7 && warnings::fresh(s.actual_mode_t, now);
 }
 
-bool listener_wifi_restart() {
+bool listener_wifi_restart(bool has_ip) {
     if (system_restart_at >= 0) return system_restart_wifi;
     const int64_t now = esp_timer_get_time();
     xSemaphoreTake(state_lock, portMAX_DELAY);
     const bool safe = wifi_restart_safe_locked(now);
     xSemaphoreGive(state_lock);
     if (!safe) return false;
+    pending_trigger = has_ip ? Cause::WIFI_GATEWAY : Cause::WIFI_NO_IP;
     system_restart_wifi = true;
     system_restart_shutdown = true; // The Wi-Fi loop starts the radio shutdown immediately.
     system_restart_at = now + int64_t(wifi_recovery::RESTART_WAIT_MS) * 1000;
@@ -1391,6 +1442,7 @@ static const char *maintenance_queue(firmware_maintenance::Action action, const 
         return "Finish the current firmware update before checking GitHub.";
     if (const char *why = firmware_maintenance::state().prepare(firmware_maintenance::record(), action, build,
                                                                running->address, diagnostics::RELEASE_VERSION)) return why;
+    pending_trigger = action == firmware_maintenance::Action::CHECK ? Cause::MAINTENANCE_CHECK : Cause::MAINTENANCE_DOWNLOAD;
     system_restart_maintenance = true;
     system_restart_at = esp_timer_get_time() + 1500000;
     system_restart_message = "Preparing firmware update.";
@@ -1407,9 +1459,15 @@ static const char *maintenance_request_problem() {
         return "A GitHub firmware operation is already in progress.";
     return nullptr;
 }
+bool listener_firmware_bluetooth_allocated() {
+#ifdef BRAIN_ZERO_INSTALLER
+    if (installer_ble::allocated()) return true;
+#endif
+    return battery_ble::allocated();
+}
 const char *listener_firmware_release_check() {
     if (const char *why = maintenance_request_problem()) return why;
-    if (battery_ble::allocated()) return maintenance_queue(firmware_maintenance::Action::CHECK, nullptr);
+    if (listener_firmware_bluetooth_allocated()) return maintenance_queue(firmware_maintenance::Action::CHECK, nullptr);
     firmware_maintenance::state().activity(millis());
     return firmware_release_job::check(diagnostics::RELEASE_VERSION, firmware_ota::status().max_bytes);
 }
@@ -1417,7 +1475,7 @@ const char *listener_firmware_release_stage(const char *tag) {
     if (const char *why = maintenance_request_problem()) return why;
     firmware_release::Build build;
     if (const char *why = firmware_release_job::selection(tag, build)) return why;
-    if (battery_ble::allocated()) return maintenance_queue(firmware_maintenance::Action::STAGE, &build);
+    if (listener_firmware_bluetooth_allocated()) return maintenance_queue(firmware_maintenance::Action::STAGE, &build);
     const char *why = firmware_release_job::stage(tag, listener_firmware_download_begin, listener_firmware_download_end);
     if (!why) firmware_maintenance::state().activity(millis());
     return why;
@@ -1425,6 +1483,7 @@ const char *listener_firmware_release_stage(const char *tag) {
 const char *listener_firmware_maintenance_cancel() {
     auto &maintenance = firmware_maintenance::state();
     if (maintenance.pending() && system_restart_maintenance) {
+        pending_trigger = Cause::NONE;
         system_restart_at = -1; system_restart_maintenance = false;
         if (system_restart_shutdown) web::cancel_recovery_restart();
         system_restart_shutdown = false;
@@ -1471,6 +1530,7 @@ const char *listener_firmware_restart(firmware_ota::Action action) {
 #endif
     if (!listener_firmware_allowed()) return "Connect mains and wait for inverter operations to finish.";
     if (const char *why = firmware_ota::queue(action)) return why;
+    pending_trigger = action == firmware_ota::Action::INSTALL ? Cause::INSTALL : Cause::ROLLBACK;
     system_restart_firmware = true;
     system_restart_at = esp_timer_get_time() + 1500000;
     system_restart_message = "Firmware restart queued";
@@ -1587,8 +1647,12 @@ void listener_selected_battery(external_battery::View &out) {
 void listener_bms_settings(BatterySettings &out) {
     xSemaphoreTake(state_lock,portMAX_DELAY);out=battery_settings;xSemaphoreGive(state_lock);
 }
-void listener_bms_guard(battery_control::View &out) {
-    xSemaphoreTake(state_lock,portMAX_DELAY);out=bms_guard_view;xSemaphoreGive(state_lock);
+const char *listener_bms_guard(battery_control::View &out) {
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    out = bms_guard_view;
+    const char *layout = requester.ess_layout_status(esp_timer_get_time());
+    xSemaphoreGive(state_lock);
+    return layout;
 }
 bool listener_bms_set(BatterySettings next,char *why,size_t cap) {
     if (firmware_maintenance::state().active() || firmware_maintenance::state().pending() ||
@@ -1700,6 +1764,7 @@ void listener_settings(vebus::Requester::SettingsRead &out, web::InverterSetupVi
             setup->nominal_voltage = model->nominal_voltage;
             setup->ess_setpoint_ram = requester.ess_discovered_ram(now);
         }
+        setup->ess_layout = requester.ess_layout_status(now);
         setup->can_upload = !requester.settings_write_firmware_gate(now);
         if (out.inspection && out.active) setup->status = "reading";
         else if (ready) setup->status = "ready";
@@ -1968,6 +2033,9 @@ size_t listener_tx_json(char *out, size_t cap) {
 }
 
 void setup() {
+    const auto *boot_slot = esp_ota_get_running_partition();
+    last_trigger = restart_trigger::take(brain_zero_restart_record, esp_reset_reason() == ESP_RST_SW && boot_slot,
+                                         boot_slot ? boot_slot->subtype : 0, esp_rtc_get_time_us());
     factory_data::resume_erase();  // before anything opens Preferences
     system_boot_id = esp_random();
     ac_input.revision=system_boot_id;
@@ -2180,10 +2248,16 @@ void loop() {
                 cancelled = "Firmware restart cancelled. Release BOOT and check the OTA slot.";
             } else {
                 if (system_restart_wifi) web::mark_recovery_restart();
+                // A restart of an unconfirmed trial boots the previous slot on this two-slot board.
+                const auto *target = firmware_ota::status().trial ? esp_ota_get_next_update_partition(nullptr)
+                                                                  : esp_ota_get_boot_partition();
+                if (target) restart_trigger::remember(brain_zero_restart_record, pending_trigger, target->subtype,
+                                                       esp_rtc_get_time_us());
                 ESP.restart();
             }
         }
         if (cancelled) {
+            pending_trigger = Cause::NONE;
             system_restart_at = -1;
             system_restart_message = cancelled;
             if (system_restart_shutdown) web::cancel_recovery_restart();

@@ -60,6 +60,7 @@ footer{max-width:900px;margin:auto;padding:0 16px 20px;color:var(--muted);font-s
 <header><h1>ESS settings</h1><a href="/diagnostics">Diagnostics</a></header>
 <main>
 <p id="status" role="status">Loading ESS status…</p>
+<p id="ess-setup" hidden>You can prepare settings here for when you install ESS. <a href="/multi">Inverter setup</a></p>
 <h2>Inverter access</h2>
 <div class="card">
 <label for="inverter-access">Mode</label>
@@ -69,7 +70,7 @@ footer{max-width:900px;margin:auto;padding:0 16px 20px;color:var(--muted);font-s
 <form id="f" autocomplete="off" novalidate><fieldset id="ess-fields" style="border:0;padding:0;margin:0" disabled>
 <h2>ESS control</h2>
 <div class="card">
-<div class="row"><label class="name" for="run">Start ESS</label><input type="checkbox" id="run" name="run">
+<div class="row"><label id="run-label" class="name" for="run">Start ESS</label><input type="checkbox" id="run" name="run">
 <span class="hint">The controller yields to Venus when it detects an MK3 master.</span></div>
 </div>
 <h2>ESS mode</h2>
@@ -226,14 +227,17 @@ function showStatus(message){const status=$("status");if(status.textContent!==me
 function highlightSchedule(slot){
 for(let i=1;i<=5;i++){const row=$("r"+i),active=slot==i-1;if(row.classList.contains("active")!==active){row.classList.toggle("active",active);row.setAttribute("aria-current",String(active));showWindow(i)}}}
 function live(st,s){
-const controlling=st.run&&st.ctl==="writing",slot=controlling?st.schedule:-1;
-const status=[t(st.ctl==="paused"?"Venus (MK3) is in control":savedAccess===0?"Monitor only":savedAccess===1?"Monitor and change settings":!st.run?"ESS is off":controlling?"ESS active":"Waiting for inverter control")];
+const missing=st.ess_layout==="absent";
+$("ess-setup").hidden=!missing;
+$("run-label").textContent=t(missing?"Start ESS when installed":"Start ESS");
+const controlling=!missing&&st.run&&st.ctl==="writing",slot=controlling?st.schedule:-1;
+const status=[t(missing?"ESS Assistant not installed":st.ctl==="paused"?"Venus (MK3) is in control":savedAccess===0?"Monitor only":savedAccess===1?"Monitor and change settings":!st.run?"ESS is off":controlling?"ESS active":"Waiting for inverter control")];
 if(slot>=0)status.push(fmt("Charge window {slot}",{slot:slot+1}));
 if(controlling&&st.grid_hold)status.push(t("Grid hold requested"));
 else if(controlling&&st.charging)status.push(t("Charging requested"));
 showStatus(status.join(" · "));
 highlightSchedule(slot);
-$("voltage-hold-status").textContent=!s.voltage_hold_cv?"Off":!controlling?"Waiting for ESS control":
+$("voltage-hold-status").textContent=!s.voltage_hold_cv?"Off":missing?t("Inactive without ESS"):!controlling?"Waiting for ESS control":
 st.voltage_hold_confirmed?"Grid supply confirmed":st.voltage_hold?t("Low-voltage hold active. Grid supply requested."):
 )HTML"
 #ifdef BRAIN_ZERO_BLE
@@ -322,13 +326,13 @@ try{const r=await fetch("/api/ess",{method:"POST",headers:{"Content-Type":"appli
 const j=await r.json();if(!j.ok){$("msg").textContent=fmt("Refused. {reason}",{reason:t(j.error)});return}
 const saved=await load(true),grid=saved.schedule_grid_after_target;
 const verified=grid?.length===5&&grid.every((on,i)=>Number(on)===Number(b.get("s"+(i+1)+"_grid_after_target")));
-$("msg").textContent=verified?fmt(saved.run?"Settings saved. ESS is on. {mode}":"Settings saved. ESS is off. {mode}",
-{mode:t(E("mode").selectedOptions[0]?.textContent||"")}):"The controller readback differs from the settings submitted.";
+$("msg").textContent=verified?t(j.message):t("The controller readback differs from the settings submitted.");
 }catch(err){$("msg").textContent="Could not verify the save. Reload to check the settings."}});
 $("reload").addEventListener("click",()=>load(true).then(()=>$("msg").textContent="reloaded").catch(offline));
 function lockEss(){
     ++readVersion;
     savedAccess=null;
+    $("ess-setup").hidden=true;
     accessSelect.disabled=applyAccess.disabled=$("ess-fields").disabled=true;
     showStatus("Loading ESS status…");
 }

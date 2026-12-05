@@ -115,8 +115,8 @@ bool notification(int index, const Identity &id, const Snapshot &s,
     case EXTERNAL_SOC: v = external_soc ? s.external_soc : NAN; break;
     case EXTERNAL_V: v = external_voltage ? s.external_voltage : NAN; break;
     case DC_V: v = value(s.bus.bat_v); break;
-    case DC_A: v = value(s.bus.bat_a); break;
-    case DC_W: v = value(s.bus.bat_v) * value(s.bus.bat_a); break;
+    case DC_A: v = value(s.bus.reported_battery_current()); break;
+    case DC_W: v = value(s.bus.bat_v) * value(s.bus.reported_battery_current()); break;
     case IN_V: v = value(s.bus.mains_v); break;
     case IN_A: v = value(s.bus.mains_a); break;
     case IN_W: v = -value(s.bus.acin_w); break; // VE.Bus snapshot +export -> GX +import

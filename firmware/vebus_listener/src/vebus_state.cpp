@@ -159,6 +159,7 @@ void Decoder::reset_monitor() {
     s_.aux_bit = -1;
     s_.ac_monitor = AcMonitor();
     s_.dc_info_v.t = dc_factor_t_ = NEVER;
+    s_.bat_a.t = s_.charge_a.t = s_.discharge_a.t = NEVER;
     s_.inverter_firmware = 0;
     s_.inverter_firmware_at = NEVER;
 }
@@ -441,7 +442,7 @@ size_t to_json(const State &s, int64_t now, const char *extra, char *out, size_t
     j.reading("acout_w", s.acout_w, now, 0);
     j.reading("acin_w", s.acin_w, now, 0);
     j.reading("bat_v", s.bat_v, now, 2);
-    j.reading("bat_a", s.bat_a, now, 1);
+    j.reading("bat_a", s.reported_battery_current(), now, 1);
     j.reading("dc_info_v", s.dc_info_v, now, 2);
     j.reading("soc", s.soc, now, 1);
     j.reading("mains_v", s.mains_v, now, 2);

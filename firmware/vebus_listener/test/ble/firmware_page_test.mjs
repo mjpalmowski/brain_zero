@@ -7,7 +7,7 @@ const script=source.match(/<script>([\s\S]*?)<\/script>/)[1];
 const nodes=new Map(),calls=[];
 function element(id){
     if(!nodes.has(id))nodes.set(id,{id,files:[],disabled:false,hidden:false,textContent:'',listeners:{},
-        addEventListener(k,f){this.listeners[k]=f},removeAttribute(k){delete this[k]}});
+        addEventListener(k,f){this.listeners[k]=f},setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]}});
     return nodes.get(id);
 }
 let fw,release,post;

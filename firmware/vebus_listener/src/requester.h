@@ -156,6 +156,7 @@ class Requester {
     uint32_t inverter_firmware() const { return inverter_firmware_; }
     uint8_t ess_setpoint_ram() const { return write_profile_ ? ess_discovered_ram_ : 0; }
     uint8_t ess_discovered_ram(int64_t now) const;
+    const char *ess_layout_status(int64_t now) const;
     int64_t controls_invalidated_at() const { return controls_invalidated_at_; }
     bool ignore_ac_transfer_pending(int64_t now) const;
     int last_written() const { return ctl_written_w_; }  // the setpoint last sent, or NOT_WRITTEN (since another master)
@@ -366,7 +367,6 @@ class Requester {
     void observe_firmware(const uint8_t *p, size_t k);
     bool runtime_firmware_verified() const;
     void reset_ess_layout();
-    const char *ess_layout_status(int64_t now) const;
     bool ess_discovery_available(int64_t now) const;
     Kind ess_layout_job() const;
     const char *ess_layout_reply(const uint8_t *p, size_t k);

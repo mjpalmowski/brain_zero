@@ -1,11 +1,7 @@
-"""The host tests on the Bluetooth build's source (`pio run -e listener_ble`).
+"""Run the host suite against the public Rev C battery feature set.
 
-    python firmware/vebus_listener/test/ble_variant_check.py
-
-The product's tests read the source as it stands, which is the product: Bluetooth is off. This makes a
-throw-away copy with every BRAIN_ZERO_BLE condition resolved to on, adds test/ble and the Bluetooth
-translations, and runs the same tests and the Bluetooth ones there. The only compiler needed is
-PlatformIO's MinGW g++ (override with CXX).
+Build the listener target first so its pinned NimBLE source is available.
+The host toolchain can be selected with CXX.
 """
 import os
 import re
@@ -120,14 +116,17 @@ def main():
         run([str(Path(CXX).with_name("ar.exe" if CXX.endswith(".exe") else "ar")), "rcs", library, *objects], fw)
 
         built = {}
-        for test in sorted((fw / "test").glob("*_test.cpp")):
+        for index, test in enumerate(sorted((fw / "test").glob("*_test.cpp"))):
+            if test.name == "mp2_bench_preflight_test.cpp":
+                continue  # Separate inverter-programming target, requires a VFF fixture and OpenSSL.
             if test.name in ("web_auth_test.cpp", "parser_test.cpp", "battery_ble_notification_test.cpp"):
                 continue  # built by the checks below
             extra, includes = [], []
             if test.name == "firmware_release_job_test.cpp":
                 extra = ["src/firmware_release_job.cpp", "src/firmware_release_parser.cpp"]
                 includes = ["-I", "test/release_stubs"]
-            exe = build / f"{test.stem}.exe"
+            # Windows applies an elevation heuristic to an executable named "installer".
+            exe = build / f"host-test-{index}.exe"
             made = run([CXX, "-std=gnu++14", "-O1", "-static", *includes, "-I", "src", "-I", "test", "-I", ".",
                         "-I", CJSON_INCLUDE, test, *extra, library, "-o", exe], fw)
             if made.returncode:
@@ -139,7 +138,8 @@ def main():
                    run([sys.executable, "-B", "test/battery_mqtt_check.py", built["battery_mqtt_test"]], fw))
         for script in ("battery_translation_check.py", "web_auth_check.py", "security_check.py"):
             report(script, run([sys.executable, "-B", f"test/{script}"], fw))
-        nimble = FW / ".pio/libdeps/listener_ble/NimBLE-Arduino/src/NimBLEUtils.cpp"  # build listener_ble once first
+        report("commissioned installer invitations", run([sys.executable, "-B", "test/web_auth_check.py", "--installer"], fw))
+        nimble = FW / ".pio/libdeps/listener/NimBLE-Arduino/src/NimBLEUtils.cpp"
         report("test_task_notification_isolation.py",
                run([sys.executable, "-B", root / "tools/bms_ble/test_task_notification_isolation.py",
                     "--cxx", CXX, "--nimble-utils", nimble], fw))

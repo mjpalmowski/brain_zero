@@ -169,6 +169,7 @@ enum wl_status_t { WL_IDLE_STATUS, WL_CONNECTED = 3, WL_DISCONNECTED = 6 };
 enum wifi_mode_t { WIFI_MODE_NULL, WIFI_MODE_STA, WIFI_MODE_AP, WIFI_MODE_APSTA };
 #define WIFI_OFF WIFI_MODE_NULL
 #define WIFI_STA WIFI_MODE_STA
+#define WIFI_AP WIFI_MODE_AP
 #define WIFI_AP_STA WIFI_MODE_APSTA
 #define WIFI_SCAN_RUNNING -1
 enum wifi_phy_mode_t { WIFI_PHY_MODE_HT20 = 3, WIFI_PHY_MODE_HT40 };
@@ -258,8 +259,10 @@ struct HostWiFi {
     template <class T> void onEvent(T) {}
     void persistent(bool) {}
     void setHostname(const char *) {}
+    wifi_mode_t getMode() const { return static_cast<wifi_mode_t>(host::mode); }
     bool mode(wifi_mode_t m) {  // as Arduino: switching off deinitialises, so the driver forgets every limit
         if (m == WIFI_MODE_NULL) {
+            host::ap_active = false;
             host::mode = m;
             host::radio_started = false;
             host::width = WIFI_BW_HT40; host_ap_width() = WIFI_BW_HT40;
@@ -297,6 +300,7 @@ struct HostWiFi {
     IPAddress gatewayIP() const { return IPAddress(192, 168, 4, 1); }
     String SSID() const { return "testnet"; }
     String BSSIDstr() const { return "00:00:00:00:00:00"; }
+    uint8_t *macAddress(uint8_t *out) const { memset(out, 0, 6); out[5] = 1; return out; }
     String macAddress() const { return "00:00:00:00:00:01"; }
     int RSSI() const { return -50; }
     int channel() const { return 6; }

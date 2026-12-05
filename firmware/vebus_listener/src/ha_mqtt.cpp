@@ -266,10 +266,11 @@ size_t state_json(const vebus::State &st, const web::EssView &v, int64_t now, co
     num("acout_w", fresh(st.acout_w.t, 10), st.acout_w.v, 0);
     num("acout_v", bus && fresh(st.inverter_v.t, 3), st.inverter_v.v, 2);
     num("inverter_w", fresh(st.inverter_w.t, 10), st.inverter_w.v, 0);
-    bool dc = fresh(st.bat_v.t, 10) && fresh(st.bat_a.t, 10);
-    num("battery_w", dc, st.bat_v.v * st.bat_a.v, 0);
+    const auto battery_current = st.reported_battery_current();
+    bool dc = fresh(st.bat_v.t, 10) && fresh(battery_current.t, 10);
+    num("battery_w", dc, st.bat_v.v * battery_current.v, 0);
     num("battery_v", fresh(st.bat_v.t, 10), st.bat_v.v, 2);
-    num("battery_a", fresh(st.bat_a.t, 10), st.bat_a.v, 1);
+    num("battery_a", fresh(battery_current.t, 10), battery_current.v, 1);
     if (v.external_soc_label)
         num("soc", v.external_soc_age_s >= 0, v.external_soc_value, 1);
     else

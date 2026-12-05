@@ -52,6 +52,15 @@ struct State {
     Reading bat_a;                // 0x80 frame, + = charging
     Reading charge_a, discharge_a;  // DC info frame
     Reading dc_info_v;             // DC info frame voltage, separate from the E4 reading
+    Reading reported_battery_current() const {
+        // Prefer the frequent signed 0x80 sample. Some modes only send the DC
+        // info frame, which measures both directions at the same instant.
+        if (charge_a.t == NEVER || charge_a.t != discharge_a.t ||
+            (bat_a.t != NEVER && charge_a.t - bat_a.t < 2000000)) return bat_a;
+        Reading net = charge_a;
+        net.v -= discharge_a.v;
+        return net;
+    }
     int aux_bit = -1;
     int64_t aux_info_at = NEVER;
     Reading aux_relay;            // Unscaled Winmon RAM 12, never derived from alarm flags.

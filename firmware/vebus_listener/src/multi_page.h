@@ -208,7 +208,7 @@ function renderSetup(busy,canUpload){
     if(!ready){$("setup-rows").replaceChildren();return}
 
     const rows=[["Inverter",setup.model],["Nominal DC voltage",fmt("{value} {unit}",{value:setup.nominal_voltage,unit:"V"})],
-        ["ESS Assistant",t(setup.ess_setpoint_ram?"Detected":"Unavailable")]];
+        ["ESS Assistant",t(setup.ess_setpoint_ram?"Detected":setup.ess_layout==="absent"?"Not installed":"Unavailable")]];
     for(const [id,label] of [[2,"Absorption voltage"],[3,"Float voltage"],[4,"Charge current"],
         [6,"AC input current limit"],[64,"Battery capacity"]]){
         const setting=data.settings.find(s=>s[0]===id);

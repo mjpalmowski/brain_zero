@@ -193,30 +193,32 @@ python tools/publish_firmware.py firmware-YYYYMMDD.N --notes release-notes.md --
 
 The helper accepts only the public `listener/firmware.bin`, rejects private site builds and secret headers, and checks the OTA image and hosted copy. It creates a draft with one asset, verifies GitHub's size and SHA-256, then publishes. Omit `--preview` for a stable release. Source archives and notices are linked in the description rather than attached. GitHub also generates its own source-code archive links.
 
-## Bluetooth build (compile-time switch)
+## Bluetooth on Rev C
 
-Bluetooth is off by default. The product is Wi-Fi only and compiles neither the Bluetooth modules nor NimBLE.
+The public Rev C OTA image includes the Wi-Fi Dashboard, the installer Bluetooth Dashboard and optional JK and PACE battery monitoring. The normal build is `pio run -d firmware/vebus_listener -e listener`. Both older Bluetooth environment names build the same application. Enable batteries under **Settings → Batteries**. Battery addresses and the ESS state-of-charge source stay in the controller's saved settings. [Bluetooth batteries](../../docs/bms-bluetooth.md)
 
-```sh
-pio run -d firmware/vebus_listener                   # the product, Wi-Fi only
-pio run -d firmware/vebus_listener -e listener_ble   # with Bluetooth batteries
-python firmware/vebus_listener/test/ble_variant_check.py   # tests of the Bluetooth build
-```
+On a commissioned controller, sign in on its normal Wi-Fi and open **System → Installer Bluetooth → Open pairing window**. Enter the displayed setup network and password in the app. The pairing window lasts three minutes. The controller keeps its usual Wi-Fi available after enrollment. Controllers configured for offline use at first setup can continue operating entirely on Bluetooth.
 
-`listener_ble` defines `BRAIN_ZERO_BLE`. It adds [Bluetooth batteries](../../docs/bms-bluetooth.md) and the changes
-made on that line: surplus charging, the release voltage and waiting Home Assistant MQTT requests. It keeps the
-product's password, radio and bus protections.
+### Installer Bluetooth Dashboard
 
-- It is not for sale and the product's declaration does not cover it. At the default setting the module sends
-  Bluetooth at 9 dBm, about 12.3 dBm EIRP, above the 10 dBm EIRP on the module's certificate.
-- Its build name ends in `-ble`, and the release helper refuses to publish it.
-- It updates by file upload only. Public releases have no Bluetooth and share the one update channel.
-- `assets/brand/ui-translations-ble.json` holds the messages only it has.
-- The ESPHome CAN bridge and the Pi probe tools remain on the `codex/bms-ble` branch.
+Install the brain_zero app on Android or iPhone. The controller remembers two installer phones. One Dashboard can use Bluetooth at a time alongside the two battery connections.
+
+1. Open **Set up brain_zero**, scan the controller label, join its setup Wi-Fi and sign in with the owner password.
+2. Select **Installer Bluetooth**, then **Pair this phone**. Enter the displayed six-digit code in the system pairing request. Android may put the request in the notification shade. The controller turns off setup Wi-Fi after the phone receives live data.
+3. On subsequent visits, open **Dashboard** and select the saved controller. The Overview, ESS, Inverter, Charger, System and User Admin pages use the same controls as the controller's Wi-Fi Dashboard.
+4. Under **Charger**, select **Read from inverter**, edit the voltage and review the change. Wait for confirmation from the inverter. In Monitor only, grant inverter settings access before writing.
+5. Under **System**, open **MultiPlus ESS configuration files**. Download a fresh `.rvsc` into Files or Downloads. To apply a file, choose **Upload .rvsc**, select it, review the change count and confirm. Keep the controller powered through inverter readback.
+6. To enroll a second phone, select **Connection settings → Add a second phone** on the connected Dashboard. On the other phone, join the labelled setup Wi-Fi, sign in and select **Installer Bluetooth**. The spare keeps the first enrollment if the invitation expires.
+7. Open the saved Dashboard on the second phone and leave it on screen. It connects automatically when the first phone locks, switches apps, closes its Dashboard or loses Bluetooth. On the first phone, tap **Reconnect** when you want to use it again. Both phones stay paired after a controller restart.
+8. **Return controller to setup Wi-Fi** clears the remembered phones. When neither phone is available, enter `installer setup` on the physical console and sign in on its labelled AP.
+
+The phone renders and translates the Dashboard. The GATT service supplies live readings, indexed settings commands and bounded file chunks. Repeated reads of supported models carry a checksum so the controller can send changed bytes. Firmware validates writes through its normal access checks and inverter workflows. The settings-file path checks file length, ordering and checksum before the inverter compatibility check and explicit confirmation.
 
 ## Third-party notices
 
 The translation catalogue is based on Victron Energy code and remains subject to the [Victron Energy OS license](../../assets/brand/VENUS-TRANSLATIONS-LICENSE.txt). The VEConfigure field labels and file-format references include material from mk2vsc under its [MIT license](third_party/mk2vsc_LICENSE.txt).
+
+The Bluetooth stack uses NimBLE-Arduino 2.3.6. [Apache 2.0 license](third_party/NimBLE-Arduino-LICENSE.txt) and [notices](third_party/NimBLE-Arduino-NOTICE.txt).
 
 The application links Arduino-ESP32 under the [GNU LGPL 2.1 or later](third_party/Arduino-ESP32-LICENSE.md). The corresponding [Arduino source archive](https://brain-zero.com/sources/arduino-esp32-dcc1105b-source.tar.gz) and [third-party notices bundle](https://brain-zero.com/sources/third-party-notices.zip) are available separately, with the notices also kept in this repository. It uses PlatformIO framework package `3.20017.241212+sha.dcc1105b` and [ESP-IDF 4.4.7 at revision `38eeba213a`](https://github.com/espressif/esp-idf/tree/38eeba213aa695aabfd6d89aa9f5078dbe5a94c3). See the [ESP-IDF license](third_party/ESP-IDF-LICENSE.txt) and [component notices](https://docs.espressif.com/projects/esp-idf/en/v4.4.7/esp32s3/COPYRIGHT.html), including the [Wi-Fi](third_party/ESP32-WIFI-LICENSE.txt) and [PHY](third_party/ESP32-PHY-LICENSE.txt) library licenses.
 

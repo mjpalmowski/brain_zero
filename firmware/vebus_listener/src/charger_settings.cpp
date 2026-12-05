@@ -81,6 +81,10 @@ static int max_charge_w(const View &view, int cv) {
     return watts < charger_page_ceiling_w ? watts : charger_page_ceiling_w;
 }
 
+int power_limit(const View &view) {
+    return max_charge_w(view, charge_centivolts(view, view.battery_v));
+}
+
 bool power_change(const View &view, int watts, float volts, Change &change, char *why, size_t cap) {
     const auto &s = view.status;
     if (!view.available) {
