@@ -3,6 +3,12 @@
 #define BRAIN_ZERO_LOCALE_SCRIPT \
     "<script src='/ui/language.js' defer></script>"
 
+#ifdef BRAIN_ZERO_INSTALLER
+#define BRAIN_ZERO_NEARBY_SCRIPT "<script src='/ui/nearby.js'></script>"
+#else
+#define BRAIN_ZERO_NEARBY_SCRIPT ""
+#endif
+
 // Shared navigation and expired-session handling.
 #define BRAIN_ZERO_NAV \
     "<nav class='site-nav' aria-label='Main navigation'>" \
@@ -23,4 +29,4 @@
     "(['/multi','/diagnostics','/firmware','/settings'].includes(path)||path.startsWith('/settings/'))?'/system':path;" \
     "const tab=Array.from(nav.querySelectorAll('.site-nav-links a')).find(a=>a.pathname===parent);" \
     "if(tab)tab.setAttribute('aria-current',path===parent?'page':'location');" \
-    "})();</script>" BRAIN_ZERO_LOCALE_SCRIPT
+    "})();</script>" BRAIN_ZERO_LOCALE_SCRIPT BRAIN_ZERO_NEARBY_SCRIPT

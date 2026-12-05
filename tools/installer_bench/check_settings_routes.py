@@ -9,6 +9,7 @@ SRC=ROOT/"firmware/vebus_listener/src"
 # Operations outside the settings registry have separate owners in the product.
 # An unclassified new POST must fail the check, even when no mobile model was added.
 OTHER={
+    "device/installer/nearby":"Owner approval of a nearby phone on the Wi-Fi Dashboard",
     "device/installer/pair":"Owner-authenticated AP enrolment",
     "device/installer/invite":"Pairing window opened on the commissioned Wi-Fi Dashboard",
     "settings/read":"Typed settings file transfer",

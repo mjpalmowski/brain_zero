@@ -15,6 +15,15 @@ python tools/installer_bench/check_settings_routes.py
 
 The capture opens an owner session and reads the models. Replay runs locally, blocks extra frame resource loads, compares field values, labels, option sets and disabled states, and exercises the indexed fields in each writable group. The charger scenario verifies cancellation, confirmation and the original-value fields against a submission from the compiled web form. Pass `--grid-fixture` for a separate run with confirmed grid and PV support. It exercises the AC reconnect and PV duration form values and revision guards. The language test drives the production panel and binary wire client against an in-memory peripheral. The route audit detects an unclassified web mutation.
 
+## Nearby phone approval
+
+Use a labelled spare with a free phone slot. Open the bench app with USB inspection enabled. The harness starts Bluetooth discovery in the app, signs in to the controller's web Dashboard, matches the numbers and decides the request. It checks for an enrolled live snapshot after approval. Use `--decision decline` before approval to exercise refusal on an unenrolled phone.
+
+```sh
+python nearby_phone.py --phone android --port <webview-port> --serial <adb-serial> --controller http://<spare-ip> --unit <spare-controller-id> --radio <spare-ble-address> --password-file <spare-owner-file>
+python nearby_phone.py --phone iphone --port 19223 --udid <udid> --ios-python <usb-python> --controller http://<spare-ip> --unit <spare-controller-id> --radio <spare-ble-address> --password-file <spare-owner-file>
+```
+
 ## Android over USB
 
 Use the onboarding debug APK on the bench phone. Open the app and run the pairing script while the labelled spare is in setup. The script prints a local CDP endpoint. The files scenario uses Android DocumentsUI, device accessibility labels and scrcpy 4.0 touch input. The dummy must identify itself as `HQ00000DUMY` in `mk3-bench` mode.

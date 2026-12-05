@@ -109,7 +109,11 @@ void begin(Preferences &, bool) {}
 bool selected() { return false; }
 bool can_invite() { return available; }
 void close_invitation() { ++closed; }
-void poll() {}
+void poll(bool) {}
+bool nearby_pending = true;
+void nearby_status(char *out,size_t size){snprintf(out,size,nearby_pending?"{\"pending\":true}":"{\"pending\":false}");}
+bool nearby_matches(const String &id){return nearby_pending && id=="abcdef12";}
+bool decide_nearby(const String &id,bool){if(!nearby_matches(id))return false;nearby_pending=false;return true;}
 }
 namespace firmware_maintenance {
 State &state() { static State test; return test; }
@@ -770,6 +774,14 @@ void commissioned_invitation(bool labelled) {
     const char *invite = "/api/device/installer/invite";
     auto signed_in = post("/login", {{"password", PASSWORD}}).cookie();
     check(!signed_in.empty(), "legacy owner can sign in");
+    const char *nearby="/api/device/installer/nearby";
+    const char *decision=labelled?"approve":"decline";
+    check(refused(get(nearby)), "only the owner can see the comparison");
+    check(refused(post(nearby,{{"id","abcdef12"},{"decision",decision}})), "only the owner can decide");
+    check(contains(get(nearby,signed_in).body,"true"), "owner sees the pending request");
+    check(post(nearby,{{"id","expired"},{"decision",decision}},signed_in).code==409, "stale decision refused");
+    check(post(nearby,{{"id","abcdef12"},{"decision",decision}},signed_in).code==200, "current decision accepted");
+    check(post(nearby,{{"id","abcdef12"},{"decision",decision}},signed_in).code==409, "decision consumed once");
     check(refused(post(invite)), "the invitation needs an owner session");
     installer_ble::available = false;
     check(post(invite, {}, signed_in).code == 409 && !host::nvs.count("brain-ui/installer-ap"),

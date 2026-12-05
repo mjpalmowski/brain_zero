@@ -2,6 +2,9 @@
 #include "installer_ble.h"
 #ifdef BRAIN_ZERO_INSTALLER
 #include "installer_invite_page.h"
+static const char NEARBY_APPROVAL_JS[] PROGMEM =
+#include "nearby_approval.inc"
+;
 #endif
 #include "installer_image.h"
 #ifdef BRAIN_ZERO_MP2_BENCH
@@ -2550,11 +2553,35 @@ void begin() {
     private_route("/api/device/password", HTTP_POST, [] { ControlExchange io(server); handle_console_password(io); });
     private_route("/api/device/token", HTTP_POST, [] { ControlExchange io(server); handle_console_token(io); });
 #ifdef BRAIN_ZERO_INSTALLER
+    private_route("/ui/nearby.js",HTTP_GET,[]{ server.send_P(200,"application/javascript",NEARBY_APPROVAL_JS); });
     private_route("/installer", HTTP_GET, [] {
         server.sendHeader("Cache-Control","no-store");
         server.send_P(200,"text/html",INSTALLER_INVITE_PAGE);
     });
     private_route("/api/device/installer/invite", HTTP_POST, invite_installer);
+    private_route("/api/device/installer/nearby",HTTP_GET,[]{
+        char json[120];installer_ble::nearby_status(json,sizeof json);
+        server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",json);
+    });
+    private_route("/api/device/installer/nearby",HTTP_POST,[]{
+        const String decision=server.arg("decision");
+        if((decision!="approve" && decision!="decline") || restart_shutdown || network_trial.pending() ||
+           firmware_maintenance::state().active() || firmware_maintenance::state().pending() ||
+           firmware_release_job::busy()){
+            console_error(409,"The controller is busy.");return;
+        }
+        // A unit on its provisioned station can have no user-saved WLAN yet.
+        // Preserve that working station when its first nearby phone is enrolled.
+        if(decision=="approve" && !setup_ap && !installer_with_station &&
+           installer_ble::nearby_matches(server.arg("id"))){
+            if(!ui_prefs.putBool("ble-with-wifi",true)){console_error(503,"Could not save pairing preferences.");return;}
+            installer_with_station=true;
+        }
+        if(!installer_ble::decide_nearby(server.arg("id"),decision=="approve")){
+            console_error(409,"This pairing request is no longer available.");return;
+        }
+        server.sendHeader("Cache-Control","no-store");server.send(200,"application/json","{\"ok\":true}");
+    });
     private_route("/api/device/installer/pair", HTTP_POST, [] {
         if (!setup_ap || server.client().localIP()!=WiFi.softAPIP() || network_trial.pending() ||
             setup_close_at || restart_shutdown) { console_error(409,"Join setup Wi-Fi to pair the phone.");return; }
@@ -2705,7 +2732,9 @@ void loop() {
     if (!enabled) return;
     const uint32_t now = millis();
 #ifdef BRAIN_ZERO_INSTALLER
-    installer_ble::poll();
+    installer_ble::poll(console_auth::enabled() && !restart_shutdown && !network_trial.pending() &&
+        !firmware_maintenance::state().active() && !firmware_maintenance::state().pending() &&
+        !firmware_release_job::busy() && (setup_ap || uint32_t(served_ip)!=0));
     if (invite_at && int32_t(now - invite_at) >= 0) {
         invite_at = 0; invite_until = now + 180000; setup_ap = true;
         stop_http(); WiFi.setAutoReconnect(false); WiFi.mode(WIFI_OFF); cycle=Cycle::IDLE;

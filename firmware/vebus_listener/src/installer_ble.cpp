@@ -1,5 +1,6 @@
 #ifdef BRAIN_ZERO_INSTALLER
 #include "installer_ble.h"
+#include "nearby_pairing.h"
 #include "installer_files.h"
 #include "installer_models.h"
 #include "installer_image.h"
@@ -9,6 +10,7 @@
 #include "charger_settings.h"
 #include "vebus_state.h"
 #include <NimBLEDevice.h>
+#include <nimble/nimble/host/services/gatt/include/services/gatt/ble_svc_gatt.h>
 #include <atomic>
 #include <mutex>
 #include <memory>
@@ -30,8 +32,9 @@ constexpr char COMMAND[] = "ca810101-8ac4-4b2a-aed8-c935df701900";
 constexpr char LIVE[]    = "ca810102-8ac4-4b2a-aed8-c935df701900";
 constexpr char RESULT[]  = "ca810103-8ac4-4b2a-aed8-c935df701900";
 constexpr char DETAIL[]  = "ca810104-8ac4-4b2a-aed8-c935df701900";
+constexpr char NEARBY[]  = "ca810105-8ac4-4b2a-aed8-c935df701900";
 constexpr uint16_t NONE = BLE_HS_CONN_HANDLE_NONE;
-enum Op : uint8_t { HELLO=1, CLAIM, COMMIT, READ_CHARGER, SET_POWER, RETURN_TO_SETUP, ALLOW_SETTINGS, ADD_PHONE, FOREGROUND };
+enum Op : uint8_t { HELLO=1, CLAIM, COMMIT, READ_CHARGER, SET_POWER, RETURN_TO_SETUP, ALLOW_SETTINGS, ADD_PHONE, FOREGROUND, ENROLL_NEARBY };
 constexpr uint32_t FOREGROUND_TIMEOUT_MS=10000;
 enum Result : uint8_t { IDLE, WORKING, VERIFIED, REFUSED, UNCONFIRMED };
 
@@ -66,6 +69,9 @@ bool clientEnrolled=false, preview=false, ready=false, adding=false, addRequeste
 uint32_t addUntil=0;
 struct PeripheralData {
     std::string radioLabel, busyUuid;
+    nearby_pairing::Request request;
+    bool nearbyEnabled = false, hadBond = false;
+    uint32_t connectedAt = 0;
     char reason[136]{};
     uint8_t token[16]{};
 };
@@ -90,21 +96,66 @@ bool windowOpen(){return window && int32_t(window-millis())>0;}
 class ServerEvents : public NimBLEServerCallbacks {
     void onConnect(NimBLEServer *s,NimBLEConnInfo &info) override {
         uint16_t free=NONE;
-        if(!connection.compare_exchange_strong(free,info.getConnHandle())) s->disconnect(info.getConnHandle());
+        if(!connection.compare_exchange_strong(free,info.getConnHandle())) { s->disconnect(info.getConnHandle()); return; }
+        const bool existingBond=NimBLEDevice::isBonded(info.getIdAddress());
+        portENTER_CRITICAL(&ownerMux);
+        peripheral->connectedAt=millis();
+        peripheral->hadBond=existingBond;
+        portEXIT_CRITICAL(&ownerMux);
     }
     void onAuthenticationComplete(NimBLEConnInfo &info) override {
         const Peer p=identity(info);
         portENTER_CRITICAL(&ownerMux);
-        const bool allowed=claimingAllowed || remembered(p);
+        // A restored bond can encrypt before the app has sent its nearby request.
+        // Dashboard commands still require a saved phone or owner approval.
+        const auto &r=peripheral->request;
+        const bool approved=r.active(generation.load(),millis()) && r.phase==nearby_pairing::Phase::Approved;
+        const bool allowed=claimingAllowed || (peripheral->hadBond && (remembered(p) || peripheral->nearbyEnabled)) || approved;
         portEXIT_CRITICAL(&ownerMux);
         if(!allowed || !info.isAuthenticated()) server->disconnect(info.getConnHandle());
     }
     void onDisconnect(NimBLEServer *,NimBLEConnInfo &info,int) override {
         uint16_t handle=info.getConnHandle();
-        if(connection.compare_exchange_strong(handle,NONE)) ++generation;
+        if(connection.compare_exchange_strong(handle,NONE)){
+            portENTER_CRITICAL(&ownerMux);
+            ++generation; peripheral->request={};
+            portEXIT_CRITICAL(&ownerMux);
+        }
     }
-    uint32_t onPassKeyDisplay() override { return passkey.load(); }
+    uint32_t onPassKeyDisplay() override {
+        portENTER_CRITICAL(&ownerMux);const bool legacy=claimingAllowed;portEXIT_CRITICAL(&ownerMux);
+        return legacy?passkey.load():esp_random()%1000000;
+    }
+    void onConfirmPassKey(NimBLEConnInfo &info,uint32_t number) override {
+        portENTER_CRITICAL(&ownerMux);
+        const bool pending=peripheral->nearbyEnabled && connection.load()==info.getConnHandle() &&
+            peripheral->request.challenge(generation.load(),millis(),number,false);
+        portEXIT_CRITICAL(&ownerMux);
+        if(!pending) NimBLEDevice::injectConfirmPasskey(info,false);
+    }
 } serverEvents;
+
+class NearbyRequests : public NimBLECharacteristicCallbacks {
+    void onRead(NimBLECharacteristic *c,NimBLEConnInfo &info) override {
+        const auto peer=identity(info);
+        portENTER_CRITICAL(&ownerMux);
+        const auto &request=peripheral->request;
+        const uint8_t status=remembered(peer)?4:phoneCount>=2?5:!peripheral->nearbyEnabled?0:
+            request.active(generation.load(),millis())?(request.phase==nearby_pairing::Phase::Approved?3:request.phase==nearby_pairing::Phase::Bonded?6:2):1;
+        portEXIT_CRITICAL(&ownerMux);
+        c->setValue(&status,1);
+    }
+    void onWrite(NimBLECharacteristic *c,NimBLEConnInfo &info) override {
+        const auto value=c->getValue();
+        if(value.size()!=1 || connection.load()!=info.getConnHandle()) return;
+        const auto peer=identity(info);
+        const uint32_t ticket=esp_random();
+        portENTER_CRITICAL(&ownerMux);
+        if(peripheral->nearbyEnabled && phoneCount<2 && !remembered(peer))
+            peripheral->request.start(generation.load(),millis(),ticket?ticket:1,value.data()[0]);
+        portEXIT_CRITICAL(&ownerMux);
+    }
+} nearbyRequests;
 
 class Commands : public NimBLECharacteristicCallbacks {
     void onWrite(NimBLECharacteristic *c,NimBLEConnInfo &info) override {
@@ -127,7 +178,7 @@ bool start() {
     if(!inbox) inbox=xQueueCreate(4,sizeof(Message));
     if(!inbox || !init_host()) return false;
     NimBLEDevice::setSecurityAuth(true,true,true);
-    NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);
+    NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_YESNO);
     server=NimBLEDevice::createServer();
     if(!server) return false;
     server->setCallbacks(&serverEvents,false);
@@ -137,21 +188,32 @@ bool start() {
     live=service->createCharacteristic(LIVE,NIMBLE_PROPERTY::NOTIFY,20);
     result=service->createCharacteristic(RESULT,NIMBLE_PROPERTY::NOTIFY,installer_files::PACKET);
     detail=service->createCharacteristic(DETAIL,NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_AUTHEN,136);
-    if(!cmd || !live || !result || !detail) return false;
+    auto *nearby=service->createCharacteristic(NEARBY,NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::WRITE,1);
+    if(!cmd || !live || !result || !detail || !nearby) return false;
+    nearby->setCallbacks(&nearbyRequests);
     cmd->setCallbacks(&commands);
     std::string label=NimBLEDevice::getAddress().toString();
     label.erase(std::remove(label.begin(),label.end(),':'),label.end());
     peripheral->radioLabel="BZ-"+label;
     peripheral->busyUuid="ca8101ff-8ac4-4b2a-aed8-"+label;
     ready=service->start();
-    if(ready) server->start();
+    if(ready){
+        server->start();
+        // Bonded clients can retain their old attribute table across firmware
+        // updates. NimBLE queues this indication for offline subscribers too.
+        constexpr uint8_t schema=1;
+        if(settings && settings->getUChar("ble-schema",0)!=schema){
+            ble_svc_gatt_changed(1,UINT16_MAX);
+            settings->putUChar("ble-schema",schema);
+        }
+    }
     return ready;
 }
 bool advertise(){
     auto *adv=NimBLEDevice::getAdvertising();
     const bool occupied=connection.load()!=NONE;
     const Advertising want=occupied?Advertising::Busy:
-        (windowOpen() || (phoneCount && !adding))?Advertising::Free:Advertising::Off;
+        (windowOpen() || peripheral->nearbyEnabled || (phoneCount && !adding))?Advertising::Free:Advertising::Off;
     if(want==advertised && adv->isAdvertising()==(want!=Advertising::Off)) return true;
     if(adv->isAdvertising() && !adv->stop()) return false;
     advertised=Advertising::Off;
@@ -198,10 +260,35 @@ void overview(const charger::View &c){
     put16(p+16,fresh?c.status.parameter[0].raw:-1);put16(p+18,maxW);
     if(live->notify(p,sizeof p,client)){++framesSent;bytesSent+=sizeof p;}
 }
+bool savePhone(const Peer &peer){
+    if(remembered(peer)) return true;
+    if(phoneCount>=2) return false;
+    Peer updated[2];memcpy(updated,phones,sizeof phones);updated[phoneCount]=peer;
+    const size_t bytes=(phoneCount+1)*sizeof(Peer);
+    if(settings->putBytes("ble-phone",updated,bytes)!=bytes) return false;
+    portENTER_CRITICAL(&ownerMux);
+    memcpy(phones,updated,sizeof phones);++phoneCount;
+    portEXIT_CRITICAL(&ownerMux);
+    return true;
+}
 void command(const Message &m){
     if(m.epoch!=generation.load() || m.handle!=connection.load()) return;
     const auto op=m.data[0];
-    const bool known=remembered(m.peer);
+    bool known=remembered(m.peer);
+    // This opcode only reaches the loop through the authenticated, encrypted
+    // and bonded command characteristic. A public discovery write cannot enroll.
+    if(!known && op==ENROLL_NEARBY && m.len==5){
+        portENTER_CRITICAL(&ownerMux);
+        auto &r=peripheral->request;
+        const bool matching=peripheral->nearbyEnabled && r.active(m.epoch,millis());
+        const bool approved=matching && r.phase==nearby_pairing::Phase::Approved;
+        if(matching && !approved) r.challenge(m.epoch,millis(),u32(m.data+1),true);
+        portEXIT_CRITICAL(&ownerMux);
+        if(!approved) return;
+        known=savePhone(m.peer);
+        portENTER_CRITICAL(&ownerMux);peripheral->request={};portEXIT_CRITICAL(&ownerMux);
+        if(!known){server->disconnect(m.handle);return;}
+    }
     if(op==CLAIM && m.len==17 && windowOpen() && !memcmp(m.data+1,peripheral->token,16)){
         candidate=m.peer;preview=true;client=m.handle;
     } else if(!known && !(preview && windowOpen() && same(candidate,m.peer))) return;
@@ -209,14 +296,10 @@ void command(const Message &m){
     client=m.handle;
     if(op==COMMIT && m.len==7 && preview && windowOpen() && u32(m.data+1)==boot &&
        uint16_t(sequence-u16(m.data+5))<=5){
-        Peer updated[2];memcpy(updated,phones,sizeof phones);
-        const unsigned count=phoneCount+(known?0:1);
-        if(!known && count<=2) updated[phoneCount]=candidate;
-        if(count<=2 && (known || settings->putBytes("ble-phone",updated,count*sizeof(Peer))==count*sizeof(Peer))){
-            portENTER_CRITICAL(&ownerMux);
-            memcpy(phones,updated,sizeof phones);phoneCount=count;claimingAllowed=false;
-            portEXIT_CRITICAL(&ownerMux);
+        if(savePhone(candidate)){
+            allowClaim(false);
             clientEnrolled=true;preview=false;adding=false;window=0;memset(peripheral->token,0,sizeof peripheral->token);
+            NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_YESNO);
         } else snprintf(peripheral->reason,sizeof peripheral->reason,"Phone could not be saved. Try setup again.");
     }
     if(!clientEnrolled){sendResult();tick=millis()-1000;return;}
@@ -298,7 +381,10 @@ bool forget(){
     installer_files::reset();installer_models::reset();installer_image::reset();
     portENTER_CRITICAL(&ownerMux);phoneCount=0;claimingAllowed=false;portEXIT_CRITICAL(&ownerMux);
     clientEnrolled=false;foregroundLease=false;adding=false;preview=false;client=NONE;window=0;
-    if(peripheral)memset(peripheral->token,0,sizeof peripheral->token);
+    if(peripheral){
+        portENTER_CRITICAL(&ownerMux);peripheral->request={};peripheral->nearbyEnabled=false;portEXIT_CRITICAL(&ownerMux);
+        memset(peripheral->token,0,sizeof peripheral->token);
+    }
     if(ready){
         NimBLEDevice::getAdvertising()->stop();
         if(connection.load()!=NONE) server->disconnect(connection.load());
@@ -317,6 +403,7 @@ void close_invitation(){
     adding=false;window=0;preview=false;
     if(peripheral) memset(peripheral->token,0,sizeof peripheral->token);
     if(ready && !clientEnrolled && connection.load()!=NONE) server->disconnect(connection.load());
+    if(ready) NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_YESNO);
 }
 bool open_window(String &reply){
     if(firmware_maintenance::state().active() || (phoneCount && (!adding || phoneCount>=2))) return false;
@@ -324,6 +411,10 @@ bool open_window(String &reply){
     wifi_ps_type_t sleep=WIFI_PS_NONE;
     if(esp_wifi_get_ps(&sleep)!=ESP_OK || sleep!=WIFI_PS_MIN_MODEM || !start()) return false;
     if(!windowOpen()){
+        portENTER_CRITICAL(&ownerMux);
+        peripheral->nearbyEnabled=false;peripheral->request={};
+        portEXIT_CRITICAL(&ownerMux);
+        NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);
         preview=false;client=NONE;esp_fill_random(peripheral->token,sizeof peripheral->token);
         passkey=100000+esp_random()%900000;
         NimBLEDevice::setSecurityPasskey(passkey.load());
@@ -337,9 +428,47 @@ bool open_window(String &reply){
         NimBLEDevice::getAddress().toString().c_str(),(unsigned long)passkey.load(),hex);
     reply=json;return true;
 }
-void poll(){
+void nearby_status(char *out,size_t size){
+    nearby_pairing::Request r;
+    if(peripheral){portENTER_CRITICAL(&ownerMux);r=peripheral->request;portEXIT_CRITICAL(&ownerMux);}
+    if(!r.active(generation.load(),millis()) || !r.comparing()){snprintf(out,size,"{\"pending\":false}");return;}
+    snprintf(out,size,"{\"pending\":true,\"phone\":\"%s\",\"code\":\"%06lu\",\"id\":\"%08lx\"}",
+        r.platform==2?"iPhone":"Android",(unsigned long)r.number,(unsigned long)r.id);
+}
+bool nearby_matches(const String &id){
+    if(!peripheral) return false;
+    portENTER_CRITICAL(&ownerMux);
+    const auto r=peripheral->request;
+    portEXIT_CRITICAL(&ownerMux);
+    char expected[9];snprintf(expected,sizeof expected,"%08lx",(unsigned long)r.id);
+    return r.active(generation.load(),millis()) && r.comparing() && id==expected;
+}
+bool decide_nearby(const String &id,bool approve){
+    if(!ready || !peripheral) return false;
+    const uint16_t handle=connection.load();if(handle==NONE) return false;
+    const auto info=server->getPeerInfoByHandle(handle);
+    portENTER_CRITICAL(&ownerMux);
+    auto &r=peripheral->request;
+    char expected[9];snprintf(expected,sizeof expected,"%08lx",(unsigned long)r.id);
+    const bool valid=peripheral->nearbyEnabled && handle==connection.load() && info.getConnHandle()==handle &&
+        r.active(generation.load(),millis()) && r.comparing() && id==expected;
+    const bool numeric=r.phase==nearby_pairing::Phase::Compare;
+    if(valid){
+        if(approve) r.approve(generation.load(),millis(),r.id);
+        else r={};
+    }
+    portEXIT_CRITICAL(&ownerMux);
+    if(!valid) return false;
+    if(numeric && !NimBLEDevice::injectConfirmPasskey(info,approve)){
+        portENTER_CRITICAL(&ownerMux);peripheral->request={};portEXIT_CRITICAL(&ownerMux);
+        server->disconnect(handle);return false;
+    }
+    if(!approve) server->disconnect(handle);
+    return true;
+}
+void poll(bool owner_reachable){
     if(!ready){
-        if(!phoneCount || firmware_maintenance::state().active() || millis()-tick<5000) return;
+        if((!phoneCount && !owner_reachable) || firmware_maintenance::state().active() || millis()-tick<5000) return;
         tick=millis();
         if(!start()) return;
     }
@@ -356,6 +485,18 @@ void poll(){
     if((window && !windowOpen()) || (adding && int32_t(millis()-addUntil)>=0)){
         close_invitation();
     }
+    const auto now=millis();
+    portENTER_CRITICAL(&ownerMux);
+    peripheral->nearbyEnabled=owner_reachable && !window && !adding && phoneCount<2;
+    auto &r=peripheral->request;
+    const bool expired=r.phase!=nearby_pairing::Phase::Idle &&
+        (!peripheral->nearbyEnabled || !r.active(generation.load(),now));
+    if(expired) r={};
+    const bool idle=r.phase==nearby_pairing::Phase::Idle && !window &&
+        client==NONE && uint32_t(now-peripheral->connectedAt)>10000;
+    const auto handle=connection.load();
+    portEXIT_CRITICAL(&ownerMux);
+    if(handle!=NONE && (expired || idle)) server->disconnect(handle);
     advertise();
     Message m;
     installer_files::expire();installer_image::expire();

@@ -28,6 +28,8 @@ def export(firmware, output):
             # Distribute the actual compiled views. Only their packaged URL and
             # local resource locations change. Form validation stays in these views.
             html = html.replace("form-action 'self'", "form-action 'none'")
+            # Owner approval belongs to the signed-in Wi-Fi Dashboard.
+            html = html.replace("<script src='/ui/nearby.js'></script>", "")
             html = html.replace("location.pathname", "window.dashboardPath")
             html = html.replace("<title>", '<script src="./models.js"></script><script src="./bridge.js"></script><title>', 1)
             html = html.replace('href="/brand/', 'href="./brand/').replace("href='/brand/", "href='./brand/")
