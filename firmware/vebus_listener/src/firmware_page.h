@@ -155,7 +155,7 @@ R"HTML(        lastBootId=next.boot_id;
         if(restart&&(state.boot_id!==restart.boot||!state.pending&&Date.now()>restart.since+4000))restart=null;
 )HTML"
 #ifdef BRAIN_ZERO_BLE
-R"HTML(        if(watchRelease||state.release_busy||state.maintenance?.active||state.maintenance?.pending){
+R"HTML(        if(!release||watchRelease||state.release_busy||state.maintenance?.active||state.maintenance?.pending){
 )HTML"
 #else
 R"HTML(        if(watchRelease||state.release_busy){

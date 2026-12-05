@@ -15,7 +15,9 @@ const normal={phase:'normal',pending:false,active:false,remaining_s:0,message:''
 const maintenance=(phase,pending=false)=>({phase,pending,active:!pending,remaining_s:300,message:pending?'Preparing firmware update.':'Bluetooth battery monitoring is paused for firmware update.'});
 function state(boot,m=normal,busy=false){return {ok:true,boot_id:boot,build:'test',slot:'app0',max_bytes:3342336,staged:false,trial:false,pending:m.pending,release_busy:busy,token:'local-owner-nonce',safe:true,bluetooth_allocated:!m.active,maintenance:m};}
 function job(status,m=normal){return {ok:true,status,maintenance:m,message:'test',size:0,tag:'',can_stage:false};}
-fw=state(1);release=job('idle');
+// Signing in after a maintenance restart opens a new page. The check can have
+// completed before the browser gets its first firmware response.
+fw=state(1);release={...job('current'),message:'GitHub has no newer build for this controller.'};
 const context=vm.createContext({console,window:{},document:{hidden:false,documentElement:{lang:'en'},getElementById:element,addEventListener(){}},
     AbortSignal,URLSearchParams,Date,setInterval(){},
     fetch:async(url,options={})=>{
@@ -27,6 +29,9 @@ const context=vm.createContext({console,window:{},document:{hidden:false,documen
 vm.runInContext(script,context);
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 await flush();
+assert.equal(element('release-status').textContent,release.message);
+await vm.runInContext('refresh()',context);
+assert.equal(calls.filter(([url])=>url==='/api/firmware/release').length,1);
 assert.equal(element('release-check').disabled,false);
 assert.equal(element('battery-update-note').hidden,false);
 
