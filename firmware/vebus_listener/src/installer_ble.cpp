@@ -65,7 +65,8 @@ bool remembered(const Peer &peer){
 void allowClaim(bool allow){
     portENTER_CRITICAL(&ownerMux);claimingAllowed=allow;portEXIT_CRITICAL(&ownerMux);
 }
-bool clientEnrolled=false, preview=false, ready=false, adding=false, addRequested=false;
+std::atomic<bool> ready{false};
+bool clientEnrolled=false, preview=false, adding=false, addRequested=false;
 uint32_t addUntil=0;
 struct PeripheralData {
     std::string radioLabel, busyUuid;
@@ -171,12 +172,11 @@ class Commands : public NimBLECharacteristicCallbacks {
     }
 } commands;
 
-bool start() {
-    if(ready) return true;
+bool register_services() {
     if(!peripheral) peripheral.reset(new(std::nothrow) PeripheralData());
     if(!peripheral) return false;
     if(!inbox) inbox=xQueueCreate(4,sizeof(Message));
-    if(!inbox || !init_host()) return false;
+    if(!inbox) return false;
     NimBLEDevice::setSecurityAuth(true,true,true);
     NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_YESNO);
     server=NimBLEDevice::createServer();
@@ -196,20 +196,17 @@ bool start() {
     label.erase(std::remove(label.begin(),label.end(),':'),label.end());
     peripheral->radioLabel="BZ-"+label;
     peripheral->busyUuid="ca8101ff-8ac4-4b2a-aed8-"+label;
-    ready=service->start();
-    if(ready){
-        server->start();
-        ready=cmd->getHandle()!=0 && nearby->getHandle()!=0;
-        if(!ready) return false;
-        // Bonded clients can retain their old attribute table across firmware
-        // updates. NimBLE queues this indication for offline subscribers too.
-        constexpr uint8_t schema=1;
-        if(settings && settings->getUChar("ble-schema",0)!=schema){
-            ble_svc_gatt_changed(1,UINT16_MAX);
-            settings->putUChar("ble-schema",schema);
-        }
+    if(!service->start()) return false;
+    server->start();
+    if(!cmd->getHandle() || !nearby->getHandle()) return false;
+    // Bonded clients can retain their old attribute table across firmware
+    // updates. NimBLE queues this indication for offline subscribers too.
+    constexpr uint8_t schema=1;
+    if(settings && settings->getUChar("ble-schema",0)!=schema){
+        ble_svc_gatt_changed(1,UINT16_MAX);
+        settings->putUChar("ble-schema",schema);
     }
-    return ready;
+    return true;
 }
 bool advertise(){
     auto *adv=NimBLEDevice::getAdvertising();
@@ -354,12 +351,20 @@ void command(const Message &m){
 bool init_host() {
     static std::mutex lock;
     std::lock_guard<std::mutex> guard(lock);
-    // Limit transmit power for both roles before any advertising or connection.
-    constexpr int8_t maxDbm = 6;
-    return NimBLEDevice::init("brain_zero") && NimBLEDevice::setPower(maxDbm) &&
-        NimBLEDevice::getPower(NimBLETxPowerType::Advertise) <= maxDbm &&
-        NimBLEDevice::getPower(NimBLETxPowerType::Scan) <= maxDbm &&
-        NimBLEDevice::getPower(NimBLETxPowerType::Connection) <= maxDbm;
+    // Both BLE roles enter here before their first GAP procedure. Initial
+    // radio setup can fail while Wi-Fi starts. Retry the power check, then
+    // register the GATT database exactly once before any battery can connect.
+    static bool registered=false;
+    if(registered) return true;
+    constexpr int8_t maxDbm=6;
+    if(!NimBLEDevice::init("brain_zero") || !NimBLEDevice::setPower(maxDbm) ||
+       NimBLEDevice::getPower(NimBLETxPowerType::Advertise)>maxDbm ||
+       NimBLEDevice::getPower(NimBLETxPowerType::Scan)>maxDbm ||
+       NimBLEDevice::getPower(NimBLETxPowerType::Connection)>maxDbm) return false;
+    ready.store(register_services());
+    registered=true;
+    // A peripheral allocation failure must not disable battery monitoring.
+    return true;
 }
 void begin(Preferences &prefs,bool claimed){
     settings=&prefs;boot=esp_random();
@@ -370,14 +375,14 @@ void begin(Preferences &prefs,bool claimed){
     // createServer resets NimBLE's GATT table. Register it before main starts
     // the battery central, including on controllers with zero installer phones.
     // A live central connection or scan makes the GATT database immutable.
-    if(!firmware_maintenance::state().active()) start();
+    if(!firmware_maintenance::state().active()) init_host();
 }
 bool allocated(){return NimBLEDevice::isInitialized();}
 bool selected(){return phoneCount && ready && !adding;}
 void describe(char *out,size_t size){
     uint32_t full,wire;installer_models::counters(full,wire);
-    snprintf(out,size,"mode=%s phone=%s phones=%u frames=%lu bytes=%lu heap=%u minimum=%u largest=%u loop_stack_min=%u model_full=%lu model_wire=%lu",
-        selected()?"bluetooth":"setup",client!=NONE?"connected":"disconnected",unsigned(phoneCount),(unsigned long)framesSent,
+    snprintf(out,size,"mode=%s phone=%s phones=%u gatt=%s nearby=%u adv=%u frames=%lu bytes=%lu heap=%u minimum=%u largest=%u loop_stack_min=%u model_full=%lu model_wire=%lu",
+        selected()?"bluetooth":"setup",client!=NONE?"connected":"disconnected",unsigned(phoneCount),ready?"ready":"waiting",unsigned(ready && peripheral->nearbyEnabled),unsigned(advertised),(unsigned long)framesSent,
         (unsigned long)bytesSent,ESP.getFreeHeap(),ESP.getMinFreeHeap(),ESP.getMaxAllocHeap(),
         unsigned(uxTaskGetStackHighWaterMark(nullptr)),(unsigned long)full,(unsigned long)wire);
 }
@@ -386,7 +391,7 @@ bool forget(){
     installer_files::reset();installer_models::reset();installer_image::reset();
     portENTER_CRITICAL(&ownerMux);phoneCount=0;claimingAllowed=false;portEXIT_CRITICAL(&ownerMux);
     clientEnrolled=false;foregroundLease=false;adding=false;preview=false;client=NONE;window=0;
-    if(peripheral){
+    if(ready){
         portENTER_CRITICAL(&ownerMux);peripheral->request={};peripheral->nearbyEnabled=false;portEXIT_CRITICAL(&ownerMux);
         memset(peripheral->token,0,sizeof peripheral->token);
     }
@@ -406,7 +411,7 @@ bool can_invite(){return !phoneCount || (phoneCount == 1 && ready && !installer_
 void close_invitation(){
     allowClaim(false);
     adding=false;window=0;preview=false;
-    if(peripheral) memset(peripheral->token,0,sizeof peripheral->token);
+    if(ready) memset(peripheral->token,0,sizeof peripheral->token);
     if(ready && !clientEnrolled && connection.load()!=NONE) server->disconnect(connection.load());
     if(ready) NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_YESNO);
 }
@@ -435,13 +440,13 @@ bool open_window(String &reply){
 }
 void nearby_status(char *out,size_t size){
     nearby_pairing::Request r;
-    if(peripheral){portENTER_CRITICAL(&ownerMux);r=peripheral->request;portEXIT_CRITICAL(&ownerMux);}
+    if(ready){portENTER_CRITICAL(&ownerMux);r=peripheral->request;portEXIT_CRITICAL(&ownerMux);}
     if(!r.active(generation.load(),millis()) || !r.comparing()){snprintf(out,size,"{\"pending\":false}");return;}
     snprintf(out,size,"{\"pending\":true,\"phone\":\"%s\",\"code\":\"%06lu\",\"id\":\"%08lx\"}",
         r.platform==2?"iPhone":"Android",(unsigned long)r.number,(unsigned long)r.id);
 }
 bool nearby_matches(const String &id){
-    if(!peripheral) return false;
+    if(!ready) return false;
     portENTER_CRITICAL(&ownerMux);
     const auto r=peripheral->request;
     portEXIT_CRITICAL(&ownerMux);
@@ -472,7 +477,12 @@ bool decide_nearby(const String &id,bool approve){
     return true;
 }
 void poll(bool owner_reachable){
-    if(!ready) return;
+    if(!ready){
+        if((!owner_reachable && !phoneCount) || firmware_maintenance::state().active() || millis()-tick<1000) return;
+        tick=millis();
+        init_host();
+        if(!ready) return;
+    }
     if(returnAt && int32_t(millis()-returnAt)>=0){
         returnAt=0;
         if(!web::installer_setup(addRequested))snprintf(peripheral->reason,sizeof peripheral->reason,"Setup Wi-Fi could not start. Use installer setup on USB.");
