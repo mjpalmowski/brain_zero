@@ -52,6 +52,15 @@ The files scenario uses On My iPhone and searches for the exact bench file. Its 
 
 On Windows the iPhone tools use `pymobiledevice3`, `websocket-client`, `requests` and the WinRT bindings for Windows Media OCR, Graphics Imaging, Storage Streams and Globalization. Native sheets are asserted by accessibility labels. For icon-only toolbars the bench profile supplies a normalized hit point, and some text controls use local OCR for hit testing. Images stay in memory. Web and inverter assertions use structured data.
 
+## App and Dashboard navigation
+
+Start on the app workspace with the spare already paired, the phone unlocked and the app language set to English. Use the same forwarded inspector port as the other phone scenarios. This checks that the file controls stay below the pinned bar and that switching controllers releases the open Dashboard.
+
+```text
+python navigation.py --phone android --port <webview-port> --name "brain_zero F3:31"
+python navigation.py --phone iphone --port 19223 --name "brain_zero F3:31"
+```
+
 ## Two-phone Bluetooth handoff
 
 Run `invite_phone.py --serial <adb-serial> --port <android-port>` after enrolling Android to check its native confirmation and open the second pairing window. Then enroll the iPhone.
