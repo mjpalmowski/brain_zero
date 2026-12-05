@@ -6,7 +6,13 @@
 
 namespace battery_ble { namespace detail {
 
-constexpr size_t NOTIFICATION_BYTES = 61;  // Negotiated MTU64 minus ATT header.
+// A battery may initiate an MTU exchange. Both batteries and the installer
+// phone share the host's preferred ATT MTU. Notifications use a 3-byte header.
+#ifdef CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU
+constexpr size_t NOTIFICATION_BYTES = CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU - 3;
+#else
+constexpr size_t NOTIFICATION_BYTES = 185 - 3;  // Unified profile for host tests.
+#endif
 struct Notification {
     int64_t at_us;
     uint32_t epoch;

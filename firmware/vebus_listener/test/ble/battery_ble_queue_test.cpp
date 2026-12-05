@@ -1,4 +1,4 @@
-#include "../src/battery_ble_queue.h"
+#include "battery_ble_queue.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -19,7 +19,7 @@ int main() {
     NotificationQueue q;
     q.bind(memory.slots, 3);
     assert(zero(memory.slots, sizeof memory.slots));
-    uint8_t secret[61]; memset(secret, 0xAB, sizeof secret);
+    uint8_t secret[battery_ble::detail::NOTIFICATION_BYTES]; memset(secret, 0xAB, sizeof secret);
     assert(q.push(secret, sizeof secret, 100, 7));
     assert(q.push(secret, 20, 200, 8));
     assert(q.push(secret, 1, 300, 9));
@@ -27,8 +27,8 @@ int main() {
     assert(q.count() == 3);
     Notification out{};
     assert(q.pop(out));
-    assert(out.length == 61 && out.at_us == 100 && out.epoch == 7);
-    assert(!memcmp(out.data, secret, 61));
+    assert(out.length == sizeof secret && out.at_us == 100 && out.epoch == 7);
+    assert(!memcmp(out.data, secret, sizeof secret));
     assert(zero(&memory.slots[0], sizeof(Notification)));
 
     // Wrap reuses only the wiped slot. Shorter fragments retain no tail from
@@ -42,9 +42,9 @@ int main() {
     assert(zero(memory.slots, sizeof memory.slots));
     assert(!q.push(nullptr, 1, 0, 0));
     assert(!q.push(secret, 0, 0, 0));
-    assert(!q.push(secret, 62, 0, 0));
+    assert(!q.push(secret, sizeof secret + 1, 0, 0));
     assert(q.count() == 0);
-    assert(q.push(secret, 61, 600, 12));
+    assert(q.push(secret, sizeof secret, 600, 12));
     q.clear();
     assert(q.count() == 0 && zero(memory.slots, sizeof memory.slots));
     assert(memory.first == guard && memory.last == guard);

@@ -346,7 +346,8 @@ bool connect_jk(Link &link, const NimBLEAddress &address) {
     link.gap_event_before = link.gap_events.load();
     link.awaiting_gap_event = true;
     // Async GAP avoids the pinned SDK's synchronous m_pTaskData setup window.
-    // JK uses20-byte commands/notifications, supported by the default MTU23.
+    // The read commands fit the default MTU. The JK can negotiate a larger
+    // payload for its replies without a central-initiated exchange.
     if (!link.client->connect(address, true, true, false)) {
         link.awaiting_gap_event = false;
         const int reason = link.client->getLastError();

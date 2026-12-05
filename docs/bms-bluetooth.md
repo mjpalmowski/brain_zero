@@ -72,10 +72,11 @@ the initialized radio resources are released on the next normal restart.
 
 ## Firmware updates
 
-A Bluetooth build updates by file upload only, through **System → Firmware update**.
-It does not check GitHub: public releases have no Bluetooth. Saved battery settings,
-ESS settings and schedules are retained. Firmware installation uses the normal
-**Install and restart** and **Keep this build** controls.
+Open **System → Firmware update → Check for updates** to check the public Rev C
+release. The unified firmware pauses Bluetooth during its online check, then
+reconnects the configured batteries. Older battery-only builds need a one-time
+firmware file upload to move to the unified release. Firmware installation uses
+**Install and restart** and **Keep this build** and retains the battery and ESS settings.
 
 The BMS charge guard, when enabled, continues to treat missing required battery
 data as a reason to pause charging. The existing ESS SOC source is preserved;

@@ -1,4 +1,6 @@
 #include "battery_bms.h"
+#include "battery_ble_queue.h"
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -82,6 +84,26 @@ void fill_pace(PaceFeed &f) {
 }
 
 int main() {
+    // Replay the JK identity and status through the receive queue at all
+    // three MTUs, including the unified profile's 182 + 118 byte split.
+    for (size_t payload : {size_t(20), size_t(61), size_t(182)}) {
+        using namespace battery_ble::detail;
+        Notification slots[16]{}, part{};
+        NotificationQueue queue;
+        queue.bind(slots, 16);
+        JkFeed feed;
+        feed.connected(true);
+        for (const auto &record : {identity(), status()}) {
+            for (size_t offset = 0; offset < record.size(); offset += payload) {
+                size_t length = std::min(payload, record.size() - offset);
+                assert(queue.push(record.data() + offset, length, T, 1));
+            }
+            bool decoded = false;
+            while (queue.pop(part)) decoded |= feed.accept(part.data, part.length, part.at_us);
+            assert(decoded);
+        }
+        assert(feed.profile_ready() && feed.view(T).has(SOC) && near(feed.view(T).soc, 56));
+    }
     static_assert(sizeof(JkFeed) < 768, "JK must use bounded, small storage");
     static_assert(sizeof(PaceFeed) < 512, "PACE cache must stay small");
     static_assert(sizeof(Snapshot) < 320, "Snapshot must be bounded");
