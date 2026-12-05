@@ -159,6 +159,7 @@ device_settings::Network setup_network;
 bool setup_ap = false;
 #ifdef BRAIN_ZERO_INSTALLER
 bool installer_with_station = false;
+bool wifi_only_invite = false;
 uint32_t invite_at = 0, invite_until = 0;
 #endif
 bool wifi_forget_pending = false;
@@ -1098,7 +1099,7 @@ void handle_network_test(ControlExchange &io) {
     memcpy(next.ssid, ssid.c_str(), ssid.length());
     memcpy(next.password, password.c_str(), password.length());
     if (!device_settings::valid(next)) { io.error(400, "Enter a valid Wi-Fi network and password."); return; }
-    if (!strcmp(next.ssid, network.ssid) && !strcmp(next.password, network.password)) {
+    if (!setup_ap && !strcmp(next.ssid, network.ssid) && !strcmp(next.password, network.password)) {
         network_notice = "Already using this network.";
         io.ok();
         return;
@@ -1141,7 +1142,7 @@ void handle_onboarding_identity() {
     char json[240]; Out o(json, sizeof json);
     o.add("{\"product\":\"brain_zero\",\"setup_ssid\":"); o.str(setup_network.ssid);
 #ifdef BRAIN_ZERO_INSTALLER
-    o.add(",\"installer_ble\":1");
+    o.add(",\"installer_ble\":%u", installer_ble::phone_slots_full()?0u:1u);
 #endif
     o.add(",\"claimed\":%s}", tf(console_auth::enabled()));
     server.sendHeader("Cache-Control", "no-store"); server.send(200, "application/json", json);
@@ -1197,14 +1198,15 @@ void invite_installer() {
     }
     if (!invite_until && !invite_at) {
         if (!installer_ble::can_invite()) {
-            console_error(409, "Both phone slots are occupied or a transfer is active."); return;
+            console_error(409, "Finish the active controller operation and try setup again."); return;
         }
         if (setup_ap || !installer_network() ||
             (!installer_with_station && !ui_prefs.putBool("ble-with-wifi", true))) {
             console_error(409, "Could not prepare setup Wi-Fi."); return;
         }
-        if (installer_ble::selected() && !installer_ble::add_phone()) {
-            console_error(409, "Both phone slots are occupied or a transfer is active."); return;
+        wifi_only_invite = installer_ble::phone_slots_full();
+        if (!wifi_only_invite && installer_ble::selected() && !installer_ble::add_phone()) {
+            console_error(409, "Finish the active controller operation and try setup again."); return;
         }
         installer_with_station = true;
         invite_at = millis() + 750;
@@ -2740,9 +2742,9 @@ void loop() {
         stop_http(); WiFi.setAutoReconnect(false); WiFi.mode(WIFI_OFF); cycle=Cycle::IDLE;
         start_station();
     }
-    if (invite_until && (installer_ble::selected() || int32_t(now - invite_until) >= 0)) {
+    if (invite_until && ((!wifi_only_invite && installer_ble::selected()) || int32_t(now - invite_until) >= 0)) {
         if (!installer_ble::selected()) installer_ble::close_invitation();
-        invite_until = 0; setup_close_at = 0; setup_ap = false; stop_http();
+        wifi_only_invite = false; invite_until = 0; setup_close_at = 0; setup_ap = false; stop_http();
         WiFi.setAutoReconnect(false); WiFi.mode(WIFI_OFF); cycle=Cycle::IDLE;
         start_station();
     }

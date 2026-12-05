@@ -1,7 +1,7 @@
 R"JS((()=>{
 if(location.protocol!=='http:' || window.dashboardPath)return;
 document.currentScript.insertAdjacentHTML('beforebegin',`<aside id="nearby-request" hidden aria-live="polite" style="margin:1rem;padding:1rem;border:1px solid currentColor;border-radius:.5rem">
-<strong id="nearby-title"></strong><p>Match the number on the phone. <strong id="nearby-code"></strong></p>
+<strong id="nearby-title"></strong><p><span id="nearby-instruction"></span> <strong id="nearby-code"></strong></p>
 <button type="button" id="nearby-allow">Approve phone</button> <button type="button" id="nearby-deny">Decline</button>
 <p id="nearby-message" role="status"></p></aside>`);
 const box=document.getElementById('nearby-request'),allow=document.getElementById('nearby-allow'),deny=document.getElementById('nearby-deny');
@@ -15,7 +15,11 @@ async function refresh(){
      if(!v.pending){id='';return}
      if(id!==v.id)document.getElementById('nearby-message').textContent='';
      id=v.id;document.getElementById('nearby-title').textContent=(v.phone==='iPhone'?'iPhone':'Android phone')+' wants to pair';
+     const entered=v.step==='enter';
+     document.getElementById('nearby-instruction').textContent=entered?'Enter this PIN in the pairing request on your phone.':
+       v.step==='approve'?'Approve this phone to see its Bluetooth PIN.':'Match this number with the one in the phone app.';
      document.getElementById('nearby-code').textContent=v.code;
+     allow.hidden=deny.hidden=entered;
  }catch{if(ticket===revision){id='';box.hidden=true}}finally{reading=false}
 }
 async function decide(approved){

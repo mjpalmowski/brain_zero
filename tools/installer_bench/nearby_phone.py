@@ -1,4 +1,4 @@
-"""Compare the number on a real phone with the spare's signed-in Dashboard.
+"""Verify owner-approved pairing on a phone and the signed-in spare Dashboard.
 
 Use the existing USB WebView forwarding for Android or iOS. The bench owner
 password is read from a local file. No pairing numbers or credentials are logged.
@@ -42,6 +42,41 @@ def android_prompt(serial):
     return None, None
 
 
+def enter_system_pin(a, pin):
+    if a.phone=="iphone":
+        script="""import asyncio,sys
+from iphone import screen_labels,control_center
+async def system_pair():
+    _,rows=await screen_labels(sys.argv[1])
+    assert any("bluetooth pairing request" in row.text.lower() for row in rows)
+    print(*await control_center(sys.argv[1],"Pair"))
+asyncio.run(system_pair())"""
+        xy=subprocess.check_output([a.ios_python,"-c",script,a.udid],cwd=Path(__file__).parent,timeout=15).split()
+        hid=[a.ios_python,"-m","pymobiledevice3","developer","core-device","universal-hid-service"]
+        usb=["--userspace","--udid",a.udid]
+        if subprocess.run(hid+["type",*usb,"--",pin],capture_output=True).returncode:
+            raise RuntimeError("Could not type into iPhone pairing request")
+        subprocess.run(hid+["tap",*usb,*[str(round(float(v)*65535)) for v in xy]],check=True,capture_output=True)
+        return
+    def adb(*args):
+        return subprocess.check_output(["adb","-s",a.serial,"shell",*args],timeout=8)
+    for _ in range(6):
+        focus=adb("dumpsys","window").decode(errors="replace")
+        if not re.search(r"mCurrentFocus=.*BluetoothPairing",focus):
+            android_prompt(a.serial)
+            continue
+        adb("uiautomator","dump","/data/local/tmp/bz-nearby.xml")
+        root=ElementTree.fromstring(adb("cat","/data/local/tmp/bz-nearby.xml"))
+        if not any(n.get("class")=="android.widget.EditText" for n in root.iter("node")):
+            raise AssertionError("Expected a PIN input in the Android Bluetooth dialog")
+        adb("input","text",pin)
+        button=next(n for n in root.iter("node") if n.get("resource-id")=="android:id/button1")
+        x1,y1,x2,y2=map(int,re.findall(r"\d+",button.get("bounds")))
+        adb("input","tap",str((x1+x2)//2),str((y1+y2)//2))
+        return
+    raise RuntimeError("Android pairing request unavailable")
+
+
 def run(a):
     with sync_playwright() as w:
         owner = w.chromium.launch(channel="msedge")
@@ -80,6 +115,16 @@ def run(a):
                 print("Approved phone received an enrolled live snapshot.",flush=True);break
             if decided and a.decision=="decline" and ("ended" in msg.lower() or "disconnect" in msg.lower() or "not connected" in msg.lower()):
                 print("Declined phone received no Dashboard session.",flush=True);break
+            if not decided and dashboard.locator('#nearby-request').is_visible() and dashboard.locator('#nearby-code').inner_text()=='':
+                assert 'Approve this phone' in dashboard.locator('#nearby-instruction').inner_text()
+                dashboard.locator('#nearby-allow' if a.decision=="approve" else '#nearby-deny').click()
+                decided=True
+                if a.decision=="approve":
+                    code=dashboard.locator('#nearby-code')
+                    expect(code).to_have_text(re.compile(r"^\d{6}$"),timeout=6500)
+                    enter_system_pin(a,code.inner_text())
+                    print("Entered the owner Dashboard PIN in the phone's Bluetooth request.",flush=True)
+                continue
             if not decided and dashboard.locator('#nearby-request').is_visible():
                 expected=dashboard.locator('#nearby-code').inner_text()
                 assert re.fullmatch(r"\d{6}",expected)

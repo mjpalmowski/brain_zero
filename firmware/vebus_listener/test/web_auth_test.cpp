@@ -108,6 +108,7 @@ unsigned closed = 0;
 void begin(Preferences &, bool) {}
 bool selected() { return false; }
 bool can_invite() { return available; }
+bool phone_slots_full() { return false; }
 void close_invitation() { ++closed; }
 void poll(bool) {}
 bool nearby_pending = true;

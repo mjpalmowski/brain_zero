@@ -16,6 +16,7 @@ void describe(char *out,size_t size);
 bool forget();
 bool add_phone();
 bool can_invite();
+bool phone_slots_full();
 void close_invitation();
 bool allocated();
 }
