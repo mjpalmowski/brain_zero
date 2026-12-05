@@ -1,5 +1,7 @@
 """Precompress the console exactly as compiled for this PlatformIO environment."""
+import base64
 import gzip
+import re
 from pathlib import Path
 import subprocess
 
@@ -31,7 +33,39 @@ subprocess.run([prefix+"objcopy", "-O", "binary", "-j", ".console", str(obj), st
 html = raw.read_bytes()
 assert html.endswith(b"\0")
 html = html[:-1]
+# WebKit can request all the head assets while this single-client controller is
+# still writing the document. Keep the initial response self-contained and put
+# optional scripts after the views, so they cannot block the first render.
+brand = (src / "brand_assets.h").read_bytes()
+def brand_asset(name):
+    match = re.search(rb"\b" + name + rb'\[\] PROGMEM = R"BRAND\((.*?)\)BRAND";', brand, re.S)
+    if not match:
+        raise ValueError(f"Missing compiled brand asset {name!r}")
+    return match[1]
+
+def replace_once(original, replacement):
+    global html
+    if html.count(original) != 1:
+        raise ValueError(f"Expected one console asset reference: {original!r}")
+    html = html.replace(original, replacement, 1)
+
+replace_once(b'<link rel="stylesheet" href="/brand/brand.css">', b"<style>"+brand_asset(b"BRAND_CSS")+b"</style>")
+for filename, symbol in ((b"brain-zero.svg", b"BRAND_LOGO"), (b"brain-zero-dark.svg", b"BRAND_LOGO_DARK"),
+                         (b"brain-zero-icon.svg", b"BRAND_ICON")):
+    replace_once(b"/brand/"+filename, b"data:image/svg+xml;base64,"+base64.b64encode(brand_asset(symbol)))
+scripts = [b"<script src='/ui/language.js' defer></script>"]
+nearby = b"<script src='/ui/nearby.js'></script>"
+if nearby in html:
+    scripts.append(nearby)
+for script in scripts:
+    replace_once(script, b"")
+replace_once(b"</body>", b"".join(scripts)+b"</body>")
 raw.write_bytes(html)
+literal = b'R"BZCONSOLE(' + html + b')BZCONSOLE"'
+assert b')BZCONSOLE"' not in html
+bundle = out / "console_bundle.inc"
+if not bundle.exists() or bundle.read_bytes() != literal:
+    bundle.write_bytes(literal)
 compressed = gzip.compress(html, compresslevel=9, mtime=0)
 lines = [", ".join(f"0x{b:02x}" for b in compressed[i:i+20]) for i in range(0, len(compressed), 20)]
 header = "#pragma once\n#define CONSOLE_HAS_GZIP 1\nstatic const uint8_t CONSOLE_GZIP[] PROGMEM = {\n" + ",\n".join(lines) + "\n};\n"

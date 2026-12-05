@@ -1,6 +1,7 @@
 R"JS((()=>{
 if(location.protocol!=='http:' || window.dashboardPath)return;
-document.currentScript.insertAdjacentHTML('beforebegin',`<aside id="nearby-request" hidden aria-live="polite" style="margin:1rem;padding:1rem;border:1px solid currentColor;border-radius:.5rem">
+const anchor=document.querySelector('.site-nav')||document.currentScript;
+anchor.insertAdjacentHTML(anchor===document.currentScript?'beforebegin':'afterend',`<aside id="nearby-request" hidden aria-live="polite" style="margin:1rem;padding:1rem;border:1px solid currentColor;border-radius:.5rem">
 <strong id="nearby-title"></strong><p><span id="nearby-instruction"></span> <strong id="nearby-code"></strong></p>
 <button type="button" id="nearby-allow">Approve phone</button> <button type="button" id="nearby-deny">Decline</button>
 <p id="nearby-message" role="status"></p></aside>`);

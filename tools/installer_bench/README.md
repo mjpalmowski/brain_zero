@@ -61,6 +61,14 @@ python navigation.py --phone android --port <webview-port> --name "brain_zero F3
 python navigation.py --phone iphone --port 19223 --name "brain_zero F3:31"
 ```
 
+### iPhone login and return to the app
+
+Start the inspectable TestFlight build on its workspace, with English selected. Run with the USB iPhone Python environment and install `pyelftools` there. The harness serves the compiled firmware login form from the bench computer’s private WLAN address and uses a disposable password. It verifies rejection, successful login to Overview and a requested subpage, the visible page after each login, and the native **Back to app** button.
+
+```text
+python iphone_login.py --device <udid> --bind <bench-computer-wlan-ip> --firmware <listener-firmware.elf> --port 19223
+```
+
 ## Two-phone Bluetooth handoff
 
 Run `invite_phone.py --serial <adb-serial> --port <android-port>` after enrolling Android to check its native confirmation and open the second pairing window. Then enroll the iPhone.

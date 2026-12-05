@@ -37,7 +37,11 @@ const char *listener_mp2_bench_observation();
 
 #include "device_page.h"
 static const char CONSOLE_HTML[] PROGMEM =
+#if __has_include(<console_bundle.inc>)
+#include <console_bundle.inc>
+#else
 #include "console_document.inc"
+#endif
 ;
 #if __has_include(<console_gzip.h>)
 #include <console_gzip.h>
