@@ -88,7 +88,7 @@ We’d like settings files for the models below, especially **24/3000/70-32 on 2
 
 brain_zero boards ship with the software pre-installed. Open **System → Firmware update** and choose **Check for updates** to install a newer build over Wi-Fi. Older builds need a one-time manual upload from [GitHub Releases](https://github.com/mjpalmowski/brain_zero/releases).
 
-[View the board, enclosure, and bundle at brain-zero.com](https://brain-zero.com/). Checkout is currently a preview.
+Order the DIY board kit, enclosure or bundle from the [UK shop (£)](https://brain-zero.com/?country=GB#shop) or the [EU shop (€)](https://brain-zero.com/?country=EU#shop).
 
 The Rev C snap-fit enclosure can be printed in PETG. Each version includes a base STL, a smooth lid STL, and matching two-colour SVG artwork.
 
