@@ -56,6 +56,26 @@ void no_grid_charging(const Decision &d, const Inputs &in) {
 }  // namespace
 
 int main() {
+    {
+        Settings s = protection();
+        s.voltage_hold_cv = 0;
+        s.block_grid_charge = true;
+        s.grid_ct = true;
+        s.grid_setpoint_w = 700;
+        s.max_charge_w = 400;
+        Inputs in = at(300, 51.2f, 10 * S);
+        Policy policy;
+        // 300 W of physical AC-out can coexist with a 900 W whole-site surplus.
+        auto d = policy.decide(s, in, 0, -900);
+        assert(d.charge_inhibited && d.setpoint_w == 500 && !(d.flags & FLAG_NO_CHARGE));
+        d = policy.decide(s, in, 0, 300);
+        assert(d.setpoint_w == -300); // load may import, battery may not
+        d = policy.decide(s, in, 0);
+        assert((d.flags & (FLAG_NO_CHARGE | FLAG_NO_FEED_IN)) == (FLAG_NO_CHARGE | FLAG_NO_FEED_IN));
+        in.charge_guard_w = 0;
+        d = policy.decide(s, in, 0, -900);
+        assert(d.flags & FLAG_NO_CHARGE);  // battery protection always wins
+    }
     // Outside the charge windows: surplus on AC-out charges the battery, holding the grid setpoint.
     {
         Policy p;

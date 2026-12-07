@@ -85,6 +85,20 @@ For a Bluetooth handoff check, enroll both physical phones, connect the iPhone D
 
 ## AC input and AC-coupled PV
 
+### Single-phase grid CT
+
+For a Victron CT at the grid connection, enable **External current sensor connected** in the MultiPlus-II's VEConfigure settings. On the controller, open **Dashboard → ESS settings → ESS mode** and select **Victron CT at grid connection**. **Block grid charging** still allows the battery to absorb surplus PV. The controller checks the inverter setting over VE.Bus and displays a setup message if it is off.
+
+To run the power-flow test against the labelled spare and MK3 dummy, use an unscheduled bench with ESS control access and a grid-connected dummy. Install the dummy firmware with the grid fixture endpoint and run:
+
+```text
+python grid_ct.py --controller http://<spare> --dummy http://<dummy> --owner <owner-password-file> --dummy-password <dummy-password-file> --output grid-ct-results.json
+```
+
+The harness compares the dummy's independent utility meter, converter and controller readings within 30 W for five consecutive seconds. It exercises an invisible load with internal sensing, missing inverter configuration, a grid-side appliance, surplus grid-side PV, a charge ceiling and an explicit import request. It restores the controller settings, dummy branch inputs and byte-identical inverter settings file. Power is simulated, and the VE.Bus exchange runs on the physical bench.
+
+### AC and PV Dashboard controls
+
 The physical MK3 dummy uses the separate bench source tree under `shop/compliance/bench/vebus-dummy`. That tree on the bench already includes the changes. For another copy of the same MK3 source, apply the [dummy firmware and native test patch](vebus-dummy-ac-pv.patch) from the bench repository root, build the `mk3_bench` PlatformIO environment and install through the dummy's firmware page.
 
 Pair one phone to `bz-test-0001` and open its Dashboard. Use the Android port printed by `pair_android.py` or the iPhone Web Inspector port. Run from this directory with a fresh, private baseline filename for each phone.

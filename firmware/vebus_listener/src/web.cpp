@@ -446,7 +446,8 @@ void status_json(const EssView &v, Out &o) {
 
 // The settings, named as the form fields.
 void settings_json(const ess::Settings &s, Out &o) {
-    o.add("{\"run\":%d,\"mode\":%d,\"min_soc\":%.1f,\"grid_setpoint\":%d,\"max_charge\":%d,\"max_discharge\":%d,"
+    o.add("{\"grid_ct\":%d,\"block_grid_charge\":%d,", s.grid_ct, s.block_grid_charge);
+    o.add("\"run\":%d,\"mode\":%d,\"min_soc\":%.1f,\"grid_setpoint\":%d,\"max_charge\":%d,\"max_discharge\":%d,"
           "\"max_feed_in\":%d,\"max_import\":%d,\"always_peak_shave\":%d,\"dc_pv_feed_in\":0,\"ext_no_charge\":%d,"
 #ifdef BRAIN_ZERO_BLE
           "\"ext_no_feed_in\":%d,\"safety_max\":%d,\"converter_cap\":%d,\"charge_input_da\":%d,\"voltage_hold_cv\":%u,\"voltage_release_cv\":%u,\"tz\":\"%s\","
@@ -618,6 +619,8 @@ class Fields {
 bool settings_from_form(ControlExchange &input, ess::Settings &s, char *why, size_t cap) {
     Fields f(input);
     f.get("run", &s.enabled);
+    f.get("grid_ct", &s.grid_ct);
+    f.get("block_grid_charge", &s.block_grid_charge);
     if (input.hasArg("stop")) s.enabled = false;
     long mode;
     if (f.get_long("mode", &mode, 0, 3)) s.mode = (ess::Mode)mode;

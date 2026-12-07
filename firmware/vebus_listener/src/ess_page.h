@@ -80,6 +80,10 @@ footer{max-width:900px;margin:auto;padding:0 16px 20px;color:var(--muted);font-s
 <option value="2">Keep batteries charged</option><option value="3">External control</option></select>
 <span class="hint" id="mode-hint"></span></div>
 <div class="row"><a href="/inverter#grid-support">Grid Support</a></div>
+<div class="row"><label class="name" for="grid_ct">Victron CT at grid connection</label><input type="checkbox" id="grid_ct" name="grid_ct">
+<span class="hint">For a single-phase grid CT wired to the MultiPlus-II Current Sense input. Enable “External current sensor connected” in VEConfigure first.</span></div>
+<div class="row"><label class="name" for="block_grid_charge">Block grid charging</label><input type="checkbox" id="block_grid_charge" name="block_grid_charge">
+<span class="hint">Surplus solar can still charge the battery.</span></div>
 <div class="row ext"><label class="name" for="ext_no_charge">Disable charge</label><input type="checkbox" id="ext_no_charge" name="ext_no_charge"></div>
 <div class="row ext"><label class="name" for="ext_no_feed_in">Disable feed-in and discharge</label><input type="checkbox" id="ext_no_feed_in" name="ext_no_feed_in"></div>
 </div>
@@ -202,6 +206,7 @@ R"HTML(function showVoltageHold(){E("voltage_hold_v").disabled=!E("voltage_hold_
 R"HTML(function fill(s){
 loadedThresholds=s;
 E("run").checked=!!s.run;E("mode").value=s.mode;
+for(const k of ["grid_ct","block_grid_charge"]){E(k).closest(".row").hidden=!(k in s);E(k).checked=!!s[k]}
 E("ext_no_charge").checked=!!s.ext_no_charge;E("ext_no_feed_in").checked=!!s.ext_no_feed_in;
 E("voltage_hold_enabled").checked=!!s.voltage_hold_cv;
 E("voltage_hold_v").value=s.voltage_hold_cv?(s.voltage_hold_cv/100).toFixed(2):"";
@@ -235,13 +240,14 @@ const status=[t(missing?"ESS Assistant not installed":st.ctl==="paused"?"Venus (
 if(slot>=0)status.push(fmt("Charge window {slot}",{slot:slot+1}));
 if(controlling&&st.grid_hold)status.push(t("Grid hold requested"));
 else if(controlling&&st.charging)status.push(t("Charging requested"));
+if(s.grid_ct&&st.run&&st.why)status.push(t(st.why));
 showStatus(status.join(" · "));
 highlightSchedule(slot);
 $("voltage-hold-status").textContent=!s.voltage_hold_cv?"Off":missing?t("Inactive without ESS"):!controlling?"Waiting for ESS control":
 st.voltage_hold_confirmed?"Grid supply confirmed":st.voltage_hold?t("Low-voltage hold active. Grid supply requested."):
 )HTML"
 #ifdef BRAIN_ZERO_BLE
-R"HTML(st.charge_inhibited?"Grid charging paused until the next window":"Scheduled charge window";
+R"HTML(s.block_grid_charge?"Grid charging blocked":st.charge_inhibited?"Grid charging paused until the next window":"Scheduled charge window";
 )HTML"
 #else
 R"HTML(st.charge_inhibited?"Charging paused until the next window":"Scheduled charge window";
@@ -318,14 +324,15 @@ R"HTML(b.set("voltage_release_cv",!E("voltage_hold_enabled").checked||E("voltage
 )HTML"
 #endif
 R"HTML(b.set("mode",E("mode").value);
-["ext_no_charge","ext_no_feed_in"].forEach(k=>b.set(k,E(k).checked?1:0));
+["grid_ct","block_grid_charge","ext_no_charge","ext_no_feed_in"].filter(k=>k in loadedThresholds).forEach(k=>b.set(k,E(k).checked?1:0));
 LIMITS.forEach(k=>b.set(k,limitBox(k).checked?E(k).value.trim():-1));
 for(let i=1;i<=5;i++){const p="s"+i+"_";["on","discharge","grid_after_target"].forEach(k=>b.set(p+k,E(p+k).checked?1:0));["day","start","soc"].forEach(k=>b.set(p+k,E(p+k).value.trim()));b.set(p+"duration",durationOf(p))}
 $("msg").textContent="saving…";
 try{const r=await fetch("/api/ess",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:b});
 const j=await r.json();if(!j.ok){$("msg").textContent=fmt("Refused. {reason}",{reason:t(j.error)});return}
 const saved=await load(true),grid=saved.schedule_grid_after_target;
-const verified=grid?.length===5&&grid.every((on,i)=>Number(on)===Number(b.get("s"+(i+1)+"_grid_after_target")));
+const verified=grid?.length===5&&grid.every((on,i)=>Number(on)===Number(b.get("s"+(i+1)+"_grid_after_target")))&&
+["grid_ct","block_grid_charge"].every(k=>!b.has(k)||Number(saved[k])===Number(b.get(k)));
 $("msg").textContent=verified?t(j.message):t("The controller readback differs from the settings submitted.");
 }catch(err){$("msg").textContent="Could not verify the save. Reload to check the settings."}});
 $("reload").addEventListener("click",()=>load(true).then(()=>$("msg").textContent="reloaded").catch(offline));

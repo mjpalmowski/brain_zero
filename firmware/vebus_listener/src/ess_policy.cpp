@@ -336,7 +336,7 @@ void Policy::update_voltage_hold(const Settings &s, const Inputs &in, bool charg
     voltage_latched_ = in.voltage_at - low_since_ >= HOLD_DELAY_US;
 }
 
-Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
+Decision Policy::decide(const Settings &s, const Inputs &in, int last_w, float ct_site_demand_w) {
     Decision d;
     step_states(s, in);
     d.state = memory.state;
@@ -356,12 +356,19 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
     update_voltage_hold(s, in, charge_window);
     d.charge_inhibited = s.enabled && s.voltage_hold_cv && !charge_window;
     d.voltage_hold = d.charge_inhibited && voltage_latched_;
+    d.charge_inhibited |= s.enabled && s.block_grid_charge;
     const bool hold = d.grid_hold || d.voltage_hold;
     // Leave room for the power limits in the integer setpoint arithmetic.
-    const bool power_known = in.power_valid && isfinite(in.acout_w) &&
-                             double(in.acout_w) > double(INT_MIN) + HARD_MAX_W &&
-                             double(in.acout_w) <= double(INT_MAX) - HARD_MAX_W;
-    const int out = power_known ? (int)lroundf(in.acout_w) : 0;  // AC-out, + = drawn by the loads
+    const float demand = s.grid_ct ? ct_site_demand_w : in.acout_w;
+    const bool power_known = (s.grid_ct || in.power_valid) && isfinite(demand) &&
+                             double(demand) > double(INT_MIN) + HARD_MAX_W &&
+                             double(demand) <= double(INT_MAX) - HARD_MAX_W;
+    if (s.grid_ct && !power_known) {
+        d.flags |= FLAG_NO_CHARGE | FLAG_NO_FEED_IN;
+        snprintf(d.why, sizeof d.why, "Waiting for single-phase grid CT readings");
+        return d;
+    }
+    const int out = power_known ? (int)lroundf(demand) : 0;
 #ifdef BRAIN_ZERO_BLE
     // No charging from the grid outside the charge windows, nor once a window's target holds the
     // grid. Surplus on AC-out may still charge the battery: the setpoint never imports more than
@@ -467,7 +474,7 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
             }
         } else if (d.charge_inhibited && charge_w >= 0) {
             charge_w = -1;
-            snprintf(d.why, sizeof d.why, "battery charging paused until next charge window");
+            snprintf(d.why, sizeof d.why, "%s", s.block_grid_charge ? "grid charging blocked" : "battery charging paused until next charge window");
         }
 
         // The limits that raise the setpoint first, then those that lower it, which win: the feed-in
@@ -625,7 +632,7 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w) {
         if (!inhibit) {
             // Use the measured fractional AC-out value, rounding towards less
             // charging. On the bus, charge W = -(setpoint W + AC-out W).
-            const double lower_w = ceil(-double(in.charge_guard_w) - double(in.acout_w));
+            const double lower_w = ceil(-double(in.charge_guard_w) - double(demand));
             // Respect the safety cap and any normal-mode export limit. If the
             // constraints cannot coexist, the no-charge flag is authoritative.
             const int upper_w = s.mode != Mode::EXTERNAL_CONTROL && s.max_feed_in_w >= 0

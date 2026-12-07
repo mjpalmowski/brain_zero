@@ -17,6 +17,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <math.h>
 #include <stdint.h>
 #include <time.h>
 #include "multiplus_ii.h"
@@ -123,6 +124,8 @@ struct Settings {
     uint8_t schedule_grid_mask = 0; // one bit per slot; persisted separately from the v1 settings blob
     int charge_input_da = -1;      // optional charge-only import ceiling, tenths of an amp; -1 follows feeder
     bool converter_cap = false;    // opt in to bounding the converter separately from transferred AC load
+    bool grid_ct = false;          // Wired Victron CT measures the single-phase grid connection.
+    bool block_grid_charge = false;
     bool grid_after_target(int slot) const { return (schedule_grid_mask & (1u << slot)) != 0; }
     void grid_after_target(int slot, bool on) {
         if (on) schedule_grid_mask |= 1u << slot;
@@ -236,7 +239,7 @@ class Policy {
   public:
     // What to write now. `last_w` is the setpoint written last (or the Multi's present one), for the
     // ramp. Steps the states in `memory`; save it when changed() says so.
-    Decision decide(const Settings &s, const Inputs &in, int last_w);
+    Decision decide(const Settings &s, const Inputs &in, int last_w, float ct_site_demand_w = NAN);
     Memory memory;
     bool changed() {
         bool c = changed_;

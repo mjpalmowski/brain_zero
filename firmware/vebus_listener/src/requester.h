@@ -156,6 +156,7 @@ class Requester {
     uint32_t inverter_firmware() const { return inverter_firmware_; }
     uint8_t ess_setpoint_ram() const { return write_profile_ ? ess_discovered_ram_ : 0; }
     uint8_t ess_discovered_ram(int64_t now) const;
+    int grid_ct_setting(bool needed, int64_t now);
     const char *ess_layout_status(int64_t now) const;
     int64_t controls_invalidated_at() const { return controls_invalidated_at_; }
     bool ignore_ac_transfer_pending(int64_t now) const;
@@ -339,7 +340,7 @@ class Requester {
         UNIT_READ, BLOCK_READ, GRID_READ, ASSISTANT_READ,
         METER_INFO, METER_READ, FAULT_READ,
         ACCESS_WRITE, SETTING_WRITE, UNIT_WRITE, RECORD_WRITE, RESET_SEND, STARTUP_SEND,  // the write job
-        ALARM_CAPABILITY, ALARM_STATUS, ESS_UNIT, ESS_REGISTERS,
+        ALARM_CAPABILITY, ALARM_STATUS, ESS_UNIT, ESS_REGISTERS, GRID_CT_SETTING,
         KINDS
     };
     void note(const char *fmt, ...);
@@ -402,6 +403,8 @@ class Requester {
     uint8_t ess_discovered_ram_ = 0;
     uint8_t ess_header_ = 0, ess_candidate_ = 0;
     bool ess_chain_complete_ = false, ess_absent_ = false;
+    bool grid_ct_requested_ = false;
+    int8_t grid_ct_setting_ = -1;
     int64_t ess_retry_at_ = 0;
     int64_t last_write_ = -1;  // ours, test run or controller, for the stopping message
 

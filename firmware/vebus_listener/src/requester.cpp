@@ -143,7 +143,7 @@ const char *const KIND_NAME[] = {"read",          "check",      "write",        
                                  "charger-version", "charger-unit", "charger-info", "charger-read", "charger-write", "soc-sync", "extra-current", "serial",
                                  "version",       "setting-info", "setting",    "unit",     "0x3c",
                                  "grid-info",     "assistants", "meter-info", "meter-read", "fault-read", "access", "setting-write", "unit-write", "record-write",
-                                 "reset",         "start-up", "alarm-capability", "alarm-status", "ess-unit", "ess-registers"};
+                                 "reset",         "start-up", "alarm-capability", "alarm-status", "ess-unit", "ess-registers", "grid-ct-setting"};
 const char *const WRITE_STEP_NAME[] = {"authorizing", "settings", "assistant flag off", "assistant records", "assistant flag on",
                                        "reset",    "waiting for the restart", "start-up", "done"};
 
@@ -347,7 +347,7 @@ bool Requester::permitted(Kind kind) const {
     case CHARGER_VERSION: case CHARGER_UNIT: case CHARGER_INFO: case CHARGER_READ:
     case SERIAL_READ: case VERSION_READ: case INFO_READ: case SETTING_READ: case UNIT_READ:
     case BLOCK_READ: case GRID_READ: case ASSISTANT_READ: case METER_INFO: case METER_READ:
-    case FAULT_READ: case ALARM_CAPABILITY: case ALARM_STATUS: case ESS_UNIT: case ESS_REGISTERS:
+    case FAULT_READ: case ALARM_CAPABILITY: case ALARM_STATUS: case ESS_UNIT: case ESS_REGISTERS: case GRID_CT_SETTING:
         return true;
     case CHARGER_WRITE: return settings_allowed() && charger_.saving;
     case ACCESS_WRITE: case SETTING_WRITE: case UNIT_WRITE: case RECORD_WRITE: case RESET_SEND: case STARTUP_SEND:
@@ -696,8 +696,19 @@ void Requester::observe_firmware(const uint8_t *p, size_t k) {
     next_firmware_probe_ = now_ + VERSION_RECHECK_US;
 }
 
+int Requester::grid_ct_setting(bool needed, int64_t now) {
+    if (grid_ct_requested_ != needed) {
+        grid_ct_requested_ = needed;
+        grid_ct_setting_ = -1;
+        ctl_next_[GRID_CT_SETTING] = 0;
+    }
+    return needed && now < ctl_next_[GRID_CT_SETTING] + 5000000 ? grid_ct_setting_ : -1;
+}
+
 void Requester::reset_ess_layout() {
     control_generation_++;
+    grid_ct_setting_ = -1;
+    ctl_next_[GRID_CT_SETTING] = 0;
     ess_discovered_ram_ = ess_header_ = ess_candidate_ = 0;
     ess_chain_complete_ = ess_absent_ = false;
     ess_retry_at_ = 0;
@@ -1965,6 +1976,10 @@ bool Requester::control_job(int64_t now, Kind *kind) {
         return true;
     }
     // Optional telemetry uses a spare cycle after control, settings and discovery jobs.
+    if (ess_ready && grid_ct_requested_ && now >= ctl_next_[GRID_CT_SETTING]) {
+        *kind = GRID_CT_SETTING;
+        return true;
+    }
     if (now >= ctl_next_[AUX_RELAY_INFO]) { *kind = AUX_RELAY_INFO; return true; }
     if (now >= ctl_next_[AUX_RELAY_READ]) { *kind = AUX_RELAY_READ; return true; }
     if (!monitor_alarm_status_ || settings_busy() ||
@@ -2175,6 +2190,7 @@ bool Requester::due(int64_t now, uint8_t *frame, size_t cap, size_t *n, int64_t 
     case ESS_UNIT: put({0x21, 0x00, 0x00, 0x00, 0x00, 0x05}); break;
     case CHECK: put({0x00, id, 0x30, ess_header_, 0x00}); break;
     case ESS_REGISTERS: put({0x00, id, 0x30, ess_candidate_, uint8_t(ess_candidate_ + 1)}); break;
+    case GRID_CT_SETTING: put({0x00, id, 0x31, 60, 0}); break;  // VEConfigure external current sensor flag
     case WRITE:  // WriteViaID, RAM variable (flags 0x00, as Venus), the setpoint, value
         put({0x00, id, 0x37, 0x00, ess_ram, (uint8_t)(watts & 0xFF), (uint8_t)((watts >> 8) & 0xFF)});
         break;
@@ -2352,6 +2368,8 @@ void Requester::sent(const uint8_t *frame, size_t n, int64_t t_start, int64_t t_
         }
         if (kind_ == SNAP_TAKE) {
             ctl_next_[SNAPSHOT] = t_start + 100000;  // trigger again unless it went through (finish_control)
+        } else if (kind_ == GRID_CT_SETTING) {
+            ctl_next_[kind_] = t_start + 5000000;
         } else if (alarm_poll()) {
             ctl_next_[kind_] = t_start + (kind_ == ALARM_STATUS ? faults::STATUS_PERIOD_US : faults::COOLDOWN_US);
         } else {
@@ -2459,7 +2477,7 @@ void Requester::finish(int64_t t_reply, const uint8_t *p, size_t k) {
         }
     }
     if (sent_control_generation_ != control_generation_ &&
-        (probing_ess || kind_ == AC_VERSION || kind_ == FLAGS || kind_ == OPERATE ||
+        (probing_ess || kind_ == GRID_CT_SETTING || kind_ == AC_VERSION || kind_ == FLAGS || kind_ == OPERATE ||
          kind_ == AC_WRITE || kind_ == AC_STATUS || kind_ == PV_WRITE || kind_ == WRITE || kind_ == FLAGS_WRITE)) {
         phase_ = IDLE;
         return;
@@ -2560,7 +2578,12 @@ void Requester::finish(int64_t t_reply, const uint8_t *p, size_t k) {
 // The controller's requests: polls are answered silently (the decoder reads the replies); the check
 // read, each write and every problem leave a line. Too many failures make it back off.
 void Requester::finish_control(int64_t t_reply, const uint8_t *p, size_t k, const char *head) {
-    if (kind_ == AUX_RELAY_READ || kind_ == AUX_RELAY_INFO) {
+    if (kind_ == GRID_CT_SETTING) {
+        const bool valid = p && k >= 5 && p[2] == 0x86 &&
+                           t_reply >= t_end_ && t_reply - t_end_ <= REPLY_TIMEOUT_US;
+        grid_ct_setting_ = valid ? int((u16(p, 3) >> 6) & 1) : -1;
+        if (valid) ++ctl_.answered; else ++ctl_.unanswered;
+    } else if (kind_ == AUX_RELAY_READ || kind_ == AUX_RELAY_INFO) {
         // Optional reads must neither trip nor clear the ESS failure counter.
         if (p) ++ctl_.answered; else ++ctl_.unanswered;
     } else if(kind_==PV_WRITE){
