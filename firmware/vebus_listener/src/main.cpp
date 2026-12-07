@@ -88,6 +88,7 @@ bool listener_restart(restart_trigger::Cause cause,char *why,size_t cap);
 #include "factory_data.h"
 #include "web.h"
 #include "installer_ble.h"
+#include "installer_files.h"
 #include "wifi_recovery.h"
 
 #ifndef VEBUS_INVERT_RX
@@ -104,10 +105,10 @@ namespace {
 constexpr uart_port_t BUS = UART_NUM_1;
 constexpr int RX_PIN = 18;                 // from the transceiver's RO
 constexpr int TX_PIN = 17;                 // to its DI
-constexpr int DE_PIN = 16;                 // to its DE, with 10 kΩ to GND so the driver stays off while the S3 resets
+constexpr int DE_PIN = 16;                 // to its DE, with 10 kÎ© to GND so the driver stays off while the S3 resets
 constexpr int BAUD = 250000;               // measured on the bus; the community code's 256,000 is 2.4% off
 constexpr int64_t BYTE_US = 40;            // start + 8 data + stop bits at 250,000 baud
-constexpr int64_t QUIET_US = 200;          // before sending; the MK3 waits 67-90 µs, so it wins any tie
+constexpr int64_t QUIET_US = 200;          // before sending; the MK3 waits 67-90 Âµs, so it wins any tie
 constexpr int RX_TIMEOUT_BYTES = 2;        // idle time, in byte times, that ends a received chunk
 constexpr size_t MAX_FRAME = 300;          // longer than any frame seen; without an 0xFF, start over
 constexpr int64_t STATS_US = 10000000;
@@ -405,7 +406,7 @@ __attribute__((noinline)) IRAM_ATTR Attempt transmit(const uint8_t *f, size_t n,
     esp_rom_delay_us(2);
     t_start = esp_timer_get_time();
     send_bytes(f, 2);  // the address,
-    // the 2-bit pause Victron's senders leave (restarting the UART adds about 1 µs: 8 µs here measured
+    // the 2-bit pause Victron's senders leave (restarting the UART adds about 1 Âµs: 8 Âµs here measured
     // 2.24 bits on 2026-10-26),
     esp_rom_delay_us(vebus::Requester::ADDRESS_PAUSE_US - 1);
     send_bytes(f + 2, n - 2);  // and the rest
@@ -1811,6 +1812,7 @@ const char *listener_ess_lease_clear(const char *id) {
 
 // Start a backup or read the connected MultiPlus-II's setup settings.
 bool listener_settings_read(bool inspection) {
+    mqtt_link::pause_for_settings();
     xSemaphoreTake(state_lock, portMAX_DELAY);
     const bool ok = (!uploader || !uploader->busy()) && requester.read_settings(esp_timer_get_time(), inspection);
     xSemaphoreGive(state_lock);
@@ -1850,6 +1852,7 @@ void listener_settings(vebus::Requester::SettingsRead &out, web::InverterSetupVi
 // contiguous heap for a second SettingsRead. The HTTP send happens after unlock.
 size_t listener_build_settings_file(uint8_t *data, size_t capacity, char *serial, size_t serial_size,
                                     const char **why) {
+    mqtt_link::pause_for_settings();
     xSemaphoreTake(state_lock, portMAX_DELAY);
     const auto &read = requester.settings();
     size_t bytes = 0;
@@ -1866,6 +1869,7 @@ size_t listener_build_settings_file(uint8_t *data, size_t capacity, char *serial
 // Writing a settings file (upload.h), from the Multi settings page. A file loaded is parsed; unless the
 // Multi was read in the last 5 minutes a read starts, so the page can show what the file would change.
 bool listener_upload_load(const uint8_t *data, size_t n, const char *name, char *why, size_t cap) {
+    mqtt_link::pause_for_settings();
     xSemaphoreTake(state_lock, portMAX_DELAY);
     if (!uploader) uploader.reset(new (std::nothrow) upload::Uploader);
     if (!uploader) {
@@ -1888,6 +1892,7 @@ bool listener_upload_load(const uint8_t *data, size_t n, const char *name, char 
 // Starts the job: refused at once unless this ESP32 is the bus master; the job reads the Multi again,
 // checks the file against that read, writes, and reads back.
 bool listener_upload_start(char *why, size_t cap, bool access_only) {
+    mqtt_link::pause_for_settings();
     using CtlState = vebus::Requester::CtlState;
     xSemaphoreTake(state_lock, portMAX_DELAY);
     int64_t now = esp_timer_get_time();
@@ -2245,6 +2250,15 @@ void loop() {
     maintenance_poll();
     restart_bluetooth_guard.retry_restore(restart_bluetooth_hooks);
 #endif
+    if (mqtt_link::paused_for_settings()) {
+        xSemaphoreTake(state_lock, portMAX_DELAY);
+        bool file_busy = requester.settings().active || (uploader && uploader->busy());
+        xSemaphoreGive(state_lock);
+#ifdef BRAIN_ZERO_INSTALLER
+        file_busy |= installer_files::transferring();
+#endif
+        mqtt_link::finish_settings_if_idle(file_busy);
+    }
     mqtt_link::loop();
     static uint32_t last_voltage_save = 0;
     if (voltage_hold_dirty && millis() - last_voltage_save >= 1000) {

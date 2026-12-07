@@ -1980,8 +1980,7 @@ web::UploadView upload_view;
 // GET /api/upload, and the answer to the other upload requests: the file, what it would change against
 // the Multi's latest read, the bus, and the write job.
 void send_upload(int code, const char *error) {
-    UploadView &v = upload_view;
-    listener_upload(v);
+    const UploadView &v = settings_upload_view();
     Out o(control_body, CONTROL_BODY_BYTES);
     o.add("{\"ok\":%s", tf(error == nullptr));
     if (error) {
@@ -2020,6 +2019,7 @@ void handle_upload_get() { send_upload(200, nullptr); }
 void handle_upload_chunk() {
     HTTPUpload &up = server.upload();
     if (up.status == UPLOAD_FILE_START) {
+        mqtt_link::pause_for_settings();
         upload_len = 0;
         upload_too_big = false;
         snprintf(upload_name, sizeof upload_name, "%s", up.filename.c_str());
@@ -2885,6 +2885,11 @@ void loop() {
             firmware_upload = {};
         }
     }
+}
+
+const UploadView &settings_upload_view() {
+    listener_upload(upload_view);
+    return upload_view;
 }
 
 void reconnect() {

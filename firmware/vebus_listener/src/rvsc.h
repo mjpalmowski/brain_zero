@@ -24,6 +24,7 @@ constexpr size_t MAX_SIZE = 12288;  // 6560 bytes on this Multi
 bool ready(const Requester::SettingsRead &r, const char **why);
 
 // The file, stamped as saved at `unix_time`: its size, or 0 if the read isn't ready or `cap` is short.
+// A null output measures the encoded file with the same capacity limit.
 size_t build(const Requester::SettingsRead &r, uint32_t unix_time, uint8_t *out, size_t cap);
 
 // A file to write to the Multi, including VEConfigure's optional access credentials and timestamps.

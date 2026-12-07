@@ -143,6 +143,7 @@ int main() {
         snapshot(read, true, version_bytes);
         CHECK(rvsc::ready(read, &why));
         const size_t size = rvsc::build(read, 1234, output, sizeof output);
+        CHECK(size && rvsc::build(read, 1234, nullptr, sizeof output) == size);
         CHECK(size == expected.size() && !memcmp(output, expected.data(), size));
         static rvsc::Check check;
         if (version_bytes == 8) CHECK(rvsc::check(parsed, read, check) && check.ok);
@@ -157,6 +158,7 @@ int main() {
     // A modern present-empty grid remains distinct from legacy omission.
     snapshot(read, false);
     size_t size = rvsc::build(read, 1234, output, sizeof output);
+    CHECK(size && rvsc::build(read, 1234, nullptr, sizeof output) == size);
     CHECK(size && parse(Bytes(output, output + size), parsed));
     CHECK(parsed.schema_version == 4 && parsed.unit_version == 3 && parsed.version_bytes == 10);
     CHECK(parsed.grid_present && parsed.grid_len == 0 && parsed.unit_const[0] == 0xFF);
@@ -201,6 +203,7 @@ int main() {
     }
     snapshot(read, true, 8);
     uint8_t small[64]; memset(small, 0xA5, sizeof small);
+    CHECK(!rvsc::build(read, 1234, nullptr, sizeof small - 2));
     CHECK(!rvsc::build(read, 1234, small + 1, sizeof small - 2) && small[0] == 0xA5 && small[63] == 0xA5);
     printf(failures ? "%d FAILED\n" : "all synthetic RVSC codec tests passed\n", failures);
     return failures ? 1 : 0;

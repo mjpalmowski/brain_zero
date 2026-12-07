@@ -118,6 +118,7 @@ bool installer_setup(bool add_phone=false);
 const char *installer_model(uint8_t group, bool edit, const cJSON *fields, int &status);
 bool installer_field(uint8_t group, uint8_t index, char *key, size_t capacity);
 #endif
+const UploadView &settings_upload_view();   // shared by sequential HTTP and installer BLE handlers
 void reconnect();                      // cycle the station from the Arduino loop, leaving VE.Bus running
 bool reset_wifi();                     // physical serial console: restore the provisioned Wi-Fi network
 bool reset_password();                 // physical serial console: clear password and API token, back to /setup

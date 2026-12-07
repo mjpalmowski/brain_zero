@@ -1,6 +1,7 @@
 #ifdef BRAIN_ZERO_INSTALLER
 #include "installer_files.h"
 #include "rvsc.h"
+#include "mqtt_link.h"
 #include "security_log.h"
 #include "web.h"
 #include <Arduino.h>
@@ -13,7 +14,6 @@ size_t listener_build_settings_file(uint8_t *,size_t,char *,size_t,const char **
 bool listener_upload_load(const uint8_t *,size_t,const char *,char *,size_t);
 bool listener_upload_start(char *,size_t,bool);
 void listener_upload_clear();
-void listener_upload(web::UploadView &);
 void listener_installer_read_state(bool &active,bool &done);
 
 namespace installer_files {
@@ -52,23 +52,28 @@ void refresh(){
         if(active)return;
         if(!done){fail("Inverter read did not complete");return;}
         char serial[16]{};const char *why=nullptr;
+        const auto needed=listener_build_settings_file(nullptr,rvsc::MAX_SIZE,serial,sizeof serial,&why);
+        if(!needed){fail(why?why:"Incomplete inverter settings");return;}
+        if(!allocate(needed))return;
         size=listener_build_settings_file(file.get(),capacity,serial,sizeof serial,&why);
         if(!size){fail(why?why:"Incomplete inverter settings");return;}
         checksum=esp_rom_crc32_le(0,file.get(),size);phase=DOWNLOAD;
     }else if(phase==STAGED || phase==APPLYING){
-        std::unique_ptr<web::UploadView> v(new(std::nothrow) web::UploadView);
-        if(!v)return;
-        listener_upload(*v);
+        const auto &v=web::settings_upload_view();
         if(phase==APPLYING){
-            if(!strcmp(v->state,"done"))phase=DONE;
-            else if(!strcmp(v->state,"failed"))fail(v->message);
+            if(!strcmp(v.state,"done"))phase=DONE;
+            else if(!strcmp(v.state,"failed"))fail(v.message);
         }else{
-            checked=v->checked;compatible=v->check_ok;changes=v->settings;
-            flags=(v->assistants?1:0)|(v->restart_required?2:0)|(v->protected_changes?4:0);
-            if(checked && !compatible) snprintf(message,sizeof message,"%s",v->check_why);
+            checked=v.checked;compatible=v.check_ok;changes=v.settings;
+            flags=(v.assistants?1:0)|(v.restart_required?2:0)|(v.protected_changes?4:0);
+            if(checked && !compatible) snprintf(message,sizeof message,"%s",v.check_why);
         }
     }
 }
+}
+bool transferring(){
+    // A lost phone can resume from its offset for three minutes. Resume telemetry sooner.
+    return (phase==RECEIVING || phase==DOWNLOAD) && millis()-touched<3000;
 }
 bool applying(){return phase==APPLYING;}
 void reset(){
@@ -105,10 +110,9 @@ void command(const uint8_t *p,unsigned n,uint16_t client,unsigned mtu,NimBLEChar
             if(p[0]==UPLOAD && (n!=11 || get16(p+5)==0 || get16(p+5)>rvsc::MAX_SIZE)){error("Invalid file size");return;}
             if(p[0]==READ && n!=5){error("Invalid read");return;}
             reset();memcpy(transferPhone,phone,sizeof transferPhone);transfer=id;touched=millis();
+            mqtt_link::pause_for_settings();
             if(p[0]==READ){
-                if(allocate(rvsc::MAX_SIZE)){
-                    if(listener_settings_read(false))phase=READING;else fail("Inverter busy. Retry the read.");
-                }
+                if(listener_settings_read(false))phase=READING;else fail("Inverter busy. Retry the read.");
             }else{
                 size=get16(p+5);checksum=get32(p+7);
                 if(allocate(size))phase=RECEIVING;
@@ -117,6 +121,7 @@ void command(const uint8_t *p,unsigned n,uint16_t client,unsigned mtu,NimBLEChar
     }
     if(transfer!=id){error("Transfer expired. Start again.",254);return;}
     touched=millis();
+    if((p[0]==FETCH && phase==DOWNLOAD) || (p[0]==PUT && phase==RECEIVING))mqtt_link::pause_for_settings();
     if(p[0]==STATUS)refresh();
     if(p[0]==FETCH){
         if(phase!=DOWNLOAD || n!=7 || get16(p+5)>=size){error("Invalid file offset");return;}

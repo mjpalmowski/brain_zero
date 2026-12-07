@@ -60,6 +60,8 @@ uint32_t last_state_ms = 0, state_attempt_ms = 0;
 bool state_now = false;
 constexpr uint32_t WIFI_SETTLE_MS = 1500, DISCOVERY_GAP_MS = 180, GX_GAP_MS = 120;
 constexpr int OUTBOX_LIMIT = 3072;
+bool settings_paused = false;
+uint32_t settings_activity_ms = 0;
 uint32_t wifi_ready_at = 0, discovery_at = 0, gx_batch_at = 0;
 int discovery_cursor = -1;
 int limits_cursor = -1;
@@ -580,12 +582,28 @@ void apply(const ha::Settings &s) {
     wifi_ready_at = 0;
 }
 
+void pause_for_settings() {
+    settings_activity_ms = millis();
+    if (settings_paused) return;
+    settings_paused = true;
+    lock();  // advertise offline, release the task, socket, outbox and queued requests
+}
+
+bool paused_for_settings() { return settings_paused; }
+
+void finish_settings_if_idle(bool busy) {
+    if (!settings_paused) return;
+    if (busy) settings_activity_ms = millis();
+    // Cover the next chunk, download or Apply without holding MQTT during an idle preview.
+    else if (uint32_t(millis() - settings_activity_ms) >= 3000) settings_paused = false;
+}
+
 void station_lost() {
     lock(false);
 }
 
 void loop() {
-    if (!inbox) return;
+    if (!inbox || settings_paused) return;
     if (!web::password_set() || !broker_login() || !local_network::broker(cfg.host)) {
         lock();
         return;
@@ -651,6 +669,7 @@ size_t status_json(char *out, size_t cap) {
                         : !cfg.host[0]   ? "no broker set"
                         : !local_network::broker(cfg.host) ? "Use a broker on your local network."
                         : !broker_login() ? "broker login missing"
+                        : settings_paused ? "Paused for settings transfer"
                         : up             ? "connected"
                         : error[0]       ? "not connected"
                                          : "connecting";

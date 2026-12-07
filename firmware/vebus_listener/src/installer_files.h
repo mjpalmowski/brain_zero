@@ -9,5 +9,6 @@ void command(const uint8_t *data, unsigned count, uint16_t connection, unsigned 
 void expire();
 void reset();
 bool applying();
+bool transferring();
 }
 #endif

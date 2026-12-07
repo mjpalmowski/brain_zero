@@ -14,6 +14,9 @@ namespace mqtt_link {
 
 void begin(const ha::Settings &s);          // from setup(), after Wi-Fi has been started
 void apply(const ha::Settings &s);          // new settings from the page: reconnect with them
+void pause_for_settings();                  // Arduino loop, before a file workspace is allocated
+bool paused_for_settings();
+void finish_settings_if_idle(bool busy);    // called until the read/write/readback has finished
 void station_lost();                        // discard sessions and commands from the old link
 void loop();                                // often, from the Arduino loop
 size_t status_json(char *out, size_t cap);  // {"state":"connected",...} for the pages

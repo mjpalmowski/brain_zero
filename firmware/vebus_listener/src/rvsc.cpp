@@ -35,7 +35,7 @@ struct Writer {
             full = true;
             return;
         }
-        memcpy(p + n, b, k);
+        if (p) memcpy(p + n, b, k);
         n += k;
     }
     void u8(uint8_t v) { bytes(&v, 1); }
@@ -51,12 +51,12 @@ struct Writer {
         for (size_t i = 0; i < k; i++) u8(0);
     }
     void put16(size_t at, unsigned v) {  // fill in a length written as 0 earlier
-        if (at + 2 > n) return;
+        if (!p || at + 2 > n) return;
         p[at] = (uint8_t)v;
         p[at + 1] = (uint8_t)(v >> 8);
     }
     void put32(size_t at, uint32_t v) {
-        if (at + 4 > n) return;
+        if (!p || at + 4 > n) return;
         for (int i = 0; i < 4; i++) p[at + i] = (uint8_t)(v >> (8 * i));
     }
 };
@@ -73,6 +73,7 @@ size_t begin(Writer &w, const char *name) {
 
 void end(Writer &w, size_t start, size_t next_at) {
     if (w.full) return;
+    if (!w.p) { w.u32(0); return; }  // only the checksum length matters when sizing
     w.put32(next_at, (uint32_t)(w.n + 4));
     uint32_t sum = 0;
     for (size_t i = start; i < w.n; i += 4) {
