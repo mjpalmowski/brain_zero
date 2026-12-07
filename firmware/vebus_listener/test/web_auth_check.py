@@ -26,7 +26,7 @@ SOURCES = ("web.cpp", "console_auth.cpp", "mcp_server.cpp", "mqtt_link.cpp", "ha
            "victron_telemetry.cpp", "factory_data.cpp", "security_log.cpp",
            "radio_guard.cpp")
 MODES = ("qr-setup", "ap-fault:ap-config-open", "ap-fault:ap-key-ignored", "ap-fault:ap-width-ignored", "ap-fault:ap-country-ignored", "lifecycle", "planted-token", "existing-password", "no-wifi", "radio-fails", "product-new", "product-saved-unclaimed", "product-configured",
-         "radio-restart", "fault:width-fails", "fault:width-ignored", "fault:width-reverts", "fault:width-unreadable",
+           "discovery", "radio-restart", "fault:width-fails", "fault:width-ignored", "fault:width-reverts", "fault:width-unreadable",
          "fault:power-ignored", "fault:country-fails", "fault:start-fails")
 # SDK header names that the stubs answer.
 HEADERS = {

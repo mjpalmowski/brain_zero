@@ -171,7 +171,7 @@ uint32_t setup_close_at = 0;
 device_settings::NetworkTrial network_trial;
 String language = "en";
 const char *network_notice = "";
-bool enabled = false, mdns_up = false;
+bool enabled = false, mdns_up = false, discovery_up = false;
 IPAddress served_ip, mdns_alias_ip, unit_alias_ip;
 uint32_t served_epoch = 0, mdns_at = 0, cycle_at = 0, wifi_cycles = 0;
 enum class Cycle { IDLE, DISCONNECTING, RADIO_OFF };
@@ -267,30 +267,34 @@ const char *unit_hostname() {
 }
 
 void refresh_mdns(const IPAddress &ip, uint32_t now) {
-    if ((mdns_up && ip == mdns_alias_ip && ip == unit_alias_ip) || now - mdns_at < MDNS_RETRY_MS) return;
+    if ((discovery_up && ip == mdns_alias_ip && ip == unit_alias_ip) || now - mdns_at < MDNS_RETRY_MS) return;
     mdns_at = now;
     if (!mdns_up) {
         if (!MDNS.begin(HOSTNAME)) return;
         mdns_up = true;
         MDNS.addService("http", "tcp", 80);
-        // Android devices without .local DNS can use DNS-SD to find the default address.
-        if (mdns_service_add(HOSTNAME, "_brain-zero", "_tcp", 80, nullptr, 0) != ESP_OK) {
-#ifdef BRAIN_ZERO_BLE
-            debug_log::printf(debug_log::Target::UART_DEBUG,"# wifi: mobile discovery service unavailable\r\n");
-#else
-            Serial0.println("# wifi: mobile discovery service unavailable");
-#endif
-        }
     }
 
     const char *unit = unit_hostname();
     if (ip != unit_alias_ip && strcmp(unit, HOSTNAME)) {
         if (uint32_t(unit_alias_ip) && mdns_delegate_hostname_remove(unit) != ESP_OK) return;
+        // Removing a delegated hostname also removes its services.
+        discovery_up = false;
         unit_alias_ip = IPAddress();
         mdns_ip_addr_t address = {};
         address.addr.type = ESP_IPADDR_TYPE_V4;
         address.addr.u_addr.ip4.addr = uint32_t(ip);
         if (mdns_delegate_hostname_add(unit, &address) == ESP_OK) unit_alias_ip = ip;
+    } else if (ip == unit_alias_ip && !discovery_up) {
+        // Host registration is queued. Publish only after the mDNS task has installed it.
+        if (!mdns_hostname_exists(unit)) {
+            unit_alias_ip = IPAddress(); // retry a failed registration
+        } else {
+            // Older phones look for the "brain-zero" instance. HA identifies the controller
+            // by the SRV target, which must survive conflicts over the shared default name.
+            discovery_up = mdns_service_exists("_brain-zero", "_tcp", unit) ||
+                mdns_service_add_for_host(HOSTNAME, "_brain-zero", "_tcp", unit, 80, nullptr, 0) == ESP_OK;
+        }
     }
     if (ip == mdns_alias_ip) return;
     if (uint32_t(mdns_alias_ip)) {

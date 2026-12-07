@@ -315,9 +315,30 @@ typedef struct {
 struct mdns_ip_addr_t { esp_ip_addr_t addr; mdns_ip_addr_t *next; };
 typedef esp_ip_addr_t ip_addr_t;
 #define ip_addr_set_ip4_u32(to, v) ((to)->u_addr.ip4.addr = (v), (to)->type = ESP_IPADDR_TYPE_V4)
-inline esp_err_t mdns_service_add(const char *, const char *, const char *, uint16_t, void *, size_t) { return 0; }
-inline esp_err_t mdns_delegate_hostname_add(const char *, const mdns_ip_addr_t *) { return 0; }
-inline esp_err_t mdns_delegate_hostname_remove(const char *) { return 0; }
+namespace host {
+extern std::map<std::string, uint32_t> mdns_hosts;
+extern std::string discovery_target;
+extern bool fail_discovery_once;
+}
+inline bool mdns_hostname_exists(const char *name) { return host::mdns_hosts.count(name) != 0; }
+inline bool mdns_service_exists(const char *, const char *, const char *name) { return host::discovery_target == name; }
+inline esp_err_t mdns_service_add_for_host(const char *instance, const char *service, const char *proto,
+                                          const char *name, uint16_t port, void *, size_t) {
+    if (host::fail_discovery_once) { host::fail_discovery_once = false; return ESP_FAIL; }
+    if (!mdns_hostname_exists(name) || strcmp(instance, "brain-zero") || strcmp(service, "_brain-zero") ||
+        strcmp(proto, "_tcp") || port != 80) return ESP_FAIL;
+    host::discovery_target = name;
+    return ESP_OK;
+}
+inline esp_err_t mdns_delegate_hostname_add(const char *name, const mdns_ip_addr_t *ip) {
+    host::mdns_hosts[name] = ip->addr.u_addr.ip4.addr;
+    return ESP_OK;
+}
+inline esp_err_t mdns_delegate_hostname_remove(const char *name) {
+    host::mdns_hosts.erase(name);
+    if (host::discovery_target == name) host::discovery_target.clear();
+    return ESP_OK;
+}
 struct HostMdns {
     bool begin(const char *) { return true; }
     void addService(const char *, const char *, int) {}

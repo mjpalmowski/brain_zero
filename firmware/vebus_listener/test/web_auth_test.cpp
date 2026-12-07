@@ -21,6 +21,9 @@
 namespace host {
 uint32_t now_ms = 100000;
 bool wifi_up = true;
+std::map<std::string, uint32_t> mdns_hosts;
+std::string discovery_target;
+bool fail_discovery_once = false;
 std::map<std::string, std::vector<uint8_t>> nvs;
 bool nvs_fails = false;
 uint32_t remote_ip = 192 | 168 << 8 | 4 << 16 | 50u << 24;
@@ -643,6 +646,18 @@ void run_loop(unsigned steps) {
     }
 }
 
+void test_discovery() {
+    const char *unit = "brain-zero-000001"; // station MAC supplied by HostWiFi
+    host::fail_discovery_once = true;
+    run_loop(12);
+    check(host::discovery_target == unit && host::mdns_hosts[unit] == host::sta_ip,
+          "DNS-SD retries and advertises the hardware-specific target");
+    host::sta_ip = uint32_t(IPAddress(192, 168, 4, 88));
+    run_loop(8);
+    check(host::discovery_target == unit && host::mdns_hosts[unit] == host::sta_ip,
+          "a new DHCP address restores the service on the same target");
+}
+
 void product(const std::string &mode) {
     device_settings::Network setup;
     check(factory_data::setup_network(setup) && !strcmp(setup.ssid, SETUP_SSID), "the programmed setup network is read");
@@ -833,7 +848,8 @@ int main(int argc, char **argv) {
     web::begin();
     mqtt_link::begin(ha::Settings());
 
-    if (mode == "qr-setup") { qr_setup();
+    if (mode == "discovery") { test_discovery();
+    } else if (mode == "qr-setup") { qr_setup();
     } else if (mode.compare(0,9,"ap-fault:") == 0) {
         check(!host::radio_started && !host::ap_active, "AP does not start when key, width or initial country limits fail");
     } else if (mode == "lifecycle") {
