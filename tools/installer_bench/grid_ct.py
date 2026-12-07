@@ -48,6 +48,52 @@ def sensor_image(original, enabled):
     return bytes(rebuilt)
 
 
+def dashboard_reboot(controller, url, api, login, image, original_image, baseline):
+    """Click the actual form, boot the labelled spare and reverse it as soon as the form is ready."""
+    from playwright.sync_api import expect, sync_playwright
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel='msedge', headless=True)
+        context = browser.new_context(locale='en-GB')
+        page = context.new_page()
+        form = page.locator('#ess-view')
+        check = form.locator('#grid_ct')
+
+        def open_form():
+            context.add_cookies([dict(name=c.name, value=c.value, url=url) for c in controller.cookies])
+            page.goto(url + '/ess', wait_until='domcontentloaded')
+            expect(form.locator('#ess-fields')).to_be_enabled(timeout=30000)
+
+        def save(enabled):
+            check.set_checked(enabled)
+            with page.expect_response(lambda r:r.request.method=='POST' and r.url.endswith('/api/ess')):
+                form.locator('#ess-fields').get_by_role('button', name='Save', exact=True).click()
+            state = 'enabled' if enabled else 'disabled'
+            expect(form.locator('#msg')).to_have_text(f'ESS saved. Inverter CT {state}.', timeout=45000)
+            assert api('ess')['settings'] == {**baseline, 'grid_ct': int(enabled)}
+            assert image() == sensor_image(original_image, enabled)
+
+        open_form()
+        initial = bool(baseline['grid_ct'])
+        save(not initial)
+        boot = api('system')['boot_id']
+        api('system', {'reboot':'PRESS'})
+
+        def new_boot():
+            try:
+                login()
+                system = api('system')
+                return system['controller'] == '80456b58f330' and system['boot_id'] != boot
+            except (requests.RequestException, ValueError):
+                return False
+        eventually(new_boot, bool, timeout=120)
+        open_form()
+        assert check.is_checked() != initial
+        assert image() == sensor_image(original_image, not initial)
+        save(initial)
+        browser.close()
+
+
 def main(args):
     controller = requests.Session()
     controller.trust_env = False
@@ -76,25 +122,34 @@ def main(args):
         response.raise_for_status()
         return response.content
 
-    def apply_image(data):
-        if image() != data:
-            response = fixture.post(args.dummy + '/api/settings', timeout=15, allow_redirects=False,
-                                    files={'settings':('bench.rvsc',data,'application/octet-stream')})
-            response.raise_for_status()
-            assert response.json()['ok'] and image() == data, 'Dummy image readback failed'
-
     def set_fixture(ct, load_w, pv_w):
         fields = dict(ct=ct, load_w=load_w, pv_w=pv_w)
         request(fixture, args.dummy + '/api/grid-fixture', fields)
         got = read_fixture()['grid_fixture']
         assert all(got[k] == v for k, v in fields.items())
 
-    def apply(fields):
-        api('ess', fields)
+    def apply(fields, verify_ct=False):
+        reply = api('ess', {**fields, **({'verify_ct': 1} if verify_ct else {})})
+        if 'ct_job' in reply:
+            def finished(model):
+                job = model['ct_save']
+                assert job['id'] == reply['ct_job'], 'CT save was superseded'
+                if job['state'] == 'failed':
+                    raise RuntimeError(job['message'])
+                return job['state'] == 'done'
+            eventually(lambda:api('ess'), finished, timeout=45)
+        elif verify_ct:
+            raise RuntimeError('Firmware did not start a native CT check')
         actual = api('ess')['settings']
         assert all(actual[k] == v for k, v in fields.items()), (fields, actual)
 
-    request(controller, args.controller + '/login', {'password':args.owner.read_text().strip()})
+    def write_count():
+        return read_fixture()['items'][0]['summary']['setting_writes']
+
+    def login():
+        request(controller, args.controller + '/login', {'password':args.owner.read_text().strip()})
+
+    login()
     assert api('system')['controller'] == '80456b58f330', 'Expected the labelled spare'
     verify_dummy(args.dummy)
     baseline = api('ess')['settings']
@@ -103,6 +158,7 @@ def main(args):
     original_image = image()
     ct_off = sensor_image(original_image, False)
     ct_on = sensor_image(original_image, True)
+    assert original_image == (ct_on if baseline['grid_ct'] else ct_off), 'Controller and inverter must start in agreement'
     output_load = log['items'][0]['summary']['load_w']
     assert log['operating']['grid_connected'] and output_load < 1000
     assert all(not s['on'] for s in baseline['schedules']), 'Run on an unscheduled bench'
@@ -148,18 +204,18 @@ def main(args):
 
     try:
         # Negative control: bypass loads are invisible to the internal CT.
-        apply_image(ct_off)
-        apply({**setup, 'grid_ct':0})
+        apply({**setup, 'grid_ct':0}, verify_ct=True)
+        assert image() == ct_off
         set_fixture(0, 1200, 0)
         settle('Internal CT, bypass load', 1200, -output_load, False)
         set_fixture(1, 1200, 0)
-        apply({'grid_ct':1})
-        unconfigured = eventually(lambda:api('ess')['status'], lambda s:
-            s['why']=='Enable External current sensor connected in VEConfigure' and s['multi_flags'] >= 0
-            and s['multi_flags'] & 3 == 3)
-        result['unconfigured_sensor'] = {'why':unconfigured['why'], 'inverter_flags':unconfigured['multi_flags']}
-        print('Unconfigured inverter CT detected, charge and discharge inhibited', flush=True)
-        apply_image(ct_on)
+        writes = write_count()
+        apply({'grid_ct':1}, verify_ct=True)
+        assert write_count() == writes + 1 and image() == ct_on, 'Enable must change only setting 60 bit 6'
+        apply({'grid_ct':1}, verify_ct=True)
+        assert write_count() == writes + 1 and image() == ct_on, 'Repeated enable rewrote EEPROM'
+        result['native_enable_writes'] = 1
+        result['repeated_enable_writes'] = 0
         settle('Grid CT, appliance load', 0, -1200-output_load)
         set_fixture(1, 1200, 2400)
         surplus = 1200 - output_load
@@ -169,14 +225,22 @@ def main(args):
         apply({'max_charge':3000, 'grid_setpoint':700})
         set_fixture(1, 0, 0)
         settle('Import target cannot charge from grid', output_load, 0)
+        writes = write_count()
+        apply({'grid_ct':0}, verify_ct=True)
+        assert write_count() == writes + 1 and image() == ct_off, 'Disable must change only setting 60 bit 6'
+        result['native_disable_writes'] = 1
+        if args.dashboard_reboot:
+            apply({k:baseline[k] for k in setup}, verify_ct=True)
+            dashboard_reboot(controller, args.controller, api, login, image, original_image, baseline)
+            result['dashboard_reboot_verified'] = True
+            print('Dashboard enable, reboot persistence and reverse save passed', flush=True)
     finally:
         try:
             set_fixture(original['ct'], original['load_w'], original['pv_w'])
         finally:
             try:
-                apply({k:baseline[k] for k in setup})
+                apply({k:baseline[k] for k in setup}, verify_ct=True)
             finally:
-                apply_image(original_image)
                 result['restored'] = (api('ess')['settings']==baseline and image()==original_image and all(
                     read_fixture()['grid_fixture'][k]==original[k] for k in ('ct','pv_w','load_w')))
                 args.output.write_text(json.dumps(result,indent=2)+'\n')
@@ -189,4 +253,6 @@ if __name__ == '__main__':
         parser.add_argument('--'+key, required=True)
     for key in ('owner','dummy-password','output'):
         parser.add_argument('--'+key, type=Path, required=True)
+    parser.add_argument('--dashboard-reboot', action='store_true',
+                        help='Exercise the real Dashboard and reboot the spare between sensor changes')
     main(parser.parse_args())

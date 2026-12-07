@@ -140,7 +140,7 @@ constexpr int INSPECTION_SETTINGS = sizeof INSPECTION_SETTING_IDS;
 constexpr int ESS_FLAG_BITS = 0x07;
 const char *const KIND_NAME[] = {"read",          "check",      "write",        "snapshot", "dc-info",
                                  "l1-info",       "flags",      "snap-take",    "flags-write", "charge-state", "aux-relay-read", "aux-relay-info", "ac-version", "ac-write", "ac-status", "operate", "pv-write",
-                                 "charger-version", "charger-unit", "charger-info", "charger-read", "charger-write", "soc-sync", "extra-current", "serial",
+                                 "charger-version", "charger-unit", "ct-bit-access", "charger-info", "charger-read", "charger-write", "soc-sync", "extra-current", "serial",
                                  "version",       "setting-info", "setting",    "unit",     "0x3c",
                                  "grid-info",     "assistants", "meter-info", "meter-read", "fault-read", "access", "setting-write", "unit-write", "record-write",
                                  "reset",         "start-up", "alarm-capability", "alarm-status", "ess-unit", "ess-registers", "grid-ct-setting"};
@@ -344,7 +344,7 @@ bool Requester::permitted(Kind kind) const {
     switch (kind) {
     case READ: case CHECK: case SNAPSHOT: case DC_INFO: case L1_INFO: case FLAGS: case SNAP_TAKE:
     case CHARGE_STATUS: case AUX_RELAY_READ: case AUX_RELAY_INFO: case AC_VERSION: case AC_STATUS:
-    case CHARGER_VERSION: case CHARGER_UNIT: case CHARGER_INFO: case CHARGER_READ:
+    case CHARGER_VERSION: case CHARGER_UNIT: case CT_ACCESS: case CHARGER_INFO: case CHARGER_READ:
     case SERIAL_READ: case VERSION_READ: case INFO_READ: case SETTING_READ: case UNIT_READ:
     case BLOCK_READ: case GRID_READ: case ASSISTANT_READ: case METER_INFO: case METER_READ:
     case FAULT_READ: case ALARM_CAPABILITY: case ALARM_STATUS: case ESS_UNIT: case ESS_REGISTERS: case GRID_CT_SETTING:
@@ -446,6 +446,13 @@ bool Requester::charger_ready(int64_t now, char *why, size_t cap) const {
 
 const char *Requester::charger_gate(int64_t now, charger::Profile profile) const {
     if (!settings_allowed()) return "Monitor only blocks inverter settings changes";
+    if (profile == charger::Profile::GRID_CT) {
+        if (!runtime_allowed()) return "ESS changes require Control my inverter";
+        if (!write_profile_ || !charger_voltage_ || !multiplus_ii::find(inverter_firmware_) ||
+            (write_profile_->settings != FileWrites::Full && write_profile_->settings != FileWrites::Expanded))
+            return "Live CT configuration is unavailable on this inverter firmware";
+        return nullptr;
+    }
     if (profile == charger::Profile::ASSIST) return firmware_gate(now);
     if (!inverter_firmware_ || sync_t0_ < 0 || now < sync_t0_ || now - sync_t0_ >= LINK_STALE_US)
         return "Waiting for verified inverter firmware";
@@ -457,14 +464,16 @@ const char *Requester::charger_gate(int64_t now, charger::Profile profile) const
 void Requester::charger_begin(int64_t now, const charger::Change *change, charger::Profile profile) {
     charger_generation_++;
     // Preserve last known readbacks while refreshing; never turn an edit into an observed value.
-    charger_saved_[(unsigned)charger_.profile] = charger_;
+    if (charger_.profile != charger::Profile::GRID_CT) charger_saved_[(unsigned)charger_.profile] = charger_;
     charger::Status next;
     next.profile = profile;
-    const auto &previous = charger_saved_[(unsigned)profile];
-    next.nominal_voltage = previous.nominal_voltage;
-    next.product_id = previous.product_id;
-    next.firmware = previous.firmware;
-    for (int i = 0; i < charger::count(profile); i++) next.parameter[i] = previous.parameter[i];
+    if (profile != charger::Profile::GRID_CT) {
+        const auto &previous = charger_saved_[(unsigned)profile];
+        next.nominal_voltage = previous.nominal_voltage;
+        next.product_id = previous.product_id;
+        next.firmware = previous.firmware;
+        for (int i = 0; i < charger::count(profile); i++) next.parameter[i] = previous.parameter[i];
+    }
     next.stage = charger::Stage::READING;
     next.started = now;
     next.saving = change != nullptr;
@@ -480,6 +489,28 @@ void Requester::charger_begin(int64_t now, const charger::Change *change, charge
     charger_version_pending_ = true;
     charger_unit_pending_ = false;
     charger_write_info_checked_ = false;
+}
+
+bool Requester::grid_ct_starting(int64_t now) const {
+    const auto state = control_state(now);
+    if (state == CtlState::LISTENING) return true;
+    if (state != CtlState::POLLING && state != CtlState::CHECKING && state != CtlState::WRITING) return false;
+    return !inverter_firmware_ || sync_t0_ < 0 || (charger_.active() && !charger_.saving);
+}
+
+bool Requester::set_grid_ct(int64_t now, bool enabled, charger::GridCtResult &result, char *why, size_t cap) {
+    if (!charger_ready(now, why, cap)) return false;
+    const auto profile = charger::Profile::GRID_CT;
+    if (const char *problem = charger_gate(now, profile)) {
+        snprintf(why, cap, "%s", problem);
+        return false;
+    }
+    charger::Change change;
+    change.raw[1] = enabled ? charger::GRID_CT_MASK : 0;
+    charger_begin(now, &change, profile);
+    ct_result_ = &result;
+    ct_access_seen_ = ct_access_open_ = false;
+    return true;
 }
 
 bool Requester::read_charger(int64_t now, char *why, size_t cap, charger::Profile profile) {
@@ -557,6 +588,7 @@ bool Requester::charger_job(Kind *kind) const {
     if (!charger_.active()) return false;
     if (charger_version_pending_) *kind = CHARGER_VERSION;
     else if (charger_unit_pending_) *kind = CHARGER_UNIT;
+    else if (charger_.profile == charger::Profile::GRID_CT && !ct_access_seen_) *kind = CT_ACCESS;
     else if (charger_.stage == charger::Stage::WRITING)
         *kind = charger_.profile == charger::Profile::CHARGER && !charger_write_info_checked_ ? CHARGER_INFO : CHARGER_WRITE;
     else *kind = charger_.stage == charger::Stage::VERIFYING || !charger_info_ ? CHARGER_READ : CHARGER_INFO;
@@ -566,6 +598,12 @@ bool Requester::charger_job(Kind *kind) const {
 void Requester::charger_end(bool ok, const char *message) {
     charger_.stage = ok ? charger::Stage::DONE : charger::Stage::FAILED;
     charger_.finished = now_;
+    if (ct_result_) {
+        ct_result_->finished = true;
+        ct_result_->confirmed = ok;
+        snprintf(ct_result_->message, sizeof ct_result_->message, "%s", message);
+        ct_result_ = nullptr;
+    }
     // An explicit Assist read must not postpone the charger's own cached refresh.
     if (charger_.profile == charger::Profile::CHARGER) charger_next_read_ = now_ + 60000000;
     snprintf(charger_.message, sizeof charger_.message, "%s", message);
@@ -815,7 +853,7 @@ void Requester::charger_reply(const uint8_t *p, size_t k) {
         charger_.firmware = inverter_firmware_;
         charger_.product_id = profile ? profile->product_id : 0;
         charger_model_ = profile ? profile->model : 0;
-        charger_unit_pending_ = profile && charger_.profile == charger::Profile::CHARGER;
+        charger_unit_pending_ = profile && charger_.profile != charger::Profile::ASSIST;
         if (charger_.profile == charger::Profile::ASSIST) charger_.nominal_voltage = runtime_firmware_verified() ? charger_voltage_ : 0;
         charger_tries_ = 0;
         charger_version_pending_ = false;
@@ -830,7 +868,9 @@ void Requester::charger_reply(const uint8_t *p, size_t k) {
         // standalone layout recorded in all three supported profiles.
         constexpr uint8_t single_unit[] = {1, 1, 1, 0, 0, 0, 0};
         constexpr uint8_t broadcast[] = {0, 0, 0, 0};
-        if (p[5] != charger_model_ || memcmp(p + 6, single_unit, sizeof single_unit) ||
+        if ((charger_.profile == charger::Profile::GRID_CT &&
+             (p[14] || (!write_profile_->other_runtime && (p[13] & 0x0f)))) ||
+            p[5] != charger_model_ || memcmp(p + 6, single_unit, sizeof single_unit) ||
             !memcmp(p + 1, broadcast, sizeof broadcast)) {
             invalidate_charger("Inverter model or unit layout does not match the charger profile", false);
             return;
@@ -846,10 +886,18 @@ void Requester::charger_reply(const uint8_t *p, size_t k) {
         charger_tries_ = 0;
         return;
     }
+    if (kind_ == CT_ACCESS) {
+        if (!p || k < 12 || p[2] != 0x9f || p[3] != 60 || !ct_access_open_) {
+            charger_end(false, "The inverter did not confirm that the CT can be changed live");
+            return;
+        }
+        ct_access_seen_ = true;
+        return;
+    }
     charger::Parameter &s = charger_.parameter[charger_index_];
     if (kind_ == CHARGER_WRITE) {
         if (p && (k < 3 || p[2] != 0x88)) {
-            charger_end(false, "The inverter refused a charger-setting write; reload to check stored values");
+            charger_end(false, "The inverter refused the setting change. Reload to check its stored value.");
             return;
         }
         charger_.acknowledged[charger_index_] = p && k >= 3 && p[2] == 0x88;
@@ -888,7 +936,7 @@ void Requester::charger_reply(const uint8_t *p, size_t k) {
         if ((charger_.nominal_voltage || charger_.profile == charger::Profile::ASSIST) &&
             !charger::schema_ok(charger_index_, s, charger_.profile, charger_.nominal_voltage, charger_.firmware)) {
             s.known = false;
-            charger_end(false, "Unsupported or access-protected charger setting; use VEConfigure");
+            charger_end(false, charger_.profile == charger::Profile::GRID_CT ? "This inverter does not expose a writable CT setting" : "Unsupported or access-protected charger setting; use VEConfigure");
             return;
         }
         charger_info_ = false;
@@ -907,7 +955,8 @@ void Requester::charger_reply(const uint8_t *p, size_t k) {
         note("# charger: setting %u = %u read back%s\n", charger::setting_id(charger_index_, charger_.profile), s.raw,
              charger_.acknowledged[charger_index_] ? " after WriteSettingOK" : " (write ACK not received)");
         if (++charger_cursor_ >= charger_.changes) {
-            charger_end(true, charger_.profile == charger::Profile::ASSIST ?
+            charger_end(true, charger_.profile == charger::Profile::GRID_CT ? "Inverter CT setting verified." :
+                        charger_.profile == charger::Profile::ASSIST ?
                         "Saved PowerAssist settings confirmed by inverter readback" : "Saved charger settings confirmed by inverter readback");
             return;
         }
@@ -920,6 +969,23 @@ void Requester::charger_reply(const uint8_t *p, size_t k) {
     if (++charger_index_ < charger::count(charger_.profile)) { charger_info_ = true; return; }
     if (!charger_.saving) { charger_end(true, charger_.profile == charger::Profile::ASSIST ?
         "PowerAssist settings read from the inverter" : "Charger settings read from the inverter"); return; }
+    if (charger_.profile == charger::Profile::GRID_CT) {
+        const uint16_t word = s.raw;
+        const uint16_t target = (word & ~charger::GRID_CT_MASK) | charger_change_.raw[1];
+        if (target == word) { charger_end(true, "Inverter CT setting verified."); return; }
+        const auto &limit = charger_.parameter[0];
+        const auto *model = multiplus_ii::find(charger_.firmware);
+        if (!model || limit.raw < limit.minimum || limit.raw > limit.maximum ||
+            (!(target & charger::GRID_CT_MASK) && limit.raw > model->transfer_a * 10)) {
+            charger_end(false, "Reduce the stored AC input current limit to the internal sensor rating first");
+            return;
+        }
+        charger_change_.raw[1] = target;
+        charger_.changes = 1;
+        charger_index_ = 1;
+        charger_.stage = charger::Stage::WRITING;
+        return;
+    }
     char why[160];
     int changes = charger::plan(charger_.parameter, charger_change_, charger_order_, why, sizeof why,
                                 charger_.profile, charger_.nominal_voltage, charger_.firmware);
@@ -2129,7 +2195,10 @@ bool Requester::heard(const uint8_t *raw, size_t n, int64_t t0, bool *counted) {
             if (unit_reply && (write_.maintenance || memcmp(p + 1, plan_.unit_id, 4) == 0)) finish(t0, p, k);
         } else if (k >= 3 && p[0] == 0x00 && p[1] == frame_[5]) {
             SettingsRead &r = settings_;
-            if (kind_ == BLOCK_READ && p[2] == 0x9E) {
+            if (kind_ == CT_ACCESS && p[2] == 0x9E) {
+                // Access bank 60, bit 6. Zero means writable without credentials or restart.
+                ct_access_open_ = k >= 12 && p[3] == 60 && p[4 + 6] == 0;
+            } else if (kind_ == BLOCK_READ && p[2] == 0x9E) {
                 // Winmon 0x3C answers twice, 0x9E then 0x9F in the next cycle: keep the first, wait for the second
                 if (r.active && sent_settings_generation_ == settings_generation_ &&
                     r.part == BLOCK_PART && k >= 12 && p[3] == BLOCK_ARG[r.step]) {
@@ -2222,6 +2291,7 @@ bool Requester::due(int64_t now, uint8_t *frame, size_t cap, size_t *n, int64_t 
     case PV_WRITE: put({0x00,id,0x37,0x00,uint8_t(ess_ram+1),uint8_t(planned_value_),uint8_t(planned_value_>>8)});break;
     case CHARGER_VERSION: put({0x00, id, 0x05}); break;
     case CHARGER_UNIT: put({0x21, 0x00, 0x00, 0x00, 0x00, 0x05}); break;
+    case CT_ACCESS: put({0x00, id, 0x3c, 60, 0}); break;
     case CHARGER_INFO: put({0x00, id, 0x35, charger::setting_id(charger_index_, charger_.profile), 0x00}); break;
     case CHARGER_READ: put({0x00, id, 0x31, charger::setting_id(charger_index_, charger_.profile), 0x00}); break;
     case CHARGER_WRITE: {

@@ -87,7 +87,7 @@ For a Bluetooth handoff check, enroll both physical phones, connect the iPhone D
 
 ### Single-phase grid CT
 
-For a Victron CT at the grid connection, enable **External current sensor connected** in the MultiPlus-II's VEConfigure settings. On the controller, open **Dashboard → ESS settings → ESS mode** and select **Victron CT at grid connection**. **Block grid charging** still allows the battery to absorb surplus PV. The controller checks the inverter setting over VE.Bus and displays a setup message if it is off.
+For a Victron CT wired to the MultiPlus-II, open **Dashboard → ESS settings → ESS mode**, select **Victron CT at grid connection** and tap **Save**. Clear the checkbox and save to switch back to internal sensing. The Dashboard reads the stored flag back before confirming the change. **Block grid charging** still allows the battery to absorb surplus PV.
 
 To run the power-flow test against the labelled spare and MK3 dummy, use an unscheduled bench with ESS control access and a grid-connected dummy. Install the dummy firmware with the grid fixture endpoint and run:
 
@@ -95,7 +95,9 @@ To run the power-flow test against the labelled spare and MK3 dummy, use an unsc
 python grid_ct.py --controller http://<spare> --dummy http://<dummy> --owner <owner-password-file> --dummy-password <dummy-password-file> --output grid-ct-results.json
 ```
 
-The harness compares the dummy's independent utility meter, converter and controller readings within 30 W for five consecutive seconds. It exercises an invisible load with internal sensing, missing inverter configuration, a grid-side appliance, surplus grid-side PV, a charge ceiling and an explicit import request. It restores the controller settings, dummy branch inputs and byte-identical inverter settings file. Power is simulated, and the VE.Bus exchange runs on the physical bench.
+Add `--dashboard-reboot` to test the Dashboard form before and immediately after a spare controller reboot using Playwright and Edge.
+
+The harness compares the dummy's independent utility meter, converter and controller readings within 30 W for five consecutive seconds. It exercises an invisible load with internal sensing, live sensor enable and disable, a repeated save, a grid-side appliance, surplus grid-side PV, a charge ceiling and an explicit import request. It restores the controller settings, dummy branch inputs and byte-identical inverter settings file. Power is simulated, and the VE.Bus exchange runs on the physical bench.
 
 ### AC and PV Dashboard controls
 

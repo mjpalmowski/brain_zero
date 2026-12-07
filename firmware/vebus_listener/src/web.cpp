@@ -1705,6 +1705,12 @@ void ess_json(Out &o) {
     listener_ess(view);
     o.add("{\"inverter_access\":%u,\"settings\":", view.access);
     settings_json(view.settings, o);
+    uint32_t ct_id;
+    const char *ct_message;
+    const char *ct_state = listener_ct_save(ct_id, ct_message);
+    o.add(",\"ct_save\":{\"id\":%u,\"state\":\"%s\",\"message\":", unsigned(ct_id), ct_state);
+    o.str(ct_message);
+    o.add("}");
     const auto &l = view.limits;
     o.add(",\"limits\":{\"grid_w\":%d,\"discharge_w\":%d,\"charge_w\":%d,\"input_da\":%d,\"min_cv\":%d,\"max_cv\":%d,\"continuous_w\":%d,\"peak_s\":%d,\"warning_support_w\":%d,\"low_heat\":%u,\"heat_reset_ready\":%s}",
           l.grid_w,l.discharge_w,l.charge_w,l.input_da,l.min_cv,l.max_cv,l.continuous_w,
@@ -1799,9 +1805,13 @@ void handle_ess_post(ControlExchange &io) {
     char why[120] = "", reply[200];
     listener_ess(view);
     ess::Settings s = view.settings;
+    uint32_t ct_job = 0;
+    bool verify_ct = io.hasArg("grid_ct") && io.arg("verify_ct") == "1";
     bool ok = settings_from_form(io, s, why, sizeof why) &&
-              listener_ess_set(s, why, sizeof why, true, io.hasArg("tz"));
-    if (ok) {
+              listener_ess_set(s, why, sizeof why, true, io.hasArg("tz"), &ct_job, verify_ct);
+    if (ok && ct_job) {
+        snprintf(reply, sizeof reply, "{\"ok\":true,\"ct_job\":%u,\"message\":\"Checking the inverter CT setting…\"}", unsigned(ct_job));
+    } else if (ok) {
         const char *message = !strcmp(view.inverter.ess_layout, "absent")
             ? "Saved for when ESS is installed." : "ESS settings saved.";
         snprintf(reply, sizeof reply, "{\"ok\":true,\"message\":\"%s\"}", message);
@@ -1809,7 +1819,7 @@ void handle_ess_post(ControlExchange &io) {
         snprintf(reply, sizeof reply, "{\"ok\":false,\"error\":\"%s\"}", why);
     }
     io.sendHeader("Cache-Control", "no-store");
-    io.send(ok ? 200 : 400, "application/json", reply);
+    io.send(ok ? (ct_job ? 202 : 200) : 400, "application/json", reply);
 }
 
 // ---------------------------------------------------------------- the Multi's settings

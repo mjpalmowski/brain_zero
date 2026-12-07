@@ -132,6 +132,15 @@ SemaphoreHandle_t state_lock;  // decoder, requester, uploader and ESS policy: r
 constexpr int64_t READ_FRESH_US = 300000000;  // a file is shown against a read at most 5 minutes old
 
 ess::Settings ess_settings;  // as saved in flash; changed by the page or UART0 (listener_ess_set)
+// Owned by the Arduino loop. The VE.Bus task publishes the readback under state_lock.
+struct CtSave {
+    ess::Settings requested;
+    charger::GridCtResult bus;
+    uint32_t id;
+    int64_t start_deadline, retry_at;
+    bool pending, saved, save_now, legacy_zone;
+};
+std::unique_ptr<CtSave> ct_save;
 ess_lease::Lease transient_charge;
 external_battery::Feed battery_input;
 #ifdef BRAIN_ZERO_BLE
@@ -634,7 +643,7 @@ bool run_policy(int64_t now, char *line, size_t cap) {
         decision = policy.decide(effective, in, last, ct_site_demand_w);
         if (effective.enabled && effective.grid_ct && ct_setting != 1)
             snprintf(decision.why, sizeof decision.why, "%s", ct_setting == 0
-                     ? "Enable External current sensor connected in VEConfigure"
+                     ? "Save the Victron CT setting in ESS to enable the inverter sensor"
                      : "Waiting for the inverter CT setting");
     }
     if (policy.voltage_latched() != was_latched) voltage_hold_dirty = true;
@@ -1169,6 +1178,7 @@ bool listener_charger_read(char *why, size_t cap) {
 // Persist the ESS ceiling before queuing the verified inverter change, so closing
 // the browser cannot interrupt the save and a bus failure still leaves ESS bounded.
 bool listener_charge_power(int watts, int &amps, int64_t &job, char *why, size_t cap) {
+    if (ct_save && ct_save->pending) { snprintf(why, cap, "Wait for the inverter CT change to finish"); return false; }
     if (!requester.settings_allowed()) { snprintf(why, cap, "Monitor only blocks inverter settings changes"); return false; }
     charger::Change change{};
     charger::View initial;
@@ -1562,7 +1572,7 @@ const char *listener_firmware_restart(firmware_ota::Action action) {
 // New ESS settings: saved at once, or (Home Assistant's commands) within ESS_SAVE_MS, to spare flash.
 // From the Arduino loop task
 // (page, UART0 or MQTT) only. False, with the reason, if any value is out of range.
-bool listener_ess_set(const ess::Settings &s, char *why, size_t cap, bool save_now, bool legacy_zone) {
+static bool validate_ess_edit(const ess::Settings &s, char *why, size_t cap) {
     if (!requester.runtime_allowed()) {
         snprintf(why, cap, "ESS changes require Control my inverter");
         return false;
@@ -1573,6 +1583,10 @@ bool listener_ess_set(const ess::Settings &s, char *why, size_t cap, bool save_n
         snprintf(why, cap, "A requested value is outside the inverter's supported range");
         return false;
     }
+    return true;
+}
+
+static bool store_ess(const ess::Settings &s, char *why, size_t cap, bool save_now, bool legacy_zone) {
     const bool tz_changed = strcmp(s.tz, ess_settings.tz) != 0;
     const bool use_legacy_zone = legacy_zone && (tz_changed || time_zone);
     const bool voltage_changed = s.voltage_hold_cv != ess_settings.voltage_hold_cv;
@@ -1644,6 +1658,68 @@ bool listener_ess_set(const ess::Settings &s, char *why, size_t cap, bool save_n
         ess_dirty = true;
     }
     return true;
+}
+
+// Wait for startup or an automatic charger read before the first send only.
+static bool start_ct_save(CtSave &job, char *why, size_t cap) {
+    const auto now = esp_timer_get_time();
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    const bool waiting = requester.grid_ct_starting(now);
+    const bool started = !waiting && requester.set_grid_ct(now, job.requested.grid_ct, job.bus, why, cap);
+    xSemaphoreGive(state_lock);
+    if (waiting && now < job.start_deadline) { job.retry_at = now + 250000; return true; }
+    job.retry_at = 0;
+    if (waiting) snprintf(why, cap, "The inverter is still starting. Try Save again when it is online.");
+    return started;
+}
+
+bool listener_ess_set(const ess::Settings &s, char *why, size_t cap, bool save_now, bool legacy_zone,
+                      uint32_t *ct_job, bool verify_ct) {
+    if (ct_save && ct_save->pending) {
+        snprintf(why, cap, "Wait for the inverter CT change to finish");
+        return false;
+    }
+    if (!validate_ess_edit(s, why, cap)) return false;
+    if (!verify_ct && s.grid_ct == ess_settings.grid_ct) return store_ess(s, why, cap, save_now, legacy_zone);
+
+    std::unique_ptr<CtSave> job(new (std::nothrow) CtSave{});
+    if (!job) { snprintf(why, cap, "Insufficient memory to save the CT setting"); return false; }
+    job->requested = s;
+    job->id = esp_random() | 1u;
+    job->pending = true;
+    job->save_now = save_now;
+    job->legacy_zone = legacy_zone;
+    job->start_deadline = esp_timer_get_time() + 25000000;
+    if (!start_ct_save(*job, why, cap)) return false;
+    if (ct_job) *ct_job = job->id;
+    ct_save = std::move(job);
+    return true;
+}
+
+// Complete the save even when the phone disconnects after submitting it.
+static void finish_ct_save() {
+    if (!ct_save || !ct_save->pending) return;
+    auto &job = *ct_save;
+    if (job.retry_at) {
+        if (esp_timer_get_time() >= job.retry_at && !start_ct_save(job, job.bus.message, sizeof job.bus.message))
+            job.pending = false;
+        return;
+    }
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    const bool finished = job.bus.finished;
+    xSemaphoreGive(state_lock);
+    if (!finished) return;
+    if (job.bus.confirmed) {
+        job.saved = store_ess(job.requested, job.bus.message, sizeof job.bus.message, job.save_now, job.legacy_zone);
+        if (job.saved) snprintf(job.bus.message, sizeof job.bus.message, "ESS saved. Inverter CT %s.", job.requested.grid_ct ? "enabled" : "disabled");
+    }
+    job.pending = false;
+}
+
+const char *listener_ct_save(uint32_t &id, const char *&message) {
+    id = ct_save ? ct_save->id : 0;
+    message = !ct_save ? "" : ct_save->retry_at ? "Waiting for the inverter…" : ct_save->pending ? "Checking the inverter CT setting…" : ct_save->bus.message;
+    return !ct_save ? "idle" : ct_save->pending ? "pending" : ct_save->saved ? "done" : "failed";
 }
 
 // The MQTT settings, for the MQTT page; and new ones from it: checked, saved and put in force.
@@ -2171,6 +2247,7 @@ void loop() {
         print_stats(stats_now);
         next_stats = stats_now + STATS_US;
     }
+    finish_ct_save();
     read_commands();
     // Only transitions write flash, outside the VE.Bus task.
     xSemaphoreTake(state_lock, portMAX_DELAY);

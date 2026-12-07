@@ -81,7 +81,7 @@ footer{max-width:900px;margin:auto;padding:0 16px 20px;color:var(--muted);font-s
 <span class="hint" id="mode-hint"></span></div>
 <div class="row"><a href="/inverter#grid-support">Grid Support</a></div>
 <div class="row"><label class="name" for="grid_ct">Victron CT at grid connection</label><input type="checkbox" id="grid_ct" name="grid_ct">
-<span class="hint">For a single-phase grid CT wired to the MultiPlus-II Current Sense input. Enable “External current sensor connected” in VEConfigure first.</span></div>
+<span class="hint">For a single-phase grid CT wired to the MultiPlus-II Current Sense input. Save to enable or disable the inverter’s external current sensor.</span></div>
 <div class="row"><label class="name" for="block_grid_charge">Block grid charging</label><input type="checkbox" id="block_grid_charge" name="block_grid_charge">
 <span class="hint">Surplus solar can still charge the battery.</span></div>
 <div class="row ext"><label class="name" for="ext_no_charge">Disable charge</label><input type="checkbox" id="ext_no_charge" name="ext_no_charge"></div>
@@ -289,7 +289,7 @@ async function load(full,signal){
     const version=++readVersion;
     const response=await fetch("/api/ess",{cache:"no-store",signal:signal??AbortSignal.timeout(4000)});
     if(!response.ok)throw Error("ESS request failed");
-    const {settings,status,limits,inverter_access}=await response.json();
+    const {settings,status,limits,inverter_access,ct_save}=await response.json();
     if(version!==readVersion || signal?.aborted || !consoleViews.visible("/ess"))return settings;
     if (full || savedAccess!==inverter_access) {
         savedAccess=inverter_access;
@@ -306,6 +306,11 @@ async function load(full,signal){
     E("voltage_hold_enabled").disabled=!limits.min_cv&&!settings.voltage_hold_cv;
     detectTimeZone(status);
     if(full || needsFill){fill(settings);needsFill=false;}
+    if(!saving && ct_save && (ct_save.state==="pending" || watchedCtJob===ct_save.id && watchedCtJob)){
+        $("msg").textContent=t(ct_save.message);
+        watchedCtJob=ct_save.state==="pending"?ct_save.id:0;
+    }
+    ctMismatch=settings.grid_ct && status.why==="Save the Victron CT setting in ESS to enable the inverter sensor";
     live(status,settings);
     return settings;
 }
@@ -313,7 +318,8 @@ function offline(){showStatus("Controller unavailable");highlightSchedule(-1);$(
 E("mode").addEventListener("change",showMode);
 E("voltage_hold_enabled").addEventListener("change",showVoltageHold);
 LIMITS.forEach(k=>limitBox(k).addEventListener("change",()=>{E(k).disabled=!limitBox(k).checked}));
-F.addEventListener("submit",async e=>{e.preventDefault();
+let saving=false,ctMismatch=false,watchedCtJob=0;
+F.addEventListener("submit",async e=>{e.preventDefault();if(saving)return;
 const bad=[...F.elements].find(x=>!x.disabled&&x.willValidate&&!x.checkValidity()&&!unchangedLegacyValue(x));
 if(bad){const win=bad.closest(".charge-window");if(win){windows.closest("details").open=true;win.open=true}bad.focus();$("msg").textContent="check the highlighted field";return}
 const b=new URLSearchParams();b.set("run",E("run").checked?1:0);
@@ -327,14 +333,31 @@ R"HTML(b.set("mode",E("mode").value);
 ["grid_ct","block_grid_charge","ext_no_charge","ext_no_feed_in"].filter(k=>k in loadedThresholds).forEach(k=>b.set(k,E(k).checked?1:0));
 LIMITS.forEach(k=>b.set(k,limitBox(k).checked?E(k).value.trim():-1));
 for(let i=1;i<=5;i++){const p="s"+i+"_";["on","discharge","grid_after_target"].forEach(k=>b.set(p+k,E(p+k).checked?1:0));["day","start","soc"].forEach(k=>b.set(p+k,E(p+k).value.trim()));b.set(p+"duration",durationOf(p))}
+if(ctMismatch)b.set("verify_ct","1");
+saving=true;
 $("msg").textContent="saving…";
 try{const r=await fetch("/api/ess",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:b});
 const j=await r.json();if(!j.ok){$("msg").textContent=fmt("Refused. {reason}",{reason:t(j.error)});return}
+let message=j.message;
+if(j.ct_job){
+    $("msg").textContent=t(message);
+    const deadline=Date.now()+45000;
+    for(;;){
+        if(Date.now()>=deadline)throw Error("timeout");
+        await new Promise(resolve=>setTimeout(resolve,500));
+        const q=await fetch("/api/ess",{cache:"no-store",signal:AbortSignal.timeout(5000)});
+        const job=(await q.json()).ct_save;
+        if(job?.id!==j.ct_job)throw Error("unknown job");
+        $("msg").textContent=t(job.message);
+        if(job.state==="failed"){ $("msg").textContent=t(job.message);return }
+        if(job.state==="done"){message=job.message;break}
+    }
+}
 const saved=await load(true),grid=saved.schedule_grid_after_target;
 const verified=grid?.length===5&&grid.every((on,i)=>Number(on)===Number(b.get("s"+(i+1)+"_grid_after_target")))&&
 ["grid_ct","block_grid_charge"].every(k=>!b.has(k)||Number(saved[k])===Number(b.get(k)));
-$("msg").textContent=verified?t(j.message):t("The controller readback differs from the settings submitted.");
-}catch(err){$("msg").textContent="Could not verify the save. Reload to check the settings."}});
+$("msg").textContent=verified?t(message):t("The controller readback differs from the settings submitted.");
+}catch(err){$("msg").textContent="Could not verify the save. Reload to check the settings."}finally{saving=false}});
 $("reload").addEventListener("click",()=>load(true).then(()=>$("msg").textContent="reloaded").catch(offline));
 function lockEss(){
     ++readVersion;

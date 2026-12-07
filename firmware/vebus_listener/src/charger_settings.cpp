@@ -9,9 +9,11 @@
 #include <string.h>
 
 namespace charger {
-int count(Profile profile) { return profile == Profile::ASSIST ? 2 : COUNT; }
+int count(Profile profile) { return profile == Profile::CHARGER ? COUNT : 2; }
 uint8_t setting_id(int i, Profile profile) {
     static const uint8_t ids[] = {4, 2, 3}, assist[] = {0, 48};
+    // Read the stored AC1 limit first so the read-modify-write uses the latest flags.
+    if (profile == Profile::GRID_CT) return i == 0 ? 6 : 60;
     return profile == Profile::ASSIST ? assist[i] : ids[i];
 }
 const char *key(int i, Profile profile) {
@@ -60,6 +62,11 @@ static bool parameter_bounds(int i, const Parameter &p, Profile profile, uint8_t
 
 bool schema_ok(int i, const Parameter &p, Profile profile, uint8_t nominal_voltage, uint32_t firmware) {
     uint16_t minimum, maximum;
+    if (profile == Profile::GRID_CT) {
+        if (!p.info || p.access || p.offset) return false;
+        if (i == 0) return p.scale == -10 && p.minimum <= p.maximum;
+        return p.scale == 1 && p.minimum == 0 && (p.maximum & GRID_CT_MASK);
+    }
     return parameter_bounds(i, p, profile, nominal_voltage, firmware, minimum, maximum);
 }
 // VE.Bus reports the battery voltage in hundredths of a volt. Integer arithmetic

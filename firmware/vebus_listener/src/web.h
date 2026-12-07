@@ -132,7 +132,8 @@ size_t describe(char *out, size_t cap);  // "wifi=..." for the status line
 }  // namespace web
 
 bool listener_ess_set(const ess::Settings &settings, char *why, size_t cap, bool save_now,
-                      bool legacy_zone = false);
+                      bool legacy_zone = false, uint32_t *ct_job = nullptr, bool verify_ct = false);
+const char *listener_ct_save(uint32_t &id, const char *&message);
 void listener_battery_input(external_battery::View &out);
 #ifdef BRAIN_ZERO_BLE
 void listener_selected_battery(external_battery::View &out);

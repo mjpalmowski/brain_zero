@@ -6,8 +6,13 @@
 
 namespace charger {
 constexpr int COUNT = 3;
-enum class Profile : uint8_t { CHARGER, ASSIST };
+enum class Profile : uint8_t { CHARGER, ASSIST, GRID_CT };
 constexpr uint16_t ASSIST_MASK = 1u << 5; // MK2 protocol 3.14, setting 0 / Flags[5]
+constexpr uint16_t GRID_CT_MASK = 1u << 6; // External current sensor connected, setting 60
+struct GridCtResult {
+    bool finished = false, confirmed = false;
+    char message[128] = {};
+};
 int count(Profile profile);
 enum Index : uint8_t { CURRENT, ABSORPTION, FLOAT };
 enum class Stage : uint8_t { IDLE, READING, WRITING, VERIFYING, DONE, FAILED };
@@ -32,7 +37,7 @@ struct Status {
     uint16_t requested[COUNT] = {};
     int changes = 0, writes = 0, confirmations = 0;
     int64_t started = -1, finished = -1;
-    char message[160] = "Waiting to read charger settings";
+    char message[128] = "Waiting to read charger settings";
     bool active() const { return stage == Stage::READING || stage == Stage::WRITING || stage == Stage::VERIFYING; }
 };
 struct View {

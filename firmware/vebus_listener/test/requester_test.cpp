@@ -154,7 +154,15 @@ static const InspectionSetting *inspection_setting(int id) {
     return nullptr;
 }
 
+struct CtFixture {
+    uint16_t flags = 0x230, limit_da = 500;
+    uint8_t access = 0;
+    bool drop_ack = false, ignore_write = false;
+    unsigned writes = 0;
+};
+
 struct AssistantFixture {
+    CtFixture *ct = nullptr;
     uint16_t ram[256] = {};
     int no_reply_at = -1, short_reply_at = -1;
     bool read[256] = {}, read_after_write[256] = {}, written[256] = {};
@@ -206,7 +214,8 @@ static uint8_t play_cycle(Requester &r, int64_t s, uint16_t flags, uint8_t *sent
         }
         m = vebus::build_frame(0x83, 0x83, 0xFE, nr++, q, size, g, sizeof g);
     } else if (p[0] == 0x00 && p[2] == 0x3C) {  // two replies, 0x9E now and 0x9F in the next cycle
-        const uint8_t q[] = {0x00, p[1], 0x9E, p[3], 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00};
+        uint8_t q[] = {0x00, p[1], 0x9E, p[3], 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00};
+        if (assistant && assistant->ct && p[3] == 60) q[10] = assistant->ct->access;
         m = vebus::build_frame(0x83, 0x83, 0xFE, nr++, q, sizeof q, g, sizeof g);
         const uint8_t q2[] = {0x00, p[1], 0x9F, p[3], 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, (uint8_t)(p[3] + 1)};
         memcpy(later, q2, sizeof q2);
@@ -257,7 +266,13 @@ static uint8_t play_cycle(Requester &r, int64_t s, uint16_t flags, uint8_t *sent
             assistant->written[p[4]] = true;
             assistant->ram[p[4]] = p[5] | p[6] << 8;
         }
-        m = ack_frame(p[1], g);
+        if (assistant && assistant->ct && p[3] == 1) {
+            auto &ct = *assistant->ct;
+            CHECK(p[4] == 60 && payload_size == 7);
+            ct.writes++;
+            if (!ct.ignore_write) ct.flags = p[5] | (p[6] << 8);
+            if (!ct.drop_ack) m = reply_frame(p[1], 0x88, 0, 0, g);
+        } else m = ack_frame(p[1], g);
     } else if (p[2] == 0x38) {
         m = reply_frame(p[1], 0x99, 0, 0, g);
     } else if (p[2] == 0x3B) {  // the serial number
@@ -277,7 +292,13 @@ static uint8_t play_cycle(Requester &r, int64_t s, uint16_t flags, uint8_t *sent
         m = vebus::build_frame(0x83, 0x83, 0xFE, nr++, q, size, g, sizeof g);
     } else if (p[2] == 0x35) {  // GetSettingInfo: scale -100, offset 0, default 10 x id, 0..65535, access 0x80
         int id = p[3] | p[4] << 8;
-        if (assistant && assistant->inspection) {
+        if (assistant && assistant->ct && (id == 6 || id == 60)) {
+            const uint16_t scale = id == 6 ? uint16_t(-10) : 1;
+            const uint16_t max = id == 6 ? 1000 : 1022;
+            const uint8_t q[] = {0, p[1], 0x89, uint8_t(scale), uint8_t(scale >> 8), 0, 0, 0, 0,
+                                 uint8_t(id == 6 ? 10 : 0), 0, uint8_t(max), uint8_t(max >> 8), 0};
+            m = vebus::build_frame(0x83, 0x83, 0xFE, nr++, q, sizeof q, g, sizeof g);
+        } else if (assistant && assistant->inspection) {
             const auto *setting = inspection_setting(id);
             uint8_t q[14] = {0x00, p[1], 0x89};
             size_t size = 3;
@@ -305,6 +326,8 @@ static uint8_t play_cycle(Requester &r, int64_t s, uint16_t flags, uint8_t *sent
         const auto *setting = assistant && assistant->inspection ? inspection_setting(id) : nullptr;
         uint16_t value = setting ? setting->readback : (uint16_t)(3 * id);
         if (setting && id == assistant->out_of_range_inspection_setting) value = setting->maximum + 1;
+        if (assistant && assistant->ct && (id == 6 || id == 60))
+            value = id == 6 ? assistant->ct->limit_da : assistant->ct->flags;
         m = reply_frame(p[1], 0x86, value, 0, g);
     }
     if (m) r.heard(g, m, s + 16080);
@@ -344,6 +367,49 @@ static unsigned check_assistant_writes(Requester &r, AssistantFixture &fixture, 
         if (i % 20 == 0) drain(r);
     }
     return writes;
+}
+
+static void test_live_grid_ct() {
+    Requester r;
+    AssistantFixture fixture;
+    CtFixture ct;
+    fixture.ct = &ct;
+    int64_t now = 800000000;
+    r.control(true);
+    hear_sync(r, now - 4000000);
+    hear_cycle(r, now - CYCLE);
+    auto cycle = [&]() {
+        play_cycle(r, now, 4, nullptr, 2623563, &fixture);
+        now += CYCLE;
+        drain(r);
+    };
+    for (int i = 0; i < 350; ++i) cycle();
+    auto change = [&](bool desired, bool confirmed, unsigned writes, uint16_t flags) {
+        charger::GridCtResult job;
+        char why[128] = {};
+        const unsigned before = ct.writes;
+        bool queued = r.set_grid_ct(now-1, desired, job, why, sizeof why);
+        CHECK(queued);
+        if (!queued) { printf("CT start failed: %s\n", why); return; }
+        for (int i = 0; i < 850 && !job.finished; ++i) cycle();
+        CHECK(job.finished && job.confirmed == confirmed && ct.writes == before + writes && ct.flags == flags);
+    };
+    ct.access = 0x80; // a restart-only flag must never be written live
+    change(true, false, 0, 0x230);
+    ct.access = 1;
+    change(true, false, 0, 0x230);
+    ct.access = 0;
+    ct.drop_ack = true;
+    change(true, true, 1, 0x270);
+    change(true, true, 0, 0x270);
+    ct.limit_da = 501;
+    change(false, false, 0, 0x270);
+    ct.limit_da = 500;
+    ct.drop_ack = false;
+    ct.ignore_write = true;
+    change(false, false, 1, 0x270);
+    ct.ignore_write = false;
+    change(false, true, 1, 0x230);
 }
 
 static void test_assistant_discovery() {
@@ -1669,6 +1735,7 @@ int main() {
     }
     test_legacy_459_ess();
     test_read_only_assistant_discovery();
+    test_live_grid_ct();
     test_settings_inspection();
     test_receive_lost();
     test_access_with_gx();

@@ -176,6 +176,8 @@ class Requester {
     inverter::View inverter_view(int64_t now, const State &st) const;
     void observe(const State &st, int64_t now); // decoded device readback, after each received frame
     // Stored settings require a verified model, fresh descriptors and readback per write.
+    bool grid_ct_starting(int64_t now) const;
+    bool set_grid_ct(int64_t now, bool enabled, charger::GridCtResult &result, char *why, size_t cap);
     bool read_charger(int64_t now, char *why, size_t cap, charger::Profile profile = charger::Profile::CHARGER);
     void watch_charger(int64_t now); // background refresh after supported firmware is identified
     bool set_charger(int64_t now, const charger::Change &change, char *why, size_t cap, charger::Profile profile = charger::Profile::CHARGER);
@@ -334,7 +336,7 @@ class Requester {
     enum Kind : uint8_t {
         READ, CHECK, WRITE, SNAPSHOT, DC_INFO, L1_INFO, FLAGS, SNAP_TAKE, FLAGS_WRITE,
         CHARGE_STATUS, AUX_RELAY_READ, AUX_RELAY_INFO, AC_VERSION, AC_WRITE, AC_STATUS, OPERATE, PV_WRITE,
-        CHARGER_VERSION, CHARGER_UNIT, CHARGER_INFO, CHARGER_READ, CHARGER_WRITE,
+        CHARGER_VERSION, CHARGER_UNIT, CT_ACCESS, CHARGER_INFO, CHARGER_READ, CHARGER_WRITE,
         SOC_SEND, EXTRA_CURRENT_SEND,
         SERIAL_READ, VERSION_READ, INFO_READ, SETTING_READ,      // reading every setting, from here on
         UNIT_READ, BLOCK_READ, GRID_READ, ASSISTANT_READ,
@@ -433,6 +435,8 @@ class Requester {
     inverter::Job operation_;
     charger::Status charger_;
     charger::Status charger_saved_[2]; // independent readbacks; one serialized bus job
+    charger::GridCtResult *ct_result_ = nullptr; // owned by the pending ESS save until completion
+    bool ct_access_seen_ = false, ct_access_open_ = false;
     charger::Change charger_change_;
     uint8_t charger_index_ = 0, charger_order_[charger::COUNT] = {}, charger_cursor_ = 0, charger_tries_ = 0;
     bool charger_info_ = true, charger_version_pending_ = true, charger_unit_pending_ = false;
