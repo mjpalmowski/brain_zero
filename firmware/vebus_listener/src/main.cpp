@@ -172,7 +172,6 @@ extern "C" volatile restart_trigger::Record brain_zero_restart_record;
 using restart_trigger::Cause;
 Cause pending_trigger = Cause::NONE, last_trigger = Cause::NONE;
 int64_t system_restart_at = -1;
-bool system_restart_wifi = false;
 bool system_restart_firmware = false;
 #ifdef BRAIN_ZERO_BLE
 bool system_restart_maintenance = false;
@@ -1358,34 +1357,6 @@ bool listener_restart(Cause cause, char *why, size_t cap) {
     return true;
 }
 
-static bool wifi_restart_safe_locked(int64_t now) {
-    const auto &s = decoder.state();
-    const auto &ac_wire = requester.ac_input_wire();
-    const auto &pv_wire = requester.pv_wire();
-    return !requester.settings_busy() && !requester.on() &&
-           !ac_input.requested && ac_wire.actual(now) == 0 &&
-           !pv_disable.requested && (!pv_wire.supported || pv_wire.actual(now) == 0) &&
-           ac_input.grid == 1 && warnings::fresh(ac_input.latest.now, now, 2000000) &&
-           s.bus_fresh(now) && fresh(s.mains_v, now, POWER_FRESH_US) && s.mains_v.v > 100 &&
-           s.actual_mode == 7 && warnings::fresh(s.actual_mode_t, now);
-}
-
-bool listener_wifi_restart(bool has_ip) {
-    if (system_restart_at >= 0) return system_restart_wifi;
-    const int64_t now = esp_timer_get_time();
-    xSemaphoreTake(state_lock, portMAX_DELAY);
-    const bool safe = wifi_restart_safe_locked(now);
-    xSemaphoreGive(state_lock);
-    if (!safe) return false;
-    pending_trigger = has_ip ? Cause::WIFI_GATEWAY : Cause::WIFI_NO_IP;
-    system_restart_wifi = true;
-    system_restart_shutdown = true; // The Wi-Fi loop starts the radio shutdown immediately.
-    system_restart_at = now + int64_t(wifi_recovery::RESTART_WAIT_MS) * 1000;
-    system_restart_message = "Restart queued after repeated Wi-Fi failures";
-    say("# wifi: queued controller restart after repeated network recovery attempts\n");
-    return true;
-}
-
 static const char *update_mode_problem_locked(int64_t now) {
     if (requester.access() != vebus::Requester::Access::MONITOR) return "Select Monitor only before enabling Update mode.";
     if (requester.settings_busy() || requester.on() || ac_input.requested || pv_disable.requested)
@@ -2306,7 +2277,7 @@ void loop() {
     if (system_restart_at >= 0 && esp_timer_get_time() >= system_restart_at) {
         xSemaphoreTake(state_lock, portMAX_DELAY);
         const int64_t now = esp_timer_get_time();
-        const bool busy = system_restart_wifi ? !wifi_restart_safe_locked(now) :
+        const bool busy =
 #ifdef BRAIN_ZERO_BLE
                           (system_restart_firmware || system_restart_maintenance) ? !firmware_safe_locked(now) : manual_restart_busy_locked(now);
 #else
@@ -2318,14 +2289,13 @@ void loop() {
         const char *cancelled = nullptr;
         bool save_pending = voltage_hold_dirty;
 #ifdef BRAIN_ZERO_BLE
-        const auto bluetooth = !busy && !save_pending && !system_restart_wifi
+        const auto bluetooth = !busy && !save_pending
             ? restart_bluetooth_guard.poll(millis(), battery_ble::allocated(), restart_bluetooth_hooks)
             : restart_bluetooth::Result::READY;
 #endif
         if (busy || save_pending ||
             (system_restart_shutdown && !web::recovery_restart_ready())) {
-            cancelled = system_restart_wifi ? "Wi-Fi restart deferred: grid or controller busy"
-                                            : "Restart cancelled: grid, operations or settings storage are not ready";
+            cancelled = "Restart cancelled: grid, operations or settings storage are not ready";
 #ifdef BRAIN_ZERO_BLE
         } else if (bluetooth == restart_bluetooth::Result::FAILED) {
             cancelled = "Restart cancelled: Bluetooth connections did not close.";
@@ -2347,7 +2317,6 @@ void loop() {
             if (system_restart_firmware && !firmware_ota::activate()) {
                 cancelled = "Firmware restart cancelled. Release BOOT and check the OTA slot.";
             } else {
-                if (system_restart_wifi) web::mark_recovery_restart();
                 // A restart of an unconfirmed trial boots the previous slot on this two-slot board.
                 const auto *target = firmware_ota::status().trial ? esp_ota_get_next_update_partition(nullptr)
                                                                   : esp_ota_get_boot_partition();
@@ -2366,7 +2335,7 @@ void loop() {
             if (system_restart_maintenance) firmware_maintenance::state().abort_request(firmware_maintenance::record());
             restart_bluetooth_guard.cancel(restart_bluetooth_hooks);
 #endif
-            system_restart_wifi = system_restart_firmware = false;
+            system_restart_firmware = false;
 #ifdef BRAIN_ZERO_BLE
             system_restart_maintenance = false;
 #endif

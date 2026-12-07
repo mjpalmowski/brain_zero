@@ -119,7 +119,6 @@ bool listener_assist_set(const charger::Change &change, char *why, size_t cap);
 void listener_system(uint32_t &boot_id, bool &pending, const char *&message);
 bool listener_restart(restart_trigger::Cause cause, char *why, size_t cap);
 void listener_cancel_manual_restart();
-bool listener_wifi_restart(bool has_ip);
 const char *listener_last_restart_trigger();
 bool listener_firmware_allowed();
 unsigned listener_update_mode(const char **unavailable);
@@ -174,14 +173,12 @@ const char *network_notice = "";
 bool enabled = false, mdns_up = false, discovery_up = false;
 IPAddress served_ip, mdns_alias_ip, unit_alias_ip;
 uint32_t served_epoch = 0, mdns_at = 0, cycle_at = 0, wifi_cycles = 0;
-enum class Cycle { IDLE, DISCONNECTING, RADIO_OFF };
+enum class Cycle { IDLE, REASSOCIATING, DISCONNECTING, RADIO_OFF };
 Cycle cycle = Cycle::IDLE;
-// The restart guard survives ESP.restart() and clears after a stable connection.
-// Keep the last responsive gateway separately, including across normal OTA reboots.
-RTC_NOINIT_ATTR uint32_t wifi_restart_cookie;
 RTC_NOINIT_ATTR uint32_t wifi_verified_gateway;
 RTC_NOINIT_ATTR uint32_t wifi_gateway_cookie;
-constexpr uint32_t WIFI_RESTART_USED = 0xf34a98b2;
+uint32_t full_radio_cycles = 0, recovery_heap = 0, recovery_largest = 0;
+const char *last_recovery = "none";
 constexpr uint32_t WIFI_GATEWAY_VERIFIED = 0x6bca2017;
 bool restart_shutdown = false;
 std::atomic<uint32_t> wifi_epoch{0};
@@ -190,7 +187,7 @@ std::atomic<unsigned> disconnect_count{0};
 wifi_recovery::Policy wifi_policy;
 esp_ping_handle_t gateway_ping = nullptr;
 uint32_t probe_gateway = 0, probe_at = 0, probe_epoch = 0;
-bool probe_pending = false;
+bool probe_pending = false, wait_for_gateway = false;
 std::atomic<int> probe_result{0};
 EssView view;  // handlers run on the Arduino loop task only
 
@@ -328,6 +325,8 @@ void pause_station(uint32_t now) {
     cycle_at = now;
     ++wifi_epoch;
     stop_http();
+    wait_for_gateway = wifi_policy.confirmed();
+    mqtt_link::station_lost();
     WiFi.setAutoReconnect(false);
     WiFi.disconnect();
 }
@@ -335,6 +334,11 @@ void pause_station(uint32_t now) {
 void cycle_station(uint32_t now, const char *reason) {
     if (cycle != Cycle::IDLE) return;
     ++wifi_cycles;
+    const bool full = wifi_policy.needs_radio_cycle();
+    if (full) ++full_radio_cycles;
+    last_recovery = reason;
+    recovery_heap = ESP.getFreeHeap();
+    recovery_largest = ESP.getMaxAllocHeap();
     wifi_policy.cycled(now);
 #ifdef BRAIN_ZERO_BLE
     debug_log::printf(debug_log::Target::UART_DEBUG,"# wifi: rejoining (%s), cycles=%lu, last_disconnect=%u, ap=%s, channel=%d\n",
@@ -344,6 +348,7 @@ void cycle_station(uint32_t now, const char *reason) {
                    reason, (unsigned long)wifi_cycles, disconnect_reason.load(),
                    WiFi.BSSIDstr().c_str(), WiFi.channel());
     pause_station(now);
+    if (!full) cycle = Cycle::REASSOCIATING;
 }
 
 // The SDK runs each one-packet ICMP check in its own task. The loop does not
@@ -357,17 +362,20 @@ void probe_gateway_path(uint32_t now, uint32_t gateway, uint32_t epoch) {
         if (probe_gateway == gateway && probe_epoch == epoch) {
             wifi_policy.probe(result > 0);
             if (result > 0) {
+                wait_for_gateway = false;
                 wifi_verified_gateway = gateway;
                 wifi_gateway_cookie = WIFI_GATEWAY_VERIFIED;
             }
         }
     }
-    if (!gateway || (gateway == probe_gateway && now - probe_at < wifi_recovery::PROBE_MS)) return;
-    probe_at = now;
-    if (gateway != probe_gateway && gateway_ping) {
+    const bool new_link = gateway != probe_gateway || epoch != probe_epoch;
+    if (new_link && gateway_ping) {
         esp_ping_delete_session(gateway_ping);
         gateway_ping = nullptr;
     }
+    if (!gateway || (!new_link && now - probe_at < wifi_recovery::PROBE_MS)) return;
+    probe_at = now;
+    probe_epoch = epoch;
     probe_gateway = gateway;
     if (!gateway_ping) {
         esp_ping_config_t config = ESP_PING_DEFAULT_CONFIG();
@@ -380,10 +388,13 @@ void probe_gateway_path(uint32_t now, uint32_t gateway, uint32_t epoch) {
             esp_ping_get_profile(session, ESP_PING_PROF_REPLY, &replies, sizeof replies);
             probe_result.store(replies ? 1 : -1);
         };
-        if (esp_ping_new_session(&config, &callbacks, &gateway_ping) != ESP_OK) return;
+        if (esp_ping_new_session(&config, &callbacks, &gateway_ping) != ESP_OK) {
+            wifi_policy.probe(false);
+            return;
+        }
     }
-    probe_epoch = epoch;
     probe_pending = esp_ping_start(gateway_ping) == ESP_OK;
+    if (!probe_pending) wifi_policy.probe(false);
 }
 
 // Appends to a fixed buffer, keeping it terminated.
@@ -1600,10 +1611,11 @@ void send_state(ControlExchange &io, bool diagnostic) {
         wifi_bandwidth_t width = WIFI_BW_HT20;
         const bool width_known = esp_wifi_get_bandwidth(WIFI_IF_STA, &width) == ESP_OK;
         e.add(",\"wifi_recovery\":{\"gateway_verified\":%s,\"gateway_misses\":%u,\"radio_cycles\":%u,"
-              "\"disconnect_reason\":%u,\"disconnects\":%u,\"restart_used\":%s,"
+              "\"disconnect_reason\":%u,\"disconnects\":%u,\"restart_used\":false,\"full_cycles\":%u,"
+              "\"last_recovery\":\"%s\",\"recovery_heap\":%u,\"recovery_largest\":%u,"
               "\"bssid\":\"%s\",\"channel\":%u,\"ap_security\":%d,\"tx_power_qdbm\":%d,\"width_mhz\":%u,\"link_mhz\":%u}",
               tf(wifi_policy.confirmed()), wifi_policy.misses(), unsigned(wifi_cycles), disconnect_reason.load(),
-              disconnect_count.load(), tf(wifi_restart_cookie == WIFI_RESTART_USED),
+              disconnect_count.load(), unsigned(full_radio_cycles), last_recovery, unsigned(recovery_heap), unsigned(recovery_largest),
               associated ? WiFi.BSSIDstr().c_str() : "", unsigned(ap.primary), associated ? int(ap.authmode) : -1,
               int(tx_power), width_known ? (width == WIFI_BW_HT20 ? 20u : 40u) : 0u, radio_guard::link_mhz());
         listener_ac_input_json(json_fragment, sizeof json_fragment);
@@ -2442,7 +2454,6 @@ void begin() {
     if (!device_settings::valid(network)) return;
     enabled = true;
     if (esp_reset_reason() != ESP_RST_SW) {
-        wifi_restart_cookie = 0;
         wifi_gateway_cookie = 0;
     }
     if (wifi_gateway_cookie == WIFI_GATEWAY_VERIFIED && wifi_verified_gateway) {
@@ -2824,6 +2835,11 @@ void loop() {
             pause_station(now);
         }
     }
+    if (cycle == Cycle::REASSOCIATING) {
+        if (now - cycle_at < wifi_recovery::DISCONNECT_MS) return;
+        cycle = Cycle::IDLE;
+        start_station();
+    }
     if (cycle == Cycle::DISCONNECTING) {
         if (now - cycle_at < wifi_recovery::DISCONNECT_MS) return;
         WiFi.mode(WIFI_OFF);
@@ -2841,17 +2857,11 @@ void loop() {
     const uint32_t epoch = wifi_epoch.load();
     if (!network_trial.pending()) probe_gateway_path(now, has_ip ? uint32_t(WiFi.gatewayIP()) : 0, epoch);
     if (!network_trial.pending() && wifi_policy.due(now, has_ip)) {
-        if (wifi_policy.should_restart_controller() && wifi_restart_cookie != WIFI_RESTART_USED &&
-            listener_wifi_restart(has_ip)) {
-            // Leave the AP and hold the radio off before rebooting, as with a USB reset.
-            begin_restart_shutdown();
-        } else {
-            cycle_station(now, has_ip ? "gateway unreachable" : "no IPv4 address");
-        }
+        cycle_station(now, has_ip ? "gateway unreachable" : "no IPv4 address");
         return;
     }
-    if (wifi_policy.stable()) wifi_restart_cookie = 0;
     if (ip != served_ip || epoch != served_epoch) {
+        if (uint32_t(served_ip)) mqtt_link::station_lost();
         stop_http();
         served_epoch = epoch;
         if (has_ip) {
@@ -2932,11 +2942,11 @@ bool reset_password() {
     return true;
 }
 void settings_changed() { security_log::soon(security_log::Event::SETTINGS_CHANGED); }
-bool password_set() { return console_auth::enabled(); }
-
-void mark_recovery_restart() {
-    wifi_restart_cookie = WIFI_RESTART_USED;
+bool mqtt_station_ready() {
+    return cycle == Cycle::IDLE && WiFi.status() == WL_CONNECTED && uint32_t(WiFi.localIP()) &&
+           (!wait_for_gateway || !wifi_policy.confirmed());
 }
+bool password_set() { return console_auth::enabled(); }
 
 void begin_restart_shutdown() {
     restart_shutdown = true;

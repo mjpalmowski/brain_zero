@@ -122,8 +122,8 @@ void reconnect();                      // cycle the station from the Arduino loo
 bool reset_wifi();                     // physical serial console: restore the provisioned Wi-Fi network
 bool reset_password();                 // physical serial console: clear password and API token, back to /setup
 void settings_changed();              // for the security log, from MQTT
+bool mqtt_station_ready();
 bool password_set();                   // false: web, API and MQTT are locked
-void mark_recovery_restart();           // retain the one-restart limit through a controller restart
 void begin_restart_shutdown();         // leave the AP before a scheduled restart
 bool recovery_restart_ready();         // the Wi-Fi radio has been off for the full hold period
 void cancel_recovery_restart();         // let the station rejoin if the safety checks defer the restart

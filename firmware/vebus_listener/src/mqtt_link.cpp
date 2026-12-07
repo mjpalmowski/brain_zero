@@ -3,9 +3,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <atomic>
-#ifdef BRAIN_ZERO_BLE
 #include <new>
-#endif
 
 #include "esp_mac.h"
 #include "esp_timer.h"
@@ -178,19 +176,20 @@ void on_event(void *, esp_event_base_t, int32_t id, void *data) {
         up = false;
         break;
     case MQTT_EVENT_DATA: {
-        Message m;
         bool whole = e->current_data_offset == 0 && e->data_len == e->total_data_len;
-        if (!whole || e->topic_len <= 0 || e->topic_len >= (int)sizeof m.topic ||
-            e->data_len >= (int)sizeof m.payload || memchr(e->data, 0, e->data_len)) {
+        if (!whole || e->topic_len <= 0 || e->topic_len >= (int)sizeof(Message::topic) ||
+            e->data_len < 0 || e->data_len >= (int)sizeof(Message::payload) || memchr(e->data, 0, e->data_len)) {
             break;  // nothing we listen to is that long
         }
-        memcpy(m.topic, e->topic, e->topic_len);
-        m.topic[e->topic_len] = 0;
-        memcpy(m.payload, e->data, e->data_len);
-        m.payload[e->data_len] = 0;
-        m.retained = e->retain;
-        m.received_at = esp_timer_get_time();
-        xQueueSend(inbox, &m, 0);
+        auto *m = new (std::nothrow) Message;
+        if (!m) break;
+        memcpy(m->topic, e->topic, e->topic_len);
+        m->topic[e->topic_len] = 0;
+        memcpy(m->payload, e->data, e->data_len);
+        m->payload[e->data_len] = 0;
+        m->retained = e->retain;
+        m->received_at = esp_timer_get_time();
+        if (xQueueSend(inbox, &m, 0) != pdPASS) delete m;
         break;
     }
     case MQTT_EVENT_ERROR: {
@@ -256,10 +255,10 @@ void start() {
     }
 }
 
-void stop() {
+void stop(bool notify) {
     listener_battery_input_connection(false);
     if (!client) return;
-    if (up) esp_mqtt_client_publish(client, status_topic, "offline", 0, 1, 1);
+    if (notify && up) esp_mqtt_client_publish(client, status_topic, "offline", 0, 1, 1);
     esp_mqtt_client_stop(client);
     esp_mqtt_client_destroy(client);
     client = nullptr;
@@ -272,9 +271,10 @@ void stop() {
 }
 
 // No client, and nothing received earlier is acted on.
-void lock() {
-    stop();
-    xQueueReset(inbox);
+void lock(bool notify = true) {
+    stop(notify);
+    Message *message;
+    while (inbox && xQueueReceive(inbox, &message, 0) == pdPASS) delete message;
 #ifdef BRAIN_ZERO_BLE
     delete rpc_pending;
     rpc_pending = nullptr;
@@ -568,16 +568,20 @@ void begin(const ha::Settings &s) {
     snprintf(ids.node, sizeof ids.node, "vebus_listener_%02x%02x%02x", mac[3], mac[4], mac[5]);
     snprintf(ids.version, sizeof ids.version, "built %s %s", __DATE__, __TIME__);
     gx::identity(mac, ids.version, gx_id);
-    inbox = xQueueCreate(8, sizeof(Message));
+    inbox = xQueueCreate(8, sizeof(Message *));
     cfg = s;
     snprintf(battery_input_topic,sizeof battery_input_topic,"%s/external_battery",cfg.base);
 }
 
 void apply(const ha::Settings &s) {
-    stop();
+    lock();
     cfg = s;
     snprintf(battery_input_topic,sizeof battery_input_topic,"%s/external_battery",cfg.base);
     wifi_ready_at = 0;
+}
+
+void station_lost() {
+    lock(false);
 }
 
 void loop() {
@@ -589,12 +593,15 @@ void loop() {
     listener_battery_input_connection(up.load());
     const uint32_t ms = millis();
     if (!client && cfg.enabled && cfg.host[0]) {
-        if (WiFi.status() != WL_CONNECTED || !uint32_t(WiFi.localIP())) wifi_ready_at = 0;
+        if (!web::mqtt_station_ready()) wifi_ready_at = 0;
         else if (!wifi_ready_at) wifi_ready_at = ms;
         else if (ms - wifi_ready_at >= WIFI_SETTLE_MS) { wifi_ready_at = ms; start(); }
     }
-    Message m;
-    for (int budget = 0; budget < 8 && xQueueReceive(inbox, &m, 0); ++budget) handle(m);
+    Message *message;
+    for (int budget = 0; budget < 8 && xQueueReceive(inbox, &message, 0); ++budget) {
+        handle(*message);
+        delete message;
+    }
 #ifdef BRAIN_ZERO_BLE
     if (rpc_pending) {
         if (serve_rpc(*rpc_pending)) {
