@@ -89,7 +89,7 @@ For a Bluetooth handoff check, enroll both physical phones, connect the iPhone D
 
 For a Victron CT wired to the MultiPlus-II, open **Dashboard → ESS settings → ESS mode**, select **Victron CT at grid connection** and tap **Save**. Clear the checkbox and save to switch back to internal sensing. The Dashboard reads the stored flag back before confirming the change. **Block grid charging** still allows the battery to absorb surplus PV.
 
-To run the power-flow test against the labelled spare and MK3 dummy, use an unscheduled bench with ESS control access and a grid-connected dummy. Install the dummy firmware with the grid fixture endpoint and run:
+To run the power-flow test against the labelled spare and MK3 dummy, use an unscheduled bench with ESS control access and a grid-connected dummy. Apply the [grid CT fixture patch](vebus-dummy-grid-ct.patch) to the dummy source with the AC/PV patch already applied, build and install the `mk3_bench` firmware, then run the harness:
 
 ```text
 python grid_ct.py --controller http://<spare> --dummy http://<dummy> --owner <owner-password-file> --dummy-password <dummy-password-file> --output grid-ct-results.json

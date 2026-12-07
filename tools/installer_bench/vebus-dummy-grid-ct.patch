@@ -1,0 +1,229 @@
+diff --git a/shop/compliance/bench/vebus-dummy/MK3-BENCH.md b/shop/compliance/bench/vebus-dummy/MK3-BENCH.md
+--- a/shop/compliance/bench/vebus-dummy/MK3-BENCH.md
++++ b/shop/compliance/bench/vebus-dummy/MK3-BENCH.md
+@@ -7,6 +7,8 @@
+ The dummy accepts the VE.Bus Ignore AC command in RAM 23 bit 3, reports it in RAM 11 bit 4, and changes the reported L1 operating state from 9 on grid to 4 on battery. While islanded, it supplies the simulated load with zero AC input power. The separate mains input stays available for the controller to reconnect. The ESS flags word in RAM 132 carries the AC PV restriction in bit 3.
+ 
+ Read `GET /api/log` and inspect `operating` for the current grid connection, physical mains input, L1 state and both raw words. The `ac_changes` and `pv_changes` counters count edges since dummy boot, including releases. Use the authenticated `POST /api/values` with `soc` or `battery` to exercise the controller's return thresholds. PV readback measures the emulated inverter flag. The fixture has no physical solar output.
++
++For wired current-transformer tests, authenticated `POST /api/grid-fixture` takes `ct` (0 for internal sensing, 1 for a CT at the grid connection), `load_w` and `pv_w` (0–6000 W each on the grid side). These are volatile fixture inputs. Set **External current sensor connected** separately in the dummy's inverter settings image, as on the MultiPlus-II. `GET /api/log` reports the independent utility meter in `grid_fixture.grid_import_w` (positive import) and converter power in `converter_charge_w` (positive charging). The simulated converter ramps toward the VE.Bus target subject to its charge and discharge flags. The utility meter always includes the grid-side branches.
+ 
+ Build the dummy with `pio run -e mk3_bench` in this directory. The default `vebus_dummy` environment builds the E-7 fixture. Each environment has its own log and settings image. A valid inverter sync stops both environments. The MK3 build accepts recognised MK3 polls during its five-second listen period.
+ 
+diff --git a/shop/compliance/bench/vebus-dummy/src/dummy_multi.cpp b/shop/compliance/bench/vebus-dummy/src/dummy_multi.cpp
+--- a/shop/compliance/bench/vebus-dummy/src/dummy_multi.cpp
++++ b/shop/compliance/bench/vebus-dummy/src/dummy_multi.cpp
+@@ -294,6 +294,7 @@
+         return;
+     }
+     cycle_++;
++    if (mk3_bench_) step_grid_fixture(t);
+     log_->cycles++;
+     sync_t_ = t;
+     started_ = true;
+@@ -470,9 +471,45 @@
+     event(UNKNOWN, p[0], k > 2 ? p[2] : 0);
+ }
+ 
++bool Multi::set_grid_fixture(bool wired_ct, unsigned load_w, unsigned pv_w) {
++    if (!mk3_bench_ || load_w > 6000 || pv_w > 6000) return false;
++    wired_ct_ = wired_ct;
++    branch_load_w_ = int(load_w);
++    branch_pv_w_ = int(pv_w);
++    log_->test_mode = 1;
++    return true;
++}
++
++int Multi::converter_power() const {
++    return grid_connected() ? converter_w_ : -int(log_->values.load_w);
++}
++
++int Multi::grid_import() const {
++    return branch_load_w_ - branch_pv_w_ +
++           (grid_connected() ? int(log_->values.load_w) + converter_w_ : 0);
++}
++
++void Multi::step_grid_fixture(int64_t now) {
++    const int sensed = wired_ct_ ? grid_import() : int(log_->values.load_w) + converter_w_;
++    const int target_import = -int(int16_t(ram_[SETPOINT_RAM]));
++    int wanted = converter_w_ + target_import - sensed;
++    if (command_at_ < 0 || now - command_at_ > 60000000 || !grid_connected()) wanted = 0;
++    if ((ram_[132] & 1) && wanted > 0) wanted = 0;
++    if ((ram_[132] & 2) && wanted < 0) wanted = 0;
++    if (wanted > 3500) wanted = 3500;
++    if (wanted < -4000) wanted = -4000;
++    const int delta = wanted - converter_w_;
++    converter_w_ += delta < -10 ? -10 : delta > 10 ? 10 : delta;  // 500 W/s at 50 Hz
++}
++
+ void Multi::powers(int &inverter, int &acout, int &acin) const {
+     const int setpoint = int16_t(ram_[SETPOINT_RAM]);  // + = export
+     acout = log_->values.load_w;
++    if (mk3_bench_) {
++        inverter = converter_power();
++        acin = !grid_connected() ? 0 : wired_ct_ ? grid_import() : acout + inverter;
++        return;
++    }
+     acin = grid_connected() ? -setpoint : 0;
+     inverter = acin - acout;  // positive means charging
+ }
+@@ -677,6 +714,7 @@
+             // For the emulated ESS layout, RAM 132 is the flags word. Count edges, not refresh writes.
+             if (p[4] == 132 && ((ram_[132] ^ value) & 0x08)) ++pv_changes_;
+             ram_[p[4]] = value;
++            if (p[4] == SETPOINT_RAM) command_at_ = sync_t_;
+             q[2] = 0x87;
+         }
+         return true;
+@@ -687,7 +725,7 @@
+         q[2] = 0x99;
+         put(uint16_t(inverter));
+         put(uint16_t(acout));
+-        put(uint16_t(acin));
++        put(uint16_t(mk3_bench_ ? -acin : acin));  // Native snapshot uses export-positive.
+         return true;
+     case 0x05:  // SoftwareVersionPart0
+         q[2] = 0x82;
+diff --git a/shop/compliance/bench/vebus-dummy/src/dummy_multi.h b/shop/compliance/bench/vebus-dummy/src/dummy_multi.h
+--- a/shop/compliance/bench/vebus-dummy/src/dummy_multi.h
++++ b/shop/compliance/bench/vebus-dummy/src/dummy_multi.h
+@@ -177,6 +177,14 @@
+     unsigned main_state() const { return grid_connected() ? 9 : 4; }
+     uint32_t ac_changes() const { return ac_changes_; }
+     uint32_t pv_changes() const { return pv_changes_; }
++    // Volatile single-phase plant for the MK3 bench. The independent grid
++    // witness sums branch and converter powers at the utility connection.
++    bool set_grid_fixture(bool wired_ct, unsigned load_w, unsigned pv_w);
++    bool wired_ct() const { return wired_ct_; }
++    int branch_load() const { return branch_load_w_; }
++    int branch_pv() const { return branch_pv_w_; }
++    int converter_power() const;
++    int grid_import() const;
+     uint16_t setting(uint8_t id) const { return image_->value[id]; }
+     bool restarting(int64_t t) const { return restart_at_ >= 0 && t >= restart_at_; }
+ 
+@@ -190,6 +198,10 @@
+     size_t frame(const uint8_t *payload, size_t n, uint8_t type, Frame &f);
+     void powers(int &inverter, int &acout, int &acin) const;
+     void apply_values();
++    void step_grid_fixture(int64_t now);
++    bool wired_ct_ = false;
++    int branch_load_w_ = 0, branch_pv_w_ = 0, converter_w_ = 0;
++    int64_t command_at_ = -1;
+ 
+     Log *log_ = nullptr;
+     Log own_;
+diff --git a/shop/compliance/bench/vebus-dummy/src/main.cpp b/shop/compliance/bench/vebus-dummy/src/main.cpp
+--- a/shop/compliance/bench/vebus-dummy/src/main.cpp
++++ b/shop/compliance/bench/vebus-dummy/src/main.cpp
+@@ -566,7 +566,7 @@
+         body += item;
+         first = false;
+     });
+-    char tail[600];
++    char tail[850];
+     lock();
+     const dummy::Image &im = image_now;
+     int with_data = 0, settings = 0;
+@@ -580,6 +580,9 @@
+     const unsigned absorption = im.value[2], floating = im.value[3], charge_a = im.value[4];
+     const unsigned ac_status = multi.ram(11), ess_flags = multi.ram(132), main_state = multi.main_state();
+     const bool mains = log_now.values.mains, connected = multi.grid_connected();
++    const bool wired_ct = multi.wired_ct();
++    const int branch_load = multi.branch_load(), branch_pv = multi.branch_pv();
++    const int grid_w = multi.grid_import(), converter_w = multi.converter_power();
+     const unsigned long ac_changes = multi.ac_changes(), pv_changes = multi.pv_changes();
+     unlock();
+     for (char *c = serial; *c; c++)
+@@ -588,10 +591,13 @@
+              "],\"image\":{\"serial\":\"%s\",\"firmware\":%lu,\"settings\":%d,\"records\":%u,\"records_with_data\":%d,"
+              "\"grid_bytes\":%u,\"absorption_v\":%.2f,\"float_v\":%.2f,\"charge_a\":%u},\"controls\":%s,"
+              "\"operating\":{\"mains\":%s,\"grid_connected\":%s,\"main_state\":%u,\"ac_status\":%u,"
+-             "\"ess_flags\":%u,\"ac_changes\":%lu,\"pv_changes\":%lu},\"wifi\":{\"rssi\":%d},\"files\":%s,\"uptime_s\":%lu}",
++             "\"ess_flags\":%u,\"ac_changes\":%lu,\"pv_changes\":%lu},"
++             "\"grid_fixture\":{\"ct\":%d,\"load_w\":%d,\"pv_w\":%d,\"grid_import_w\":%d,\"converter_charge_w\":%d},"
++             "\"wifi\":{\"rssi\":%d},\"files\":%s,\"uptime_s\":%lu}",
+              serial, (unsigned long)firmware, settings, records, with_data, grid, absorption / 100.0, floating / 100.0,
+              charge_a, controls_on() ? "true" : "false", mains ? "true" : "false", connected ? "true" : "false",
+-             main_state, ac_status, ess_flags, ac_changes, pv_changes, wifi_on && WiFi.status() == WL_CONNECTED ? int(WiFi.RSSI()) : 0,
++             main_state, ac_status, ess_flags, ac_changes, pv_changes, wired_ct, branch_load, branch_pv, grid_w, converter_w,
++             wifi_on && WiFi.status() == WL_CONNECTED ? int(WiFi.RSSI()) : 0,
+              files_ok ? "true" : "false", (unsigned long)(millis() / 1000));
+     body += tail;
+     server.sendHeader("Cache-Control", "no-store");
+@@ -621,6 +627,26 @@
+     reply_ok(ok, why);
+ }
+ 
++#if DUMMY_MK3_BENCH
++void api_grid_fixture() {
++    if (!guard()) return;
++    unsigned values[3];
++    const char *names[] = {"ct", "load_w", "pv_w"};
++    for (unsigned i = 0; i < 3; ++i) {
++        const String field = server.arg(names[i]);
++        if (!field.length() || field.length() > 4 || strspn(field.c_str(), "0123456789") != field.length()) {
++            reply_ok(false, "Expected ct (0 or 1), load_w and pv_w (0 to 6000)");
++            return;
++        }
++        values[i] = unsigned(field.toInt());
++    }
++    lock();
++    const bool ok = values[0] <= 1 && multi.set_grid_fixture(values[0], values[1], values[2]);
++    unlock();
++    reply_ok(ok, "Grid fixture values outside range");
++}
++#endif
++
+ void api_download() {
+     if (!guard()) return;
+     std::unique_ptr<uint8_t[]> buf(new (std::nothrow) uint8_t[rvsc::MAX_SIZE]);
+@@ -726,6 +752,9 @@
+     server.on("/api/log", HTTP_GET, api_log);
+     server.on("/login", HTTP_GET, api_login);
+     server.on("/api/values", HTTP_POST, api_values);
++#if DUMMY_MK3_BENCH
++    server.on("/api/grid-fixture", HTTP_POST, api_grid_fixture);
++#endif
+     server.on("/api/settings.rvsc", HTTP_GET, api_download);
+     server.on("/api/settings", HTTP_POST, api_upload, upload_chunk);
+     server.on("/api/defaults", HTTP_POST, api_defaults);
+diff --git a/shop/compliance/bench/vebus-dummy/test/dummy_test.cpp b/shop/compliance/bench/vebus-dummy/test/dummy_test.cpp
+--- a/shop/compliance/bench/vebus-dummy/test/dummy_test.cpp
++++ b/shop/compliance/bench/vebus-dummy/test/dummy_test.cpp
+@@ -495,7 +495,11 @@
+     query({0,0xE6,0x07,0x0C,0x61}, {0,0xE6,0x84,0x50,0x14,0x50,0x14,0,0});
+     query({0,0xE4,0x36,0,0}, {0,0xE4,0x8E,0x9C,0x7F,0,0});
+     query({0,0xE5,0x37,0,131,100,0}, {0,0xE5,0x87});
+-    query({0,0xE5,0x38}, {0,0xE5,0x99,0x70,0xfe,0x2c,1,0x9c,0xff});
++    auto advance = [&](int ticks) {
++        while (ticks-- > 0) { query_t += dummy::CYCLE_US; m.start_cycle(query_t, f); }
++    };
++    advance(45);
++    query({0,0xE5,0x38}, {0,0xE5,0x99,0x70,0xfe,0x2c,1,100,0});
+     query({0,0xE5,0x37,0,23,8,0}, {0,0xE5,0x87});
+     query({0,0xE5,0x30,11,23}, {0,0xE5,0x85,16,0,8,0});
+     query({0,0xE5,0x0E,0,0}, {0,0xE5,0x94,4,1});
+@@ -509,7 +513,21 @@
+     query({0,0xE5,0x37,0,23,0,0}, {0,0xE5,0x87});
+     query({0,0xE5,0x30,11,132}, {0,0xE5,0x85,0,0,4,48});
+     CHECK(m.grid_connected() && m.ac_changes() == 2 && m.pv_changes() == 2);
+-    query({0,0xE5,0x38}, {0,0xE5,0x99,0x70,0xfe,0x2c,1,0x9c,0xff});
++    advance(45);
++    query({0,0xE5,0x38}, {0,0xE5,0x99,0x70,0xfe,0x2c,1,100,0});
++    CHECK(m.set_grid_fixture(false, 1000, 0));
++    advance(120);
++    CHECK(m.grid_import() == 900);
++    CHECK(m.set_grid_fixture(true, 1000, 0));
++    advance(120);
++    CHECK(m.grid_import() == -100 && m.converter_power() == -1400);
++    CHECK(m.set_grid_fixture(true, 0, 1500));
++    advance(280);
++    CHECK(m.grid_import() == -100 && m.converter_power() == 1100);
++    query({0,0xE5,0x37,0,132,5,48}, {0,0xE5,0x87});  // native no-charge must leave surplus at the grid
++    advance(150);
++    CHECK(m.grid_import() == -1200 && m.converter_power() == 0);
++    CHECK(!m.set_grid_fixture(true, 6001, 0));
+     auto inputs = log.values;
+     inputs.mains = 0;
+     CHECK(m.set_values(inputs, nullptr) && !m.grid_connected() && m.main_state() == 4 && m.ram(11) == 0);
