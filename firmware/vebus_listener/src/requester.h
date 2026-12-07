@@ -305,7 +305,7 @@ class Requester {
     // Starts the plan's writes, or refuses with *why: another master on the bus, the controller off,
     // a test run, a settings read or another write job running, or nothing to write.
     bool start_write(int64_t now, const WritePlan &plan, const char **why, int64_t utc = 0);
-    bool start_access_test(int64_t now, const SettingsAccess &access, const char **why, int64_t utc);
+    bool start_access_test(int64_t now, const SettingsAccess &access, WritePlan &scratch, const char **why, int64_t utc);
     const WriteJob &write_job() const { return write_; }
     const WritePlan &write_plan() const { return plan_; }
     static const char *write_step_name(int step);

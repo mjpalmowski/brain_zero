@@ -4,6 +4,7 @@
 
 #include <initializer_list>
 #include <map>
+#include <new>
 #include <vector>
 
 #include "requester.h"
@@ -13,6 +14,14 @@
 
 using vebus::Requester;
 typedef std::vector<uint8_t> Bytes;
+
+// Fail only the uploader's selected nothrow allocation. Fixture construction
+// and the simulated bus still use the normal allocator.
+static size_t denied_size = 0;
+void *operator new(size_t n, const std::nothrow_t &) noexcept {
+    if (denied_size == n) return nullptr;
+    try { return ::operator new(n); } catch (const std::bad_alloc &) { return nullptr; }
+}
 
 static int failures = 0;
 #define CHECK(cond)                                                    \
@@ -836,6 +845,23 @@ static void restore_retained_program(bool modern, bool corrupt, bool ignore_flag
 }
 
 int main() {
+    {
+        const Bytes file = image_file(fixture());
+        Requester requester;
+        upload::Uploader uploader;
+        char error[128] = {};
+        const char *why = nullptr;
+        denied_size = sizeof(rvsc::File);
+        CHECK(!uploader.load(file.data(), file.size(), "memory.rvsc", error, sizeof error));
+        CHECK(uploader.state() == upload::EMPTY && strstr(error, "memory"));
+        denied_size = sizeof(rvsc::Check);
+        CHECK(uploader.load(file.data(), file.size(), "memory.rvsc", error, sizeof error));
+        requester.set_access(Requester::Access::SETTINGS);
+        CHECK(!uploader.start(requester, 1000, &why) && why && strstr(why, "memory"));
+        CHECK(uploader.state() == upload::LOADED && !requester.settings().active && !requester.write_job().active);
+        denied_size = 0;
+        uploader.clear();
+    }
     const char *names[] = {"replace-complete-4k", "add-assistant", "remove-assistant", "record-rejected",
                            "final-mark-ignored", "record-no-ack", "last-byte-readback-mismatch",
                            "last-record-readback-timeout", "ten-byte-identity-refused", "blank-tail-native-padding", "modern-padding-unchanged",

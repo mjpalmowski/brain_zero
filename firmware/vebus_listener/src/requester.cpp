@@ -1437,9 +1437,8 @@ bool Requester::valid_stored_program(const uint8_t *image, size_t bytes) {
     return sum == 0;
 }
 
-bool Requester::start_access_test(int64_t now, const SettingsAccess &access, const char **why, int64_t utc) {
+bool Requester::start_access_test(int64_t now, const SettingsAccess &access, WritePlan &test, const char **why, int64_t utc) {
     // Build a separate empty plan. No setting, assistant or restart from the loaded file reaches it.
-    static WritePlan test;
     memset(static_cast<void *>(&test), 0, sizeof test);
     test.access_only = true;
     test.read_started = settings_.started;

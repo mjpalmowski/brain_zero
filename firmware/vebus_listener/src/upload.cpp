@@ -30,12 +30,13 @@ bool Uploader::load(const uint8_t *data, size_t n, const char *name, char *why, 
     access_only_ = false;
     message_[0] = 0;
     check_.plan.access.clear();
-    if (!comparison_) comparison_.reset(new (std::nothrow) rvsc::Check);
-    if (!comparison_) {
-        snprintf(why, cap, "Not enough memory for the settings comparison");
+    comparison_.reset();
+    if (!file_) file_.reset(new (std::nothrow) rvsc::File);
+    if (!file_) {
+        snprintf(why, cap, "Not enough memory to load the settings file. Nothing was written.");
         return false;
     }
-    if (!rvsc::parse(data, n, file_, why, cap)) { file_.credentials.clear(); return false; }
+    if (!rvsc::parse(data, n, *file_, why, cap)) { clear(); return false; }
     snprintf(name_, sizeof name_, "%s", name ? name : "");
     bytes_ = n;
     state_ = LOADED;
@@ -48,16 +49,23 @@ void Uploader::clear() {
     access_only_ = false;
     name_[0] = message_[0] = 0;
     bytes_ = 0;
-    file_.credentials.clear();
+    if (file_) {
+        file_->credentials.clear();
+        file_.reset();
+    }
     check_.plan.access.clear();
     comparison_.reset();
-    memset(static_cast<void *>(&file_), 0, sizeof file_);
 }
 
 const rvsc::Check &Uploader::preview(const vebus::Requester::SettingsRead &read, int64_t utc) {
-    // An unloaded object has no in-flight job whose check needs preserving.
+    // Until Apply, the staging preview can use the job's own comparison buffer.
     rvsc::Check &result = comparison_ ? *comparison_ : check_;
-    rvsc::check(file_, read, result, utc);
+    if (!file_) {
+        result.ok = false;
+        snprintf(result.why, sizeof result.why, "no file loaded");
+        return result;
+    }
+    rvsc::check(*file_, read, result, utc);
     result.plan.access.erase_bytes();
     return result;
 }
@@ -65,7 +73,12 @@ const rvsc::Check &Uploader::preview(const vebus::Requester::SettingsRead &read,
 bool Uploader::start(vebus::Requester &r, int64_t now, const char **why, bool access_only) {
     const char *w = state_ == EMPTY ? "no file loaded" : busy() ? "a file is already being written" : nullptr;
     if (!w && !r.settings_allowed()) w = "Monitor only blocks inverter settings changes";
-    if (!w && access_only && !file_.credentials.count) w = "no embedded credentials to test";
+    if (!w && access_only && !file_->credentials.count) w = "no embedded credentials to test";
+    // Reserve the entire verification workspace before the first bus request.
+    if (!w && !comparison_) {
+        comparison_.reset(new (std::nothrow) rvsc::Check);
+        if (!comparison_) w = "Not enough memory to verify this file. Nothing was written.";
+    }
     if (!w && !r.read_settings(now)) w = "the Multi cannot be read now (the controller off, a test run, or a read or "
                                          "write running)";
     if (why) *why = w ? w : "";
@@ -96,14 +109,14 @@ void Uploader::step(vebus::Requester &r, int64_t now, int64_t utc) {
             if (!read.active && read.started != read_started_) finish(FAILED, "the read before writing did not run");
             return;
         }
-        if (!rvsc::check(file_, read, check_, utc)) {
+        if (!rvsc::check(*file_, read, check_, utc)) {
             finish(FAILED, "not written: %s", check_.why);
             return;
         }
         const vebus::Requester::WritePlan &p = check_.plan;
         if (access_only_) {
             const char *why = nullptr;
-            bool ok = r.start_access_test(now, file_.credentials, &why, utc);
+            bool ok = r.start_access_test(now, file_->credentials, comparison_->plan, &why, utc);
             check_.plan.access.erase_bytes();
             if (!ok) finish(FAILED, "credentials not tested: %s", why);
             else state_ = WRITING;

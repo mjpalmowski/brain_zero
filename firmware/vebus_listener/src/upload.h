@@ -35,7 +35,7 @@ class Uploader {
     State state() const { return state_; }
     static const char *state_name(State s);
     bool busy() const { return state_ == READING || state_ == WRITING || state_ == VERIFYING; }
-    const rvsc::File &file() const { return file_; }
+    const rvsc::File &file() const { return *file_; }  // valid when state() != EMPTY
     const char *name() const { return name_; }
     size_t bytes() const { return bytes_; }
     const char *message() const { return message_; }  // how the last job went
@@ -46,9 +46,9 @@ class Uploader {
   private:
     void finish(State s, const char *fmt, ...);
 
-    rvsc::File file_;
+    std::unique_ptr<rvsc::File> file_;  // keep the file and write plan in separate heap blocks
     rvsc::Check check_;
-    std::unique_ptr<rvsc::Check> comparison_;  // separate from the job so a fragmented heap can hold both
+    std::unique_ptr<rvsc::Check> comparison_;  // reserved before Apply for independent readback
     State state_ = EMPTY;
     bool access_only_ = false;
     char name_[48] = "";
