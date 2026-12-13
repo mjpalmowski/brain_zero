@@ -369,17 +369,18 @@ static unsigned check_assistant_writes(Requester &r, AssistantFixture &fixture, 
     return writes;
 }
 
-static void test_live_grid_ct() {
+static void test_live_grid_ct(uint32_t firmware, uint16_t transfer_da) {
     Requester r;
     AssistantFixture fixture;
     CtFixture ct;
+    ct.limit_da = transfer_da;
     fixture.ct = &ct;
     int64_t now = 800000000;
     r.control(true);
     hear_sync(r, now - 4000000);
     hear_cycle(r, now - CYCLE);
     auto cycle = [&]() {
-        play_cycle(r, now, 4, nullptr, 2623563, &fixture);
+        play_cycle(r, now, 4, nullptr, firmware, &fixture);
         now += CYCLE;
         drain(r);
     };
@@ -402,14 +403,43 @@ static void test_live_grid_ct() {
     ct.drop_ack = true;
     change(true, true, 1, 0x270);
     change(true, true, 0, 0x270);
-    ct.limit_da = 501;
+    ct.limit_da = transfer_da + 1;
     change(false, false, 0, 0x270);
-    ct.limit_da = 500;
+    ct.limit_da = transfer_da;
     ct.drop_ack = false;
     ct.ignore_write = true;
     change(false, false, 1, 0x270);
     ct.ignore_write = false;
     change(false, true, 1, 0x230);
+}
+
+static void test_2629568_charger() {
+    // Same charger descriptors as 2629556. Only the complete 568 reply qualifies.
+    for (size_t size : {12u, 13u, 14u}) {
+        Requester r;
+        AssistantFixture fixture;
+        fixture.inspection = true;
+        fixture.version_reply_size = size;
+        int64_t now = 810000000;
+        r.control(true);
+        hear_sync(r, now - 4000000);
+        hear_cycle(r, now - CYCLE);
+        char why[128] = {};
+        CHECK(r.read_charger(now, why, sizeof why));
+        for (int i = 0; i < 350; ++i, now += CYCLE) {
+            play_cycle(r, now, 4, nullptr, 2629568, &fixture);
+            drain(r);
+        }
+        const auto view = r.charger_view(now);
+        CHECK(view.available == (size == 13));
+        CHECK(r.reported_charge_max_a(now) == (size == 13 ? 35 : -1));
+        if (size == 13) {
+            CHECK(view.status.product_id == 0x2629 && view.status.nominal_voltage == 48);
+            CHECK(view.status.firmware == 2629568);
+        } else {
+            CHECK(r.ess_firmware_gate(now) && r.firmware_gate(now) && r.settings_write_firmware_gate(now));
+        }
+    }
 }
 
 static void test_assistant_discovery() {
@@ -1724,6 +1754,7 @@ int main() {
         {2629551, 0x3F},
         {2629552, 0x3F},
         {2629558, 0x41},
+        {2629568, 0x43},
         {2699502, 0x3B},
         {2699508, 0x3C},
         {2699552, 0x3F},
@@ -1735,7 +1766,9 @@ int main() {
     }
     test_legacy_459_ess();
     test_read_only_assistant_discovery();
-    test_live_grid_ct();
+    test_live_grid_ct(2623563, 500);
+    test_live_grid_ct(2629568, 320);
+    test_2629568_charger();
     test_settings_inspection();
     test_receive_lost();
     test_access_with_gx();

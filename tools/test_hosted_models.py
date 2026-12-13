@@ -38,7 +38,7 @@ process.stdout.write(JSON.stringify(result));
 
     def test_every_prefix_detects_exact_family_for_different_firmware_revisions(self):
         cases = [(prefix, model, revision) for prefix, model in catalogue().items()
-                 for revision in (0, 556, 563, 999)]
+                 for revision in (0, 556, 563, 568, 999)]
         # schema_firmware is authoritative even when a legacy unit firmware word differs.
         profiles = [{"schema_firmware": prefix * 1000 + revision,
                      "unit_firmware": 1234567, "model": 47, "nominal_voltage": model["voltage"]}

@@ -17,7 +17,8 @@ def catalogue():
     match = re.search(r"static constexpr Model models\[\] = \{([\s\S]*?)\n\s*\};", source)
     if match is None:
         raise ValueError("The MultiPlus-II catalogue has an unexpected layout.")
-    rows = re.findall(r'\{0x([0-9]{4}),\s*(12|24|48),\s*"([^"\r\n]+)"\}', match[1])
+    # The six electrical ratings after the name are only used by the controller.
+    rows = re.findall(r'\{0x([0-9]{4}),\s*(12|24|48),\s*"([^"\r\n]+)"(?:,\s*\d+){6}\}', match[1])
     if not rows or match[1].count("{0x") != len(rows):
         raise ValueError("A MultiPlus-II catalogue entry could not be parsed.")
     models = {}

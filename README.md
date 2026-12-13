@@ -37,7 +37,7 @@ On the single-inverter 230 V systems below, brain_zero can run ESS, change inver
   <tbody>
     <tr><th scope="row">24/3000/70-32</th><td><code>2611552</code></td></tr>
     <tr><th scope="row">24/5000/120-50</th><td><code>2615498</code></td></tr>
-    <tr><th scope="row">48/3000/35-32</th><td><code>2629551</code>, <code>2629552</code>, <code>2629556</code>, <code>2629558</code>, <code>2699502</code>, <code>2699508</code>, <code>2699552</code>, <code>2699562</code></td></tr>
+    <tr><th scope="row">48/3000/35-32</th><td><code>2629551</code>, <code>2629552</code>, <code>2629556</code>, <code>2629558</code>, <code>2629568</code>, <code>2699502</code>, <code>2699508</code>, <code>2699552</code>, <code>2699562</code></td></tr>
     <tr><th scope="row">48/3000/35-2x32</th><td><code>2628459</code></td></tr>
     <tr><th scope="row">48/4k5/55-32</th><td><code>2601560</code></td></tr>
     <tr><th scope="row">48/5000/70-50</th><td><code>2623498</code>, <code>2623552</code>, <code>2623556</code>, <code>2623558</code>, <code>2623563</code>, <code>2623570</code></td></tr>
@@ -55,7 +55,7 @@ brain_zero checks your settings file against the limits reported by your inverte
 
 For inverter firmware **2611552**, **2629556** or **2601560**, you can also add ESS directly in the app. To do so, open **Assistants** in brain_zero, choose **Disable Virtual Switch** if prompted, then select **ESS → Add & set up**.
 
-[Compatibility test results](docs/evidence/2026-11-29/settings-matrix.md)
+[Compatibility test results](docs/evidence/2026-11-29/settings-matrix.md) · [2629568 simulator results](docs/evidence/2026-12-13/2629568.md)
 
 **New in development firmware 20261128.19.** The revisions below support ESS on a standalone unit with an active ESS Assistant. A settings file can change **absorption voltage, float voltage and maximum charge current** within the limits read from that inverter. Changes to protected settings, Assistants or settings that require a restart are blocked. These profiles have passed simulator tests and await physical confirmation.
 

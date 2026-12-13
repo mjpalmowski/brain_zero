@@ -51,6 +51,7 @@ constexpr uint8_t VERSION_2627508[] = {0xB4, 0x17, 0x28, 0x00, 0x08, 0x1D, 0x00,
 constexpr uint8_t VERSION_2629551[] = {0xAF, 0x1F, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3F, 0x10};
 constexpr uint8_t VERSION_2629552[] = {0xB0, 0x1F, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3F, 0x10};
 constexpr uint8_t VERSION_2629558[] = {0xB6, 0x1F, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x41, 0x10};
+constexpr uint8_t VERSION_2629568[] = {0xC0, 0x1F, 0x28, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x43, 0x10};
 constexpr uint8_t VERSION_2699502[] = {0xEE, 0x30, 0x29, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3B, 0x10};
 constexpr uint8_t VERSION_2699508[] = {0xF4, 0x30, 0x29, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3C, 0x10};
 constexpr uint8_t VERSION_2699552[] = {0x20, 0x31, 0x29, 0x00, 0x08, 0x1D, 0x00, 0x00, 0x3F, 0x10};
@@ -74,6 +75,7 @@ constexpr InverterWriteProfile WRITE_PROFILES[] = {
     {VERSION_2629551, sizeof VERSION_2629551, 0x2F, FileWrites::Expanded, false, true},
     {VERSION_2629552, sizeof VERSION_2629552, 0x2F, FileWrites::Expanded, false, true},
     {VERSION_2629558, sizeof VERSION_2629558, 0x2F, FileWrites::Expanded, false, true},
+    {VERSION_2629568, sizeof VERSION_2629568, 0x2F, FileWrites::Expanded, false, true},
     {VERSION_2699502, sizeof VERSION_2699502, 0x2F, FileWrites::Expanded, false, true},
     {VERSION_2699508, sizeof VERSION_2699508, 0x2F, FileWrites::Expanded, false, true},
     {VERSION_2699552, sizeof VERSION_2699552, 0x2F, FileWrites::Expanded, false, true},
@@ -118,6 +120,7 @@ constexpr ChargerProfile CHARGER_PROFILES[] = {
     {VERSION_2629551, 0x2629, 0x2F, 48},
     {VERSION_2629552, 0x2629, 0x2F, 48},
     {VERSION_2629558, 0x2629, 0x2F, 48},
+    {VERSION_2629568, 0x2629, 0x2F, 48},
     {VERSION_2699502, 0x2699, 0x2F, 48},
     {VERSION_2699508, 0x2699, 0x2F, 48},
     {VERSION_2699552, 0x2699, 0x2F, 48},
@@ -125,8 +128,11 @@ constexpr ChargerProfile CHARGER_PROFILES[] = {
 };
 const ChargerProfile *charger_profile(const uint8_t *p, size_t k) {
     if (k < 3 + sizeof TESTED_VERSION) return nullptr;
-    for (const ChargerProfile &profile : CHARGER_PROFILES)
+    for (const ChargerProfile &profile : CHARGER_PROFILES) {
+        // Only the exact 2629568 reply was qualified. Keep older profiles' prefix handling.
+        if (profile.version == VERSION_2629568 && k != 3 + sizeof VERSION_2629568) continue;
         if (!memcmp(p + 3, profile.version, sizeof TESTED_VERSION)) return &profile;
+    }
     return nullptr;
 }
 constexpr int64_t LINK_STALE_US = 5000000, VERSION_RECHECK_US = 30000000;
