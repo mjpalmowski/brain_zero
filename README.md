@@ -70,6 +70,8 @@ For inverter firmware **2611552**, **2629556** or **2601560**, you can also add 
 
 ### Firmware we’d like to support
 
+> ✅ **MultiPlus-II 48/3000/35-32 — 2629568** received and supported! Thanks to our first community contributor for sharing their settings profile! 🎉
+
 We’d like settings files for the models below, especially **24/3000/70-32 on 2611556** and **48/4k5/55-32 on 2601570**. If you have one of these or another unlisted version, [send us a compatibility profile](#share-a-compatibility-profile).
 
 | Other models | Firmware wanted |
