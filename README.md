@@ -4,9 +4,15 @@ brain_zero is a Wi-Fi dongle for Victron MultiPlus-II inverter/chargers. It plug
 
 <img src="images/brain-zero-on-inverter.webp" alt="brain_zero in its black enclosure on top of a blue Victron inverter, connected by a yellow VE.Bus cable" width="500">
 
+[Check inverter compatibility](https://brain-zero.com/#compatibility) · [UK bundle · £49.99](https://brain-zero.com/products/uk/bundle/?lang=en&utm_source=github&utm_medium=readme&utm_campaign=kit-uk) · [EU bundle · €49.99](https://brain-zero.com/products/eu/bundle/?utm_source=github&utm_medium=readme&utm_campaign=kit-eu)
+
+The bundle includes the board with firmware installed, the enclosure and a 15 cm RJ45 cable. Standard delivery is included. [Watch the setup demo](https://brain-zero.com/en/getting-started/#video).
+
 ## Software
 
-The [brain_zero firmware source](firmware/vebus_listener) lives in this repository. [GitHub Releases](https://github.com/mjpalmowski/brain_zero/releases) provide only the OTA `firmware.bin` for brain_zero devices. For other hardware, [compile the software from this repository](firmware/vebus_listener#build) with the board and pin configuration for your hardware. Android and iOS apps are in development.
+The [brain_zero firmware source](firmware/vebus_listener) lives in this repository. [GitHub Releases](https://github.com/mjpalmowski/brain_zero/releases) provide only the OTA `firmware.bin` for brain_zero devices. For other hardware, [compile the software from this repository](firmware/vebus_listener#build) with the board and pin configuration for your hardware.
+
+Get the mobile app for [Android on Google Play](https://play.google.com/store/apps/details?id=uk.mjpalmowski.brainzero.configure) or [iOS on the App Store](https://apps.apple.com/app/brain-zero/id6838368852). You can also use the local dashboard in a browser.
 
 All brain_zero devices use the same firmware. Optional external-battery SOC and voltage, plus external charging-current measurements, can be supplied over MQTT and configured at runtime. [Home Assistant](home-assistant/custom_components/brain_zero) owns installation-specific overnight and free-power plans and coordinates external chargers. Its optional adapter imports existing plans and preserves entity IDs when migrating from earlier firmware.
 
