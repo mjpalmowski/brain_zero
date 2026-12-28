@@ -140,6 +140,7 @@ extern HostSerial Serial, Serial0;
 
 struct HostEsp {
     uint32_t getFreeHeap() { return 100000; }
+    uint32_t getMaxAllocHeap() { return 64000; }
     void restart() {}
 };
 extern HostEsp ESP;

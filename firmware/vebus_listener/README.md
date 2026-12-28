@@ -2,6 +2,10 @@
 
 This is the ESP32-S3 firmware for the brain_zero Rev C VE.Bus board. See the [project compatibility table](../../README.md#multiplus-ii-compatibility) for tested inverter models and firmware.
 
+## SmartSolar preview
+
+The [SmartSolar setup guide](../../docs/smartsolar-ble.md) covers up to four read-only BLE chargers and Home Assistant MQTT discovery. This preview needs a physical radio test before release.
+
 ## Build
 
 Release downloads contain one OTA application image, `firmware.bin`, for brain_zero hardware. For another board, build from this repository and configure its board, UART pins and flash layout in `platformio.ini` and `src/main.cpp` before flashing.

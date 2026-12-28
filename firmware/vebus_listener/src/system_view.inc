@@ -23,6 +23,7 @@ R"HTML(<template id="system-template">
 #ifdef BRAIN_ZERO_BLE
 R"HTML(<section><h2>BLE BMS settings</h2>
 <p><a href="/settings/battery">Bluetooth batteries and charge limits</a></p></section>
+<section><h2>SmartSolar</h2><p><a href="/settings/solar">SmartSolar MPPT · Bluetooth</a></p></section>
 )HTML"
 #endif
 R"HTML(

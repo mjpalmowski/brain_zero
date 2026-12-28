@@ -15,6 +15,8 @@
 #include "local_network.h"
 #ifdef BRAIN_ZERO_BLE
 #include "battery_mqtt.h"
+#include "smartsolar_ble.h"
+#include "smartsolar_mqtt.h"
 #include "mqtt_rpc_gate.h"
 #endif
 
@@ -45,6 +47,8 @@ char battery_input_topic[80];
 char bms_state_topic[80];
 uint32_t bms_last_ms=0,bms_batch_ms=0;
 unsigned bms_cursor=3;
+uint32_t solar_last_ms=0;
+bool solar_dirty=false;
 #endif
 char recent_write_ids[16][33];
 unsigned next_write_id = 0;
@@ -313,7 +317,10 @@ void publish_discovery(uint32_t now) {
     const int base_count=ha::entity_count();
     bool ready;
     if(discovery_cursor<base_count)ready=ha::discovery(discovery_cursor,cfg,ids,!cfg.discovery,topic,sizeof topic,payload,capacity);
-    else {
+    else if (discovery_cursor>=base_count+battery_mqtt::entity_count()) {
+        ready=smartsolar::discovery(discovery_cursor-base_count-battery_mqtt::entity_count(),
+                                    smartsolar::enabled_mask(),cfg,ids,topic,sizeof topic,payload,capacity);
+    } else {
         BatterySettings b;listener_bms_settings(b);
         ready=battery_mqtt::discovery(discovery_cursor-base_count,cfg,ids,!cfg.discovery || !b.ble.enabled,
                                       topic,sizeof topic,payload,capacity);
@@ -326,7 +333,7 @@ void publish_discovery(uint32_t now) {
         ++published;
     }
 #ifdef BRAIN_ZERO_BLE
-    if (++discovery_cursor >= base_count+battery_mqtt::entity_count()) discovery_cursor = -1;
+    if (++discovery_cursor >= base_count+battery_mqtt::entity_count()+smartsolar::entity_count()) discovery_cursor = -1;
 #else
     if (++discovery_cursor >= ha::entity_count()) discovery_cursor = -1;
 #endif
@@ -362,6 +369,24 @@ bool publish_state() {
 }
 
 #ifdef BRAIN_ZERO_BLE
+void publish_solar(uint32_t ms) {
+    // Cap the telemetry interval so an expired MPPT is promptly withdrawn even
+    // if the main state topic is set to an hourly interval. No retained state.
+    const unsigned interval=cfg.interval_s<5 ? cfg.interval_s*1000u : 5000u;
+    if (!solar_dirty && (!smartsolar::enabled_mask() || ms-solar_last_ms<interval)) return;
+    if (ms-solar_last_ms<200) return;
+    solar_last_ms=ms;
+    size_t cap;
+    char *out=web::loop_scratch(cap);
+    const size_t n=smartsolar::state_json(out,cap);
+    char topic[64];
+    snprintf(topic,sizeof topic,"%s/solar",cfg.base);
+    if (n && esp_mqtt_client_enqueue(client,topic,out,n,0,0,true)>=0) {
+        solar_dirty=false;
+        ++published;
+    }
+}
+
 // Release the measurement stack frame before MQTT allocates/copies its outbox.
 __attribute__((noinline)) size_t bms_payload(const BatterySettings &settings,unsigned peer,char *out,size_t capacity) {
     battery_ble::View view;battery_ble::view(view,esp_timer_get_time());
@@ -639,6 +664,7 @@ void loop() {
         gx_last_ms = ms - 5000;
 #ifdef BRAIN_ZERO_BLE
         bms_last_ms=ms-uint32_t(cfg.interval_s)*1000u;
+        solar_last_ms=ms-5000u;
 #endif
     }
     if (esp_mqtt_client_get_outbox_size(client) >= OUTBOX_LIMIT) return;
@@ -651,6 +677,8 @@ void loop() {
 #ifdef BRAIN_ZERO_BLE
     publish_bms(ms);
     if (esp_mqtt_client_get_outbox_size(client) >= OUTBOX_LIMIT) return;
+    publish_solar(ms);
+    if (esp_mqtt_client_get_outbox_size(client) >= OUTBOX_LIMIT) return;
 #endif
     gx_publish();
 }
@@ -658,6 +686,12 @@ void loop() {
 const char *battery_topic() { return battery_input_topic; }
 #ifdef BRAIN_ZERO_BLE
 void announce_batteries() { announce=true; }
+void solar_changed() {
+    solar_dirty=true;
+    solar_last_ms=millis()-5000u;
+    const int start=ha::entity_count()+battery_mqtt::entity_count();
+    if (discovery_cursor<0 || discovery_cursor>start) discovery_cursor=start;
+}
 #endif
 
 size_t status_json(char *out, size_t cap) {
@@ -679,7 +713,11 @@ size_t status_json(char *out, size_t cap) {
                      "\"commands\":%lu,\"refused\":%lu,\"discovery_remaining\":%d,\"error\":",
                      state, cfg.host, cfg.port, ids.node, cfg.base, cfg.base, cfg.base, (unsigned long)published,
                      (unsigned long)commands, (unsigned long)refused,
-                     discovery_cursor < 0 ? 0 : ha::entity_count() - discovery_cursor);
+                     discovery_cursor < 0 ? 0 : ha::entity_count()
+#ifdef BRAIN_ZERO_BLE
+                     + battery_mqtt::entity_count() + smartsolar::entity_count()
+#endif
+                     - discovery_cursor);
     if (k < 0 || (size_t)k >= cap) return 0;
     size_t n = (size_t)k;
     json_string(out, cap, &n, up ? "" : error);
