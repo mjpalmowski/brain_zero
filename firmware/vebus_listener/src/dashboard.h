@@ -47,6 +47,7 @@ footer{max-width:1100px;margin:auto;padding:0 16px 20px;color:var(--muted);font-
 <section id="overview-view" hidden>
 <header><h1 id="inverter-name">Inverter</h1><span id="overview-status">connecting…</span></header>
 <main>
+<p class="s"><a href="/configure">Inverter settings</a> &nbsp; · &nbsp; <a href="/multi">Configuration files</a></p>
 <section aria-labelledby="warning-heading">
 <div class="warning-head"><h2 id="warning-heading">Inverter warnings</h2><a href="/diagnostics">View diagnostics</a></div>
 <div class="card" id="warning-panel">

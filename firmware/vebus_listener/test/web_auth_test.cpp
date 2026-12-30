@@ -278,7 +278,11 @@ void nothing_private_answers(const char *state, const Fields &credentials) {
                 snprintf(what, sizeof what, "%s: %s method %d, client %d got through (HTTP %d%s%s)", state,
                          route.path.c_str(), int(method), kind, r.code, r.ran ? ", handler ran" : "",
                          r.upload_ran ? ", upload ran" : "");
-                check(refused(r), what);
+                // Discovery is opt-in. Its three public metadata endpoints
+                // must be absent by default, including on a claimed device.
+                const bool discovery = route.path == "/gui-v2" || route.path == "/gui-v2/" ||
+                    route.path == "/com.victronenergy.ccgx.42:42:42:42:42:42.xml";
+                check(discovery ? (r.code == 404 && !r.ran && !r.upload_ran) : refused(r), what);
             }
         }
     }
@@ -295,8 +299,11 @@ ha::Settings broker(const char *user, const char *password) {
 }
 
 void mqtt_settle() {
-    for (int i = 0; i < 4; ++i) {
+    // The earlier signed-in upload test pauses MQTT. Mirror main.cpp once
+    // the simulated file transfer is idle, including its three-second grace.
+    for (int i = 0; i < 6; ++i) {
         host::now_ms += 1000;
+        mqtt_link::finish_settings_if_idle(false);
         guarded([] { mqtt_link::loop(); });
     }
 }

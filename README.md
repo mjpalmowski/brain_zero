@@ -12,7 +12,7 @@ The bundle includes the board with firmware installed, the enclosure and a 15 cm
 
 The [brain_zero firmware source](firmware/vebus_listener) lives in this repository. [GitHub Releases](https://github.com/mjpalmowski/brain_zero/releases) provide only the OTA `firmware.bin` for brain_zero devices. For other hardware, [compile the software from this repository](firmware/vebus_listener#build) with the board and pin configuration for your hardware.
 
-Get the mobile app for [Android on Google Play](https://play.google.com/store/apps/details?id=uk.mjpalmowski.brainzero.configure) or [iOS on the App Store](https://apps.apple.com/app/brain-zero/id6838368852). You can also use the local dashboard in a browser.
+Get the mobile app for [Android on Google Play](https://play.google.com/store/apps/details?id=uk.mjpalmowski.brainzero.configure) or [iOS on the App Store](https://apps.apple.com/app/brain-zero/id6838368852). You can also use the local dashboard in a browser. Firmware built from this branch offers an optional [VictronConnect shortcut over local Wi-Fi](firmware/vebus_listener#victronconnect-on-the-local-network).
 
 All brain_zero devices use the same firmware. Optional external-battery SOC and voltage, plus external charging-current measurements, can be supplied over MQTT and configured at runtime. [Home Assistant](home-assistant/custom_components/brain_zero) owns installation-specific overnight and free-power plans and coordinates external chargers. Its optional adapter imports existing plans and preserves entity IDs when migrating from earlier firmware.
 

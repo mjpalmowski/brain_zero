@@ -39,6 +39,7 @@ typedef int portMUX_TYPE;
 typedef unsigned TickType_t;
 typedef int BaseType_t;
 #define pdTRUE 1
+#define pdPASS pdTRUE
 #define pdFALSE 0
 #define pdMS_TO_TICKS(x) (x)
 inline unsigned uxTaskGetStackHighWaterMark(void *) { return 4000; }

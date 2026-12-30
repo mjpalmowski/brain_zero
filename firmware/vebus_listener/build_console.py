@@ -72,4 +72,22 @@ header = "#pragma once\n#define CONSOLE_HAS_GZIP 1\nstatic const uint8_t CONSOLE
 target = out / "console_gzip.h"
 if not target.exists() or target.read_bytes() != header.encode():
     target.write_bytes(header.encode())
+# The editor ships precompressed so a regular firmware build needs no Node.
+# Reject stale generated assets, including changes to the field definitions.
+import hashlib
+
+editor = src.parent / "editor"
+payload = (editor / "editor.html.gz").read_bytes()
+digest = hashlib.sha256()
+for name in [editor / "build.mjs", editor / "index.html", editor / "editor.mjs",
+             *sorted((editor / "core").glob("*.mjs"), key=lambda p: p.name)]:
+    digest.update(name.read_text(encoding="utf-8").encode("utf-8"))
+digest.update(payload)
+if digest.hexdigest() != (editor / "editor.sha256").read_text().strip():
+    raise ValueError("Stale settings editor. Run npm ci and npm run build in firmware/vebus_listener/editor.")
+rows = [",".join(str(b) for b in payload[i:i+32]) for i in range(0, len(payload), 32)]
+header = "static const uint8_t VC_EDITOR_GZ[] PROGMEM = {\n" + ",\n".join(rows) + "\n};\n"
+target = out / "vc_editor_gzip.h"
+if not target.exists() or target.read_bytes() != header.encode():
+    target.write_bytes(header.encode())
 env.Append(CPPPATH=[str(out)])

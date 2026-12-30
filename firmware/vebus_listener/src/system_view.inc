@@ -18,6 +18,11 @@ R"HTML(<template id="system-template">
 </div>
 <output id="wifi-message" role="status"></output>
 <button type="button" id="wifi-forget" hidden>Forget Wi-Fi network</button>
+<h3>VictronConnect</h3>
+<p>Show brain_zero in the Local list on your trusted Wi-Fi network. Remote Console opens the password-protected brain_zero editor. No VRM account is needed.</p>
+<button id="vc-discovery" type="button" disabled>Wi-Fi discovery</button>
+<output id="vc-message" role="status"></output>
+<p><a href="/configure">Inverter settings</a></p>
 <h3>MQTT</h3><p><a href="/settings/mqtt">MQTT and Home Assistant</a></p></section>
 )HTML"
 #ifdef BRAIN_ZERO_BLE
@@ -57,7 +62,21 @@ function browserTimeZone(){
   try{return Intl.DateTimeFormat().resolvedOptions().timeZone||''}
   catch{return ''}
 }
+let vcEnabled=false,vcSaving=false;
+$('vc-discovery').onclick=async()=>{
+  if(vcSaving)return;
+  const next=!vcEnabled;
+  vcSaving=true;$('vc-discovery').disabled=true;
+  try{
+    await api('/victronconnect',{enabled:next?'1':'0'});
+    write('vc',next?'Discovery enabled. Refresh Local in VictronConnect.':'Discovery disabled.');
+  }catch(e){write('vc',e.message)}
+  finally{vcSaving=false;await refresh()}
+};
 function paint(j){
+  vcEnabled=!!j.victronconnect;
+  $('vc-discovery').textContent=tr(vcEnabled?'Disable Wi-Fi discovery':'Enable Wi-Fi discovery');
+  $('vc-discovery').disabled=vcSaving||j.setup_mode||j.wifi.testing||!j.wifi.connected;
   $('wifi-current').textContent=j.wifi.connected?j.wifi.ssid:tr('Not connected');
   const unitLink=$('unit-link'), ip=$('ip');
   unitLink.hidden=!/^brain-zero-[a-f0-9]{6}$/.test(j.wifi.host || '');

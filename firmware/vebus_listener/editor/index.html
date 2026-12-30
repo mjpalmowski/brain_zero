@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Inverter settings · brain_zero</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.42 system-ui,sans-serif;background:#f3f6f8;color:#172f3d}
+main,header,footer{max-width:680px;margin:auto;padding:18px}header,footer,.row{display:flex;align-items:center;gap:12px;justify-content:space-between}
+header{flex-wrap:wrap;font-size:14px;border-bottom:1px solid #dae3e8}strong.brand{font-size:21px;letter-spacing:-.7px;color:#00685c}a{color:#00685c}
+h1{font-size:28px;letter-spacing:-1px;margin:2px 0 4px}h2{font-size:20px;margin:0 0 8px}
+p{margin:6px 0 12px}small,#summary,.muted,footer{font-size:14px;color:#496373}small{display:block;margin-top:4px}
+button,input,select{font:inherit;border:1px solid #bfced6;background:white;color:inherit;border-radius:10px;padding:10px;min-height:46px;max-width:100%}
+button{font-weight:600;cursor:pointer}button:disabled{opacity:.5;cursor:default}.primary{background:#00695f;color:white;border-color:#00695f}
+.full,select{width:100%}.card,details{display:block;border-radius:14px;border:1px solid #dce5eb;background:#fff;margin:12px 0;padding:16px}
+summary{font-weight:650;cursor:pointer;padding:2px;line-height:1.75}summary span{float:right;color:#00695f;background:#e3f5ef;border-radius:12px;min-width:30px;text-align:center}
+.field{border-top:1px solid #e1e9ed;padding:15px 0 4px;margin-top:12px}.field label{font-weight:550;display:block;margin:0 0 8px}
+.field input[type=number]{width:100%}input[type=checkbox]{accent-color:#00695f;min-height:0;width:23px;height:23px;flex:none;margin:0}
+.check{display:flex!important;align-items:center;gap:12px}.warn{color:#924318}button.link{background:none;border:0;color:#00695f;padding:0}
+footer{position:sticky;bottom:0;background:#f3f6f8;border-top:1px solid #dce5eb}footer button{flex:1}progress{width:100%;accent-color:#00695f}
+#summary,#status{overflow-wrap:anywhere}#status:empty{display:none}.changed{color:#00695f}#review .field{overflow-wrap:anywhere}
+.tag{background:#e9f2f1;color:#146459;border-radius:6px;font-size:11px;letter-spacing:1px;padding:4px 7px;font-weight:700}
+[hidden]{display:none!important}button:focus-visible,select:focus,input:focus{outline:3px solid #11877b55}
+</style></head><body>
+<header><strong class="brand">brain_zero</strong><a href="/multi">Configuration files</a><a href="/?dashboard=1">Dashboard</a></header>
+<main>
+<h1>Inverter settings</h1>
+<p id="summary">VE.Bus · Wi-Fi</p>
+<div id="status" role="status"></div>
+<progress hidden id="progress" max="100"></progress>
+<section id="start" class="card"><h2>Read inverter settings</h2>
+<p>Read the connected inverter over VE.Bus. You can review changes before applying them. Only qualified installers should change grid or protection settings.</p>
+<button id="read" class="primary full">Read inverter</button></section>
+<div id="editor" hidden>
+<div class="row"><span class="muted" id="count"></span><button class="link" id="reread">Read again</button></div>
+<div id="groups"></div><small>Availability follows the installed firmware, grid profile and Assistants.</small></div>
+<section id="review" hidden class="card"></section>
+</main>
+<footer id="actions" hidden><button id="reset">Discard edits</button><button class="primary" id="preview">Review changes</button></footer>
+<script>/* bundle */</script></body></html>

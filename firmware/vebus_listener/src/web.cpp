@@ -26,6 +26,8 @@ const char *listener_mp2_bench_observation();
 #include <Preferences.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include "vc_console.h"
+#include <vc_editor_gzip.h>
 #include <atomic>
 #include <cJSON.h>
 #include <mdns.h>
@@ -314,6 +316,7 @@ void refresh_mdns(const IPAddress &ip, uint32_t now) {
 }
 
 void stop_http() {
+    vc_console::stop();
     // ESP-IDF tracks station link changes itself. Keep mDNS alive because the
     // bundled SDK leaves a dangling delegated hostname list after mdns_free().
     if (uint32_t(served_ip)) server.stop();
@@ -1079,7 +1082,7 @@ bool on_home_interface() {
            (peer & ap_mask) != (uint32_t(WiFi.softAPIP()) & ap_mask);
 }
 void handle_device(ControlExchange &io) {
-    char json[800];
+    char json[848];
     Out o(json, sizeof json);
     const bool connected = WiFi.status() == WL_CONNECTED && uint32_t(WiFi.localIP());
     o.add("{\"ok\":true,\"language\":"); o.str(language.c_str());
@@ -1101,7 +1104,7 @@ void handle_device(ControlExchange &io) {
     const uint32_t ap_mask = uint32_t(IPAddress(255,255,255,0));
     const bool via_setup = io.is_http() && setup_ap && (uint32_t(server.client().remoteIP()) & ap_mask) ==
         (uint32_t(WiFi.softAPIP()) & ap_mask);
-    o.add(",\"via_setup\":%s}", tf(via_setup));
+    o.add(",\"victronconnect\":%s,\"via_setup\":%s}", tf(vc_console::enabled), tf(via_setup));
     io.sendHeader("Cache-Control", "no-store");
     io.send(200, "application/json", json);
 }
@@ -2431,6 +2434,7 @@ bool local_host(const String &host) {
 void begin() {
     ui_prefs.begin("brain-ui", false);
     console_auth::begin(ui_prefs);
+    vc_console::begin(console_auth::enabled() && ui_prefs.getBool("vc-discovery",false));
     security_log::begin();
     language = ui_prefs.getString("language", "en");
     if (!ui_language(language.c_str())) language = "en";
@@ -2632,7 +2636,66 @@ void begin() {
     private_route("/api/device/wifi/keep", HTTP_POST, [] { ControlExchange io(server); handle_network_keep(io); });
     private_route("/api/device/wifi/forget", HTTP_POST, [] { ControlExchange io(server); handle_network_forget(io); });
     private_route("/api/device/wifi/revert", HTTP_POST, [] { ControlExchange io(server); handle_network_revert(io); });
-    private_route("/", HTTP_GET, handle_root);
+    private_route("/api/device/victronconnect", HTTP_POST, [] {
+        if (!on_home_interface() || setup_ap || network_trial.pending() || restart_shutdown) {
+            console_error(409,"Use the saved Wi-Fi network after setup."); return;
+        }
+        const String value=server.arg("enabled");
+        if (server.args()!=1 || (value!="0" && value!="1")) {
+            console_error(400,"Select On or Off."); return;
+        }
+        const bool next=value=="1";
+        if (next && !vc_console::identity.id[0]) { console_error(503,"Network identity unavailable."); return; }
+        if (next!=vc_console::enabled && !ui_prefs.putBool("vc-discovery",next)) {
+            console_error(503,"Could not save discovery preference."); return;
+        }
+        vc_console::enabled=next;
+        if (!next) vc_console::stop();
+        console_ok();
+    });
+    if (vc_console::identity.id[0]) server.on(vc_console::identity.path, HTTP_GET, [] {
+        if (!vc_console::allowed(server) || !firmware_host()) { server.send(404); return; }
+        char description[1280];
+        const int n=vc_console::identity.description(description,sizeof description);
+        if (n<=0 || n>=int(sizeof description)) { server.send(500); return; }
+        server.sendHeader("Cache-Control","no-store");
+        server.send(200,"text/xml; charset=utf-8",description);
+    });
+    auto landing=[] {
+        server.sendHeader("Cache-Control","no-store");
+        server.sendHeader("X-Frame-Options","DENY");
+        server.send_P(200,"text/html; charset=utf-8",vc_console::landing);
+    };
+    auto gui=[landing] {
+        if (!vc_console::allowed(server) || !firmware_host()) { server.send(404); return; }
+        vc_console::launch.note(server.client().remoteIP(),millis());
+        landing();
+    };
+    server.on("/gui-v2",HTTP_GET,gui);
+    server.on("/gui-v2/",HTTP_GET,gui);
+    server.on("/",HTTP_GET,[landing] {
+        if (vc_console::allowed(server) && firmware_host() && !server.hasArg("dashboard")) {
+            // VictronConnect 6.53 tests / before /gui-v2 using this short UA.
+            // The subsequent browser navigation uses the phone's full UA.
+            // This only selects a public link. /configure always requires login.
+            const IPAddress peer=server.client().remoteIP();
+            if (server.header("User-Agent")=="Mozilla/5.0") {
+                vc_console::launch.note(peer,millis());
+                landing(); return;
+            }
+            if (vc_console::launch.consume(peer,millis())) { landing(); return; }
+        }
+        if (console_allowed(false)) handle_root();
+    });
+    private_route("/configure", HTTP_GET, [] {
+        if (!on_home_interface() || setup_ap || network_trial.pending()) { server.send(404); return; }
+        server.sendHeader("Content-Encoding","gzip");
+        server.sendHeader("Cache-Control","no-store");
+        server.sendHeader("X-Frame-Options","DENY");
+        server.sendHeader("Referrer-Policy","no-referrer");
+        server.send_P(200,"text/html; charset=utf-8",
+                      reinterpret_cast<const char *>(VC_EDITOR_GZ),sizeof(VC_EDITOR_GZ));
+    });
     private_route("/diagnostics",HTTP_GET,[]{server.send_P(200,"text/html",DIAGNOSTICS_HTML);});
     private_route("/api/diagnostics",HTTP_GET,handle_diagnostics_get);
     private_route("/api/diagnostics/record",HTTP_POST,[] {
@@ -2749,7 +2812,7 @@ void begin() {
 #endif
     server.onNotFound([] { server.send(404, "text/plain", "not found"); });
     const char *headers[] = {OTA_TOKEN, OTA_SIZE, "Host", "Origin", "Content-Type", "Cookie", "Sec-Fetch-Site",
-                             "MCP-Protocol-Version", "Mcp-Method", "Mcp-Name", "Accept-Encoding"};
+                             "MCP-Protocol-Version", "Mcp-Method", "Mcp-Name", "Accept-Encoding", "User-Agent"};
     server.collectHeaders(headers, sizeof headers / sizeof headers[0]);
     server.onUploadRequest([] { return console_allowed(false, false); });  // before the body is read
 #ifdef BRAIN_ZERO_INSTALLER
@@ -2872,6 +2935,7 @@ void loop() {
     }
     if (has_ip) {
         refresh_mdns(ip, now);
+        vc_console::tick(now,ip,!setup_ap && !restart_shutdown && !network_trial.pending() && console_auth::enabled());
         server.handleClient();
 #ifdef BRAIN_ZERO_MP2_BENCH
         if (bench_image.started || bench_image.failed) bench_image.reset();
@@ -2935,6 +2999,9 @@ bool reset_password() {
     if (!installer_ble::forget()) return false;
 #endif
     if (!console_auth::reset()) return false;
+    vc_console::enabled=false;
+    vc_console::stop();
+    if (ui_prefs.isKey("vc-discovery")) ui_prefs.remove("vc-discovery");
     security_log::add(security_log::Event::PASSWORD_RESET);
     device_settings::Network setup;
     if (enabled && !restart_shutdown && load_setup_network(setup)) {

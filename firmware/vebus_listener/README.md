@@ -33,6 +33,18 @@ They can be compiled with a C++11 compiler, including `src/requester.cpp`,
 
 For a custom first-boot image, copy `include/wifi_secrets.example.h` to `include/wifi_secrets.h` in this folder and set the Wi-Fi credentials locally before building. Keep that file and images built with those credentials private.
 
+## VictronConnect on the local network
+
+With a compatible build, sign in to the brain_zero dashboard on your home Wi-Fi. In **System → Connectivity → VictronConnect**, choose **Enable Wi-Fi discovery**. In VictronConnect, refresh **Local**, open **brain_zero** with the matching four-character suffix, then choose **Remote Console**. Sign in with your brain_zero password and select **Read inverter**. The same editor is available directly at [Inverter settings](http://brain-zero.local/configure) or under **System**. **Dashboard** and **Configuration files** are always available from the editor.
+
+Discovery is optional and starts off. It needs a shared subnet with multicast enabled. Use a trusted private LAN. The controller serves HTTP locally. Discovery announces the brain_zero identity to other devices on that network. It does not grant them access to inverter data or settings. Turn it off again from **System**.
+
+The shortcut opens a local browser. brain_zero reads the inverter over VE.Bus and enables the settings it recognises for that device. Some controls depend on the battery, grid profile and installed Assistants. Check the serial number and review every change. Only qualified installers should change grid or protection settings. A restart may interrupt AC output. Protected changes require fresh authorisation. The existing controller preflight can refuse writes.
+
+This is independent Farm-Mesh compatibility with VictronConnect. The discovery description supplies a local compatibility ID and GUI version hint. The controller runs brain_zero. The entry provides no VRM registration, native GX child devices or Venus OS services. Use brain_zero’s dashboard for telemetry. The ordinary Bluetooth installer and battery features remain available.
+
+See the [local editor build and checks](editor/README.md) for firmware development.
+
 ## Remote Console password
 
 A password of 12–64 bytes is mandatory. Until one is set:
