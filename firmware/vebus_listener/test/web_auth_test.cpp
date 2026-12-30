@@ -130,6 +130,15 @@ namespace firmware_release_job {
 bool busy() { return false; }
 void poll(const char *(*)()) {}
 }
+#ifdef BRAIN_ZERO_BLE
+#include "smartsolar_ble.h"
+namespace smartsolar {
+void begin(Preferences &) {}
+unsigned enabled_mask() { return 0; }
+size_t state_json(char *out,size_t cap,bool) { return snprintf(out,cap,"{}"); }
+const char *configure(Preferences &,unsigned,bool,const char *,const char *) { return nullptr; }
+}
+#endif
 namespace battery_ble {
 bool radio_requires_sleep() { return false; }
 }
@@ -494,6 +503,12 @@ void configured(std::string cookie) {
     check(r.code == 200 && token.size() == 64, "a signed-in owner can make an API token");
     Fields bearer;
     bearer["Authorization"] = "Bearer " + token;
+#ifdef BRAIN_ZERO_BLE
+    check(request(HTTP_GET, "/api/device/solar", Fields(), bearer).code == 401, "solar setup requires owner session");
+    check(request(HTTP_POST, "/api/device/solar", {{"slot","1"},{"action","remove"}}, bearer).code == 401,
+          "a machine token cannot change solar bindings");
+    check(get("/api/device/solar",cookie).code==200, "owner can view solar status");
+#endif
     check(post("/api/system", {{"reboot","PRESS"}}, cookie).code == 202 && requested_restart == restart_trigger::Cause::CONSOLE,
           "signed-in restart records the web session");
     check(request(HTTP_POST, "/api/system", {{"reboot","PRESS"}}, bearer).code == 202 && requested_restart == restart_trigger::Cause::API,

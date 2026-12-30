@@ -80,6 +80,8 @@ bool listener_firmware_bluetooth_allocated();
 #include "mqtt_page.h"
 #ifdef BRAIN_ZERO_BLE
 #include "battery_page.h"
+#include "smartsolar_page.h"
+#include "smartsolar_ble.h"
 #include "battery_mqtt.h"
 #endif
 #include "multi_page.h"
@@ -2453,6 +2455,9 @@ bool local_host(const String &host) {
 
 void begin() {
     ui_prefs.begin("brain-ui", false);
+#ifdef BRAIN_ZERO_BLE
+    smartsolar::begin(ui_prefs);
+#endif
     console_auth::begin(ui_prefs);
     vc_console::begin(console_auth::enabled() && ui_prefs.getBool("vc-discovery",false));
     security_log::begin();
@@ -2810,6 +2815,37 @@ void begin() {
     private_route("/settings/mqtt", HTTP_GET, handle_mqtt_page);
 #ifdef BRAIN_ZERO_BLE
     private_route("/settings/battery", HTTP_GET, handle_battery_page);
+    private_route("/settings/solar", HTTP_GET, [] {
+        server.sendHeader("Cache-Control","no-store");
+        server.sendHeader("X-Frame-Options","DENY");
+        server.send_P(200,"text/html",SMARTSOLAR_HTML);
+    });
+    // /api/device requires a local console session, including for reads.
+    private_route("/api/device/solar", HTTP_GET, [] {
+        if (!smartsolar::state_json(json_fragment,sizeof json_fragment,true)) {
+            console_error(503,"Charger readings unavailable."); return;
+        }
+        server.sendHeader("Cache-Control","no-store");
+        server.send(200,"application/json",json_fragment);
+    });
+    private_route("/api/device/solar", HTTP_POST, [] {
+        if (firmware_maintenance::state().active() || firmware_maintenance::state().pending() ||
+            firmware_ota::uploading() || restart_shutdown) {
+            console_error(409,"Wait for the update or restart to finish."); return;
+        }
+        const String slot=server.arg("slot"),action=server.arg("action");
+        const bool remove=action=="remove";
+        if (slot.length()!=1 || slot[0]<'1' || slot[0]>'4' ||
+            (!remove && (action!="save" || server.arg("address").length()!=17 ||
+                         server.arg("key").length()!=32))) {
+            console_error(400,"Check the charger slot, Bluetooth address and Instant Readout key."); return;
+        }
+        const char *why=smartsolar::configure(ui_prefs,slot[0]-'1',remove,
+                                              server.arg("address").c_str(),server.arg("key").c_str());
+        if (why) { console_error(400,why); return; }
+        mqtt_link::solar_changed();
+        console_ok();
+    });
 #endif
     private_route("/multi", HTTP_GET, handle_multi_page);
     private_route("/api/settings", HTTP_GET, handle_settings_get);

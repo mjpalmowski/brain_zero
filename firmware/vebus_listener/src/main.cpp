@@ -65,6 +65,7 @@ bool listener_restart(restart_trigger::Cause cause,char *why,size_t cap);
 #include "external_battery.h"
 #ifdef BRAIN_ZERO_BLE
 #include "battery_settings.h"
+#include "smartsolar_ble.h"
 #endif
 #include "firmware_ota.h"
 #ifdef BRAIN_ZERO_BLE
@@ -2239,6 +2240,9 @@ void loop() {
     sample_warning_history();
 #ifdef BRAIN_ZERO_BLE
     battery_ble::loop();
+    smartsolar::poll(system_restart_at >= 0 || firmware_maintenance::state().active() ||
+                     firmware_maintenance::state().pending() || firmware_ota::uploading() ||
+                     mqtt_link::paused_for_settings() || installer_files::transferring());
     static uint32_t last_bms_sample=0;
     if(millis()-last_bms_sample>=100) {
         sample_bms_cache();

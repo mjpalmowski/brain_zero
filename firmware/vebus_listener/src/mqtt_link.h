@@ -24,6 +24,7 @@ size_t status_json(char *out, size_t cap);  // {"state":"connected",...} for the
 const char *battery_topic();
 #ifdef BRAIN_ZERO_BLE
 void announce_batteries();
+void solar_changed();
 #endif
 
 }  // namespace mqtt_link

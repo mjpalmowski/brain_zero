@@ -119,7 +119,7 @@ def main():
         for index, test in enumerate(sorted((fw / "test").glob("*_test.cpp"))):
             if test.name == "mp2_bench_preflight_test.cpp":
                 continue  # Separate inverter-programming target, requires a VFF fixture and OpenSSL.
-            if test.name in ("web_auth_test.cpp", "parser_test.cpp", "battery_ble_notification_test.cpp"):
+            if test.name in ("web_auth_test.cpp", "parser_test.cpp", "battery_ble_notification_test.cpp", "smartsolar_test.cpp"):
                 continue  # built by the checks below
             extra, includes = [], []
             if test.name == "firmware_release_job_test.cpp":
@@ -133,6 +133,7 @@ def main():
                 report(test.name, made)
             elif report(test.name, run([exe], fw)):
                 built[test.stem] = exe
+        report("smartsolar_check.py", run([sys.executable, "-B", "test/ble/smartsolar_check.py"], FW))
         if "battery_mqtt_test" in built:
             report("battery_mqtt_check.py",
                    run([sys.executable, "-B", "test/battery_mqtt_check.py", built["battery_mqtt_test"]], fw))
