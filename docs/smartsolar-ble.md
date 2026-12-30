@@ -1,6 +1,6 @@
 # SmartSolar monitoring on brain_zero
 
-This Rev C preview listens for Victron SmartSolar **Instant Readout** broadcasts from up to four chargers. It uses no additional Bluetooth connections. The charger keeps its own charge settings. Solar telemetry has no path to ESS decisions, VE.Bus writes, battery limits or charger commands.
+Rev C listens for Victron SmartSolar **Instant Readout** broadcasts from up to four chargers. The **SmartSolar · DC** tile on Overview shows combined PV power, today's yield, how many chargers are online and any reported faults. Tap it to inspect each charger. The receiver opens no additional Bluetooth connections and sends no commands to the chargers. Monitoring is the default.
 
 ## Connect a charger
 
@@ -10,6 +10,23 @@ This Rev C preview listens for Victron SmartSolar **Instant Readout** broadcasts
 4. To rotate a key or replace a unit, open **Replace or remove** and supply both values again. **Remove charger** clears the binding and requests removal of the corresponding MQTT discovery entries. Removing the last charger stops scanning.
 
 Bindings are in the controller's local Preferences storage. Keys are never returned in the status response or published to MQTT. Treat the controller, physical flash and any memory dumps as sensitive. Do not share keys, photographs of the setup codes or dumps. The controller rejects duplicate addresses. The short key check and plausibility checks cannot authenticate a broadcast.
+
+## Use DC solar after a scheduled charge reaches its target
+
+Only enable this for chargers connected to the same battery as the MultiPlus. Verify each reading first. From the saved home Wi-Fi network, open **SmartSolar → Scheduled charging → Enable solar assistance** and confirm. Adding, replacing or removing any charger switches assistance off. Use **Disable solar assistance** to return to monitoring only.
+
+During an ordinary scheduled hold, brain_zero can reduce grid import to cover measured AC demand with DC solar. At the target it allows up to 80% of qualified DC power, rising to 95% one percentage point above the target. Each charger contributes at most the lower of its PV watts and its measured charge current times battery voltage. The allowance is capped at AC demand and the existing inverter limit. For example, at the target with a 300 W load and 130 W of qualified solar, the allowance is 104 W and the requested import is 196 W.
+
+Every configured charger must have advancing readings, a usable charging state, no reported error and battery voltage within 5% of the inverter battery reading. Assistance expires after five seconds without fresh readings. The ordinary hold then applies even if the tile still shows the last sample. An explicit grid hold, battery protection and existing import, discharge and feed-in limits take precedence. Below the target the existing charge schedule continues unchanged. A 100% target keeps requesting charge throughout the window and never enters a solar hold.
+
+The allowance is an estimate. Conversion losses, other DC loads and changes between broadcasts can still discharge the battery. Keep independent battery and charger protection in place. This feature provides no coordinated current or voltage control of chargers.
+
+Open **Solar priority and surplus · shadow only** to see two estimates. Neither changes any setpoint or switches a load.
+
+- **Suggested grid charging** subtracts qualified solar from the scheduled grid charging component, excluding AC demand. It appears during an eligible scheduled charge.
+- **DC solar left after measured AC demand** is calculated before battery charging, conversion losses and other DC loads. It cannot establish available export or detect curtailed generation.
+
+A dash means the estimate is unavailable. A measured zero is shown explicitly.
 
 ## Home Assistant
 

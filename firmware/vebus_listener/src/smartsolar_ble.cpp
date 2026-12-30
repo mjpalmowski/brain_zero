@@ -28,19 +28,26 @@ struct Mailbox {
 };
 Mailbox mailbox[SLOTS] = {};
 portMUX_TYPE lock=portMUX_INITIALIZER_UNLOCKED;
+// Session diagnostics, without retaining other radios' addresses or data.
+struct ScanCounts { uint32_t reports, solar, matched; };
+ScanCounts counts{};
 int gap_event(ble_gap_event *event, void *) {
     if (event->type!=BLE_GAP_EVENT_DISC) return 0;
     const auto &ad=event->disc;
     Packet packet{};
-    if (!extract(ad.data,ad.length_data,packet)) return 0;
+    const bool solar=extract(ad.data,ad.length_data,packet);
     uint8_t address[6];
     for (unsigned i=0;i<6;++i) address[i]=ad.addr.val[5-i];
     packet.rssi=ad.rssi;
     packet.received_us=esp_timer_get_time();
     portENTER_CRITICAL(&lock);
+    ++counts.reports;
+    if (solar) ++counts.solar;
     for (unsigned i=0;i<SLOTS;++i) {
         const Binding &b=config.slot[i];
         if (b.enabled() && !memcmp(address,b.address,6)) {
+            ++counts.matched;
+            if (!solar) break;
             mailbox[i].packet=packet;
             mailbox[i].pending=true;
             break;
@@ -65,15 +72,32 @@ bool decrypt(const uint8_t *key, const uint8_t *iv, const uint8_t *in, uint8_t *
 } // namespace
 
 void begin(Preferences &store) {
-    if (!store.isKey(STORE_KEY) || store.getBytesLength(STORE_KEY)!=sizeof config ||
-        store.getBytes(STORE_KEY,&config,sizeof config)!=sizeof config || !config.valid())
+    config=Config{};
+    const size_t size=store.isKey(STORE_KEY)?store.getBytesLength(STORE_KEY):0;
+    if ((size!=sizeof config && size!=offsetof(Config,scheduled)) ||
+        store.getBytes(STORE_KEY,&config,size)!=size || !config.valid())
         config=Config{};
+}
+bool set_scheduled(Preferences &store,bool on) {
+    if (on && !config.mask()) return false;
+    Config next=config;
+    next.scheduled=on;
+    const bool saved=store.putBytes(STORE_KEY,&next,sizeof next)==sizeof next;
+    mbedtls_platform_zeroize(&next,sizeof next);
+    if (saved) config.scheduled=on;
+    return saved;
+}
+Summary summary() {
+    auto s=monitor.summary(config.mask(),esp_timer_get_time(),scanning);
+    s.scheduled=config.scheduled;
+    return s;
 }
 const char *configure(Preferences &store, unsigned slot, bool remove,
                       const char *address, const char *key) {
     if (slot>=SLOTS) return "Invalid charger slot.";
     Config next=config;
     const char *error=nullptr;
+    next.scheduled=0; // a different set of panels requires fresh owner opt-in
     if (remove) next.slot[slot]=Binding{};
     else if (!parse_binding(address,key,next.slot[slot]))
         error="Use the Bluetooth address and 32 hexadecimal characters from Instant Readout Details.";
@@ -83,6 +107,7 @@ const char *configure(Preferences &store, unsigned slot, bool remove,
     if (!error) {
         portENTER_CRITICAL(&lock);
         config.slot[slot]=next.slot[slot];
+        config.scheduled=0;
         mailbox[slot].pending=false;
         portEXIT_CRITICAL(&lock);
         monitor.slot[slot]=Reading{};
@@ -97,6 +122,13 @@ size_t state_json(char *out, size_t cap, bool console) {
     if (!console || !n) return n;
     // Only the session-authenticated local settings page gets address suffixes.
     --n;
+    portENTER_CRITICAL(&lock);
+    const auto seen=counts;
+    portEXIT_CRITICAL(&lock);
+    const int extra=snprintf(out+n,cap-n,",\"reports\":%lu,\"solar_reports\":%lu,\"address_reports\":%lu",
+                             (unsigned long)seen.reports,(unsigned long)seen.solar,(unsigned long)seen.matched);
+    if (extra<0 || size_t(extra)>=cap-n) return 0;
+    n+=extra;
     for (unsigned i=0;i<SLOTS;++i) {
         const auto &b=config.slot[i];
         const int k=snprintf(out+n,cap-n,"%s\"%02X:%02X\"%s", i?",":",\"ends\":[",
@@ -138,7 +170,7 @@ void poll(bool paused) {
         const bool pending=mailbox[i].pending;
         if (pending) { packet=mailbox[i].packet; mailbox[i].pending=false; }
         portEXIT_CRITICAL(&lock);
-        if (pending) monitor.slot[i]=decode(config.slot[i],packet,decrypt);
+        if (pending) monitor.accept(i,decode(config.slot[i],packet,decrypt));
     }
 }
 } // namespace smartsolar

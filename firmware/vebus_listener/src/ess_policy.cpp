@@ -451,9 +451,22 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w, float c
                 charge_w = max_of(charge_w, max_charge);
                 snprintf(d.why, sizeof d.why, "scheduled charge %d: to %u %%", w + 1, sc.soc);
             } else if (!(in.soc - sc.soc > 1 && sc.allow_discharge)) {
-                // Hold the target: Venus lets through 80-95 % of the DC-coupled PV power, which this
-                // ESP32 cannot see, and at least 1 W (0 would set the no-discharge bit).
-                if (discharge_w < 0 || discharge_w > 1) discharge_w = 1;
+                // Preserve the legacy 1 W hold unless the owner explicitly enables
+                // local DC solar. A zero limit still means a hard discharge stop.
+                int ceiling = 1;
+#ifdef BRAIN_ZERO_BLE
+                if (s.enabled && in.solar_schedule && power_known && out > 0 && !no_discharge &&
+                    discharge_w != 0 && charge_w < 0 && in.soc_settled && reached(in.soc) &&
+                    in.soc > d.active_soc_limit && in.soc <= 100 && in.charge_guard_w == -1) {
+                    // Venus schedule.py uses 80–95% of DC PV as the target margin rises.
+                    // Never increase a feed-in request or lift a configured inverter cap.
+                    const float share = 0.80f + 0.15f * fminf(1.f, in.soc - sc.soc);
+                    const int limit = clamp(out, 1, HARD_MAX_W);
+                    ceiling = clamp(int(lroundf(share * clamp(in.solar_w, 0, 40000))), 1, limit);
+                    d.solar_hold_w = discharge_w < 0 ? ceiling : clamp(ceiling, 1, discharge_w);
+                }
+#endif
+                if (discharge_w < 0 || discharge_w > ceiling) discharge_w = ceiling;
                 snprintf(d.why, sizeof d.why, "scheduled charge %d: holding %u %%", w + 1, sc.soc);
             }
             d.schedule = (int8_t)w;
@@ -623,6 +636,15 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w, float c
         d.setpoint_w = max_of(d.setpoint_w, floor_w);
     }
 
+    // A cloud or a missing charger must shrink the allowance immediately,
+    // even when the previous setpoint is outside one normal ramp step.
+    if (d.solar_hold_w >= 0) {
+        const int ceiling = d.solar_hold_w - out;
+        if (ceiling < lower_bound) flags |= FLAG_NO_FEED_IN;
+        upper_bound = clamp(ceiling, lower_bound, upper_bound);
+        if (d.setpoint_w > upper_bound) d.setpoint_w = upper_bound;
+        if (d.target_w > upper_bound) d.target_w = upper_bound;
+    }
     // Battery protection is the final authority, including in external control.
     // It also constrains the ramp: tightening a limit must not leave an old,
     // stronger charge request active while the ordinary ramp catches up.
@@ -656,6 +678,17 @@ Decision Policy::decide(const Settings &s, const Inputs &in, int last_w, float c
     }
 #endif
     d.flags = flags;
+#ifdef BRAIN_ZERO_BLE
+    // Pure readout after all control decisions. Neither value participates in
+    // setpoints, battery limits or the state machine. No inferred curtailed PV.
+    if (in.solar_w >= 0 && power_known) {
+        const int demand_w = max_of(0, out);
+        d.shadow_surplus_w = max_of(0, in.solar_w - demand_w);
+        if (s.enabled && d.schedule >= 0 && d.charging && !(flags & FLAG_NO_CHARGE) &&
+            !d.charge_inhibited && in.soc_valid && in.soc_settled && in.soc > d.active_soc_limit)
+            d.shadow_charge_w = max_of(0, -d.target_w - demand_w - in.solar_w);
+    }
+#endif
     return d;
 }
 

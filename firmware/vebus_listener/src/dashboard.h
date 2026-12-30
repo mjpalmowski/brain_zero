@@ -67,6 +67,8 @@ footer{max-width:1100px;margin:auto;padding:0 16px 20px;color:var(--muted);font-
 <div class="card"><div class="k">Grid (AC-in)</div><div class="v" id="acin">–</div><div class="s" id="acin-s"></div></div>
 <div class="card"><div class="k">AC-out (loads − AC-coupled solar)</div><div class="v" id="acout">–</div><div class="s" id="acout-s"></div></div>
 <div class="card"><div class="k">Inverter / charger</div><div class="v" id="inv">–</div><div class="s" id="inv-s"></div></div>
+<div class="card" id="solar-tile" hidden><div class="k"><a href="/settings/solar">SmartSolar · DC</a></div>
+<div class="v" id="solar-power">–</div><div class="s" id="solar-yield"></div><div class="s" id="solar-status"></div></div>
 </div>
 <section aria-labelledby="battery-heading"><h2 id="battery-heading">Battery</h2><div class="grid" id="battery-gauges"></div></section>
 <h2>ESS control</h2>
@@ -290,6 +292,15 @@ $("warning-history").addEventListener("toggle",()=>{
 });
 function render(s){
 renderWarnings(s);
+const pv=s.solar;
+$("solar-tile").hidden=!pv;
+if(pv){
+    put("solar-power",watts(pv.power),false);
+    $("solar-yield").textContent=pv.yield_wh==null?"":decimal(pv.yield_wh/1000,2)+" kWh · "+tr("Today");
+    const status=$("solar-status");
+    status.className="s"+(pv.faults||pv.online<pv.count?" warn":"");
+    status.textContent=pv.count?pv.online+"/"+pv.count+" MPPT"+(pv.faults?" · ⚠ "+pv.faults:""):tr("Add charger");
+}
 const connected=recent(s.multi_age_s),candidate=s.multiplus_ii||s.electrical_model;
 const model=connected&&typeof candidate?.name==="string"&&recent(candidate.age_s,Infinity)?candidate:null;
 renderInverterName(model);
@@ -348,6 +359,7 @@ function unavailable(){
     for(const {card,note} of gauges){card.classList.add("stale");note.textContent="Controller unavailable"}
 }
 function lockOverview(){
+    $("solar-tile").hidden=true;
     $("overview-ess-setup").hidden=true;
     $("ess-run").disabled=$("ess-stop").disabled=true;
     $("overview-status").textContent="connecting…";

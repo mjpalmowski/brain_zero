@@ -207,6 +207,8 @@ struct Inputs {
     int64_t now = 0, voltage_at = -1;  // monotonic microseconds; bat_v is measured when voltage_at is recent
 #ifdef BRAIN_ZERO_BLE
     int charge_guard_w = -1;       // transient limit in every mode; -1 disables, 0 immediately prohibits charging
+    int solar_w = -1;              // qualified MPPT output, negative when data is incomplete
+    bool solar_schedule = false;   // applies only while holding a scheduled SOC target
 #endif
 };
 
@@ -224,6 +226,9 @@ struct Decision {
     // Voltage protection prohibits charging from the grid (AC-out surplus may still charge), or the
     // transient battery guard prohibits all charging.
     bool charge_inhibited = false;
+    int solar_hold_w = -1;         // scheduled converter ceiling. -1 outside a solar hold
+    int shadow_charge_w = -1;      // estimates only, never fed to the requester
+    int shadow_surplus_w = -1;
 #else
     bool charge_inhibited = false;  // voltage protection allows MultiPlus charging only in a scheduled window
 #endif

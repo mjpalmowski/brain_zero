@@ -131,8 +131,11 @@ bool busy() { return false; }
 void poll(const char *(*)()) {}
 }
 #ifdef BRAIN_ZERO_BLE
+#include "smartsolar.h"
 #include "smartsolar_ble.h"
 namespace smartsolar {
+Summary summary() { return {}; }
+bool set_scheduled(Preferences &,bool) { return true; }
 void begin(Preferences &) {}
 unsigned enabled_mask() { return 0; }
 size_t state_json(char *out,size_t cap,bool) { return snprintf(out,cap,"{}"); }
@@ -508,6 +511,10 @@ void configured(std::string cookie) {
     check(request(HTTP_POST, "/api/device/solar", {{"slot","1"},{"action","remove"}}, bearer).code == 401,
           "a machine token cannot change solar bindings");
     check(get("/api/device/solar",cookie).code==200, "owner can view solar status");
+    check(request(HTTP_POST,"/api/device/solar",{{"action","schedule"},{"enabled","1"}},bearer).code==401,
+          "machine token cannot enable solar assistance");
+    check(post("/api/device/solar",{{"action","schedule"},{"enabled","1"}},cookie).code==400,
+          "no solar assistance without a charger");
 #endif
     check(post("/api/system", {{"reboot","PRESS"}}, cookie).code == 202 && requested_restart == restart_trigger::Cause::CONSOLE,
           "signed-in restart records the web session");

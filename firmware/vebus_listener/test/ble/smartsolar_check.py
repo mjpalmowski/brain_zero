@@ -19,7 +19,9 @@ def vectors():
     # Then three independent synthetic controllers, N/A and invalid payloads.
     for i, (owner, voltage, watts, load) in enumerate([
         (0, 1388, 19, 0), (1, 5261, 800, 511), (2, 5210, 380, 9), (3, 5190, 0, 511),
-        (2, 5210, 65535, 511), (2, 21835, 190, 511)
+        (2, 5210, 65535, 511), (2, 21835, 190, 511),
+        # Same readings after a gap, but with advancing packet counters.
+        (0, 1388, 19, 0), (1, 5261, 800, 511), (2, 5210, 380, 9), (3, 5190, 0, 511)
     ]):
         key = bytes.fromhex("adeccb947395801a4dd45a2eaa44bf17") if not owner else bytes([owner] * 16)
         counter = struct.pack("<H", 1890+i) + bytes(14)
@@ -106,6 +108,11 @@ static const Vector vectors[]={TEST_DATA};
     subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra", "-DBRAIN_ZERO_BLE", "-DBRAIN_ZERO_INSTALLER",
                     "-I", str(work), "-Isrc", "test/ble/smartsolar_test.cpp", "src/smartsolar.cpp",
                     "src/smartsolar_ble.cpp", "src/smartsolar_mqtt.cpp", *flags, *libs, "-o", str(exe)], check=True, env=env)
+    schedule = work / "solar_schedule.exe"
+    subprocess.run([compiler, "-std=c++14", "-DBRAIN_ZERO_BLE", "-Isrc",
+                    "test/ble/solar_schedule_test.cpp", "src/ess_policy.cpp", "src/smartsolar.cpp",
+                    "-o", str(schedule)], check=True, env=env)
+    subprocess.run([str(schedule)], check=True, env=env)
     return subprocess.check_output([str(exe)], env=env, text=True)
 
 

@@ -3,6 +3,9 @@
 #include <stdint.h>
 class Preferences;
 namespace smartsolar {
+struct Summary;
+Summary summary();
+bool set_scheduled(Preferences &store,bool on);
 // All functions run on the Arduino loop, never on VE.Bus or the GAP task.
 void begin(Preferences &store);
 const char *configure(Preferences &store, unsigned slot, bool remove,

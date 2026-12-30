@@ -5,9 +5,9 @@ It uses the controller's existing validation and VE.Bus command handling.
 The integration is independent of Home Assistant's built-in Victron GX integration
 and carries its own approved brain_zero artwork.
 
-## SmartSolar preview
+## SmartSolar monitoring
 
-With SmartSolar firmware, enable MQTT discovery in the Remote Console and add up to four chargers under **System → SmartSolar**. The board publishes each charger's measurements and combined PV power and daily yield through Home Assistant's MQTT integration. See [setup and availability](../../../docs/smartsolar-ble.md).
+Enable MQTT discovery in the Remote Console and add up to four chargers under **System → SmartSolar**. The board publishes eight sensors per charger and combined PV power and daily yield through Home Assistant's MQTT integration. Solar monitoring works independently of scheduled charging. See [setup and availability](../../../docs/smartsolar-ble.md).
 
 ## Installation
 

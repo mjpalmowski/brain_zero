@@ -2,9 +2,9 @@
 
 This is the ESP32-S3 firmware for the brain_zero Rev C VE.Bus board. See the [project compatibility table](../../README.md#multiplus-ii-compatibility) for tested inverter models and firmware.
 
-## SmartSolar preview
+## SmartSolar monitoring and scheduled holds
 
-The [SmartSolar setup guide](../../docs/smartsolar-ble.md) covers up to four read-only BLE chargers and Home Assistant MQTT discovery. This preview needs a physical radio test before release.
+The [SmartSolar setup guide](../../docs/smartsolar-ble.md) covers up to four read-only BLE chargers, the dashboard tile and Home Assistant MQTT discovery. Owners can opt in to using DC solar for loads after a scheduled charge reaches its target. Solar priority and surplus estimates run in shadow mode only.
 
 ## Build
 

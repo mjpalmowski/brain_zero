@@ -66,12 +66,21 @@ int main() {
         assert(!configure(store,i,false,address,vectors[i].keyHex));
     }
     assert(enabled_mask()==15);
+    Preferences previous=store;
+    previous.len=offsetof(Config,scheduled);
+    begin(previous);
+    assert(enabled_mask()==15 && !summary().scheduled);
+    store.fail=true;
+    assert(!set_scheduled(store,true) && !summary().scheduled);
+    store.fail=false;
+    assert(!summary().scheduled && set_scheduled(store,true) && summary().scheduled);
     assert(configure(store,1,false,"aa:bb:cc:dd:ee:01",vectors[0].keyHex));
     Preferences saved=store;
     assert(!configure(store,1,true,nullptr,nullptr));
     assert(enabled_mask()==13);
+    assert(!summary().scheduled);
     begin(saved); // reload persisted slots
-    assert(enabled_mask()==15);
+    assert(enabled_mask()==15 && summary().scheduled);
     connecting=true; poll(false); assert(!active);
     connecting=false; test_us+=200000; poll(false); assert(active);
     emit("waiting");
@@ -88,9 +97,10 @@ int main() {
     send(2,2);
     test_us+=200000; poll(false);
     test_us+=STALE_US;
-    for (unsigned i=0;i<3;++i) send(i,i);
+    for (unsigned i=0;i<3;++i) send(i,6+i);
+    send(3,3); // A repeat of the old broadcast must not extend availability.
     test_us+=200000; poll(false); emit("stale");
-    send(3,3);
+    send(3,9);
     test_us+=200000; poll(false); emit("restored");
     poll(true); assert(!active);
     test_us+=2000000; poll(false); assert(active);
@@ -103,6 +113,7 @@ int main() {
     test_us+=200000; poll(false); emit("replaced");
     for (unsigned i=0;i<4;++i) assert(!configure(store,i,true,nullptr,nullptr));
     test_us+=200000; poll(false); assert(!active);
+    assert(!set_scheduled(store,true));
     emit("empty");
     ha::Settings cfg;
     ha::Ids ids;

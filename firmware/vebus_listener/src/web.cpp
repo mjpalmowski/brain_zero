@@ -81,6 +81,7 @@ bool listener_firmware_bluetooth_allocated();
 #ifdef BRAIN_ZERO_BLE
 #include "battery_page.h"
 #include "smartsolar_page.h"
+#include "smartsolar.h"
 #include "smartsolar_ble.h"
 #include "battery_mqtt.h"
 #endif
@@ -434,6 +435,23 @@ struct Out {
 };
 
 const char *tf(bool b) { return b ? "true" : "false"; }
+#ifdef BRAIN_ZERO_BLE
+void solar_overview(Out &o, const ess::Decision &decision) {
+    const auto solar=smartsolar::summary();
+    o.add(",\"solar\":{\"count\":%u,\"online\":%u,\"faults\":%u,\"scheduled\":%s",
+          solar.count,solar.online,solar.faults,tf(solar.scheduled));
+    auto value=[&](const char *key,int watts){
+        o.add(",\"%s\":",key);
+        if (watts<0) o.add("null"); else o.add("%d",watts);
+    };
+    value("power",solar.watts);
+    value("yield_wh",solar.yield_ckwh<0?-1:solar.yield_ckwh*10);
+    value("hold_limit_w",solar.scheduled?decision.solar_hold_w:-1);
+    value("shadow_charge_w",solar.dc_w>=0?decision.shadow_charge_w:-1);
+    value("shadow_surplus_w",solar.dc_w>=0?decision.shadow_surplus_w:-1);
+    o.add("}");
+}
+#endif
 
 // What the ESS settings make this ESP32 do now.
 void status_json(const EssView &v, Out &o) {
@@ -1614,6 +1632,9 @@ void send_state(ControlExchange &io, bool diagnostic) {
         e.add("null");
     }
     if (overview) {
+#ifdef BRAIN_ZERO_BLE
+        solar_overview(e,view.decision);
+#endif
         e.add(",\"ctl\":{\"state\":"); e.str(view.ctl);
         e.add(",\"ess_layout\":"); e.str(view.inverter.ess_layout);
         e.add("},\"ess\":{\"run\":%s,\"schedule\":%d,\"setpoint_w\":%d,\"mode_name\":",
@@ -2822,9 +2843,15 @@ void begin() {
     });
     // /api/device requires a local console session, including for reads.
     private_route("/api/device/solar", HTTP_GET, [] {
-        if (!smartsolar::state_json(json_fragment,sizeof json_fragment,true)) {
+        const size_t n=smartsolar::state_json(json_fragment,sizeof json_fragment,true);
+        if (!n || n>=sizeof json_fragment || json_fragment[n-1]!='}') {
             console_error(503,"Charger readings unavailable."); return;
         }
+        Out tail(json_fragment+n-1,sizeof json_fragment-n+1);
+        if (smartsolar::enabled_mask()) listener_ess(view);
+        solar_overview(tail,view.decision);
+        tail.add("}");
+        if (tail.cut) { console_error(503,"Charger readings unavailable."); return; }
         server.sendHeader("Cache-Control","no-store");
         server.send(200,"application/json",json_fragment);
     });
@@ -2834,6 +2861,21 @@ void begin() {
             console_error(409,"Wait for the update or restart to finish."); return;
         }
         const String slot=server.arg("slot"),action=server.arg("action");
+        if (action=="schedule") {
+            const String value=server.arg("enabled");
+            if (!on_home_interface() || setup_ap || network_trial.pending()) {
+                console_error(409,"Use the saved Wi-Fi network after setup."); return;
+            }
+            if (server.args()!=2 || (value!="0" && value!="1") ||
+                (value=="1" && !smartsolar::enabled_mask())) {
+                console_error(400,"Choose a charger before enabling solar assistance."); return;
+            }
+            if (!smartsolar::set_scheduled(ui_prefs,value=="1")) {
+                console_error(503,"Could not save the solar preference."); return;
+            }
+            security_log::soon(security_log::Event::SETTINGS_CHANGED);
+            console_ok(); return;
+        }
         const bool remove=action=="remove";
         if (slot.length()!=1 || slot[0]<'1' || slot[0]>'4' ||
             (!remove && (action!="save" || server.arg("address").length()!=17 ||

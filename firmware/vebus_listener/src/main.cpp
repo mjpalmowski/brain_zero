@@ -65,6 +65,7 @@ bool listener_restart(restart_trigger::Cause cause,char *why,size_t cap);
 #include "external_battery.h"
 #ifdef BRAIN_ZERO_BLE
 #include "battery_settings.h"
+#include "smartsolar.h"
 #include "smartsolar_ble.h"
 #endif
 #include "firmware_ota.h"
@@ -481,13 +482,18 @@ external_battery::View policy_battery_view(int64_t now) {
 }
 
 // Unwind the snapshot frame before web/MQTT handlers use the Arduino task stack.
+smartsolar::Summary solar_sample; // written on loop(), read on VE.Bus under state_lock
 __attribute__((noinline)) void sample_bms_cache() {
     const int64_t now=esp_timer_get_time();
     battery_ble::View view;battery_ble::view(view,now);
     if(battery_settings.ble.jk_capacity_ah>0) {view.jk.capacity_ah=battery_settings.ble.jk_capacity_ah;view.jk.valid|=battery_bms::CAPACITY;}
     const auto bank=battery_bms::aggregate(view.jk,view.pace,battery_settings.ble.pace_capacity_ah);
     const auto input=battery_control::inputs(view.jk,view.pace,bank,now);
-    xSemaphoreTake(state_lock,portMAX_DELAY);bms_inputs=input;xSemaphoreGive(state_lock);
+    const auto solar=smartsolar::summary();
+    xSemaphoreTake(state_lock,portMAX_DELAY);
+    bms_inputs=input;
+    solar_sample=solar;
+    xSemaphoreGive(state_lock);
 }
 
 #endif
@@ -601,6 +607,11 @@ bool run_policy(int64_t now, char *line, size_t cap) {
 #ifdef BRAIN_ZERO_BLE
     bms_guard_view=bms_guard.update(battery_settings.control,bms_inputs,now);
     in.charge_guard_w=bms_guard_view.limited?bms_guard_view.charge_cap_w:-1;
+    in.solar_schedule=solar_sample.scheduled;
+    if (ac_input.grid==1 && !ac_input.requested && !pv_disable.requested && firmware_ready &&
+        ess_candidate && !requester.settings_busy() && !requester.on() &&
+        solar_sample.oldest_us>=control_epoch && !transient_charge.active(now))
+        in.solar_w=solar_sample.available(now,in.bat_v);
 #endif
     // Reapply ceilings to persisted settings and temporary requests after a
     // hardware swap. Never rewrite the owner's saved values on detection.

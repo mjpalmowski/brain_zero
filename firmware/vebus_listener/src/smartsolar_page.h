@@ -22,7 +22,16 @@ button{margin:4px 5px 4px 0}small{opacity:.85}output{display:block;margin-top:8p
 <details><summary>How to connect a charger</summary>
 <p>In VictronConnect, open the charger and go to Settings → Product info. Enable Instant Readout via Bluetooth. Under Instant Readout Details, tap Show. Enter the Bluetooth address and encryption key below on a trusted local network. The console uses local HTTP.</p>
 <p>Close the connection in VictronConnect so broadcasts can resume. Enable <a href="/settings/mqtt">MQTT and Home Assistant discovery</a> to see the readings in Home Assistant. Totals require fresh readings from every configured charger.</p></details>
-<p><small>Read-only · Data expires after 30 seconds · Refreshes every 5 seconds</small></p>
+<article><h2>Scheduled charging</h2>
+<p>After reaching the scheduled battery target, use DC solar to cover loads while the window stays open. Grid-only holds and battery limits take precedence.</p>
+<p>Only enable this when every listed charger feeds the same battery as the MultiPlus. A missing reading restores the normal hold. Adding, replacing or removing a charger switches this off.</p>
+<button id="schedule" disabled>Checking…</button><output id="schedule-state" role="status"></output>
+<details><summary>Solar priority and surplus · shadow only</summary>
+<p>Estimates only. These values never control charging or switch loads.</p>
+<dl><dt>Suggested grid charging during a scheduled charge</dt><dd id="shadow-charge">—</dd>
+<dt>DC solar left after measured AC demand</dt><dd id="shadow-surplus">—</dd></dl>
+<small>Before battery charging and other DC loads. This is not available export or a measurement of curtailed production.</small></details></article>
+<p><small>Monitoring expires after 30 seconds. Scheduled assistance requires fresh data within 5 seconds. Refreshes every 5 seconds.</small></p>
 <div id="slots"></div>
 <template id="card"><article><h2></h2><p class="status"></p><strong></strong><dl></dl>
 <details><summary>Add charger</summary><form autocomplete="off">
@@ -37,6 +46,19 @@ const fields=[['Yield today','yield_today','kWh'],['Battery voltage','voltage','
 const statuses={waiting:'Waiting for a broadcast',online:'Online',stale:'No recent data',invalid:'Invalid data · check key',key_mismatch:'Check the Instant Readout key'};
 const cards=[];
 let revision=0,writing=false;
+const schedule=byId('schedule');
+schedule.onclick=async()=>{
+ if(writing||schedule.disabled)return;
+ const on=schedule.dataset.next==='1';
+ if(on&&!await window.bzConfirm('Use all listed chargers for this battery during scheduled holds?'))return;
+ writing=true;revision++;schedule.disabled=true;
+ try{
+   const r=await fetch(endpoint,{method:'POST',body:new URLSearchParams({action:'schedule',enabled:on?'1':'0'}),signal:AbortSignal.timeout(10000)});
+   const result=await r.json();
+   if(!r.ok||!result.ok)throw Error(result.error||'Could not save.');
+ }catch(e){window.alert(e.message)}
+ finally{writing=false;refresh()}
+};
 for(let i=1;i<=4;i++){
  const card=byId('card').content.firstElementChild.cloneNode(true);
  byId('slots').append(card);cards.push(card);
@@ -50,7 +72,7 @@ for(let i=1;i<=4;i++){
  async function save(clear){
    if(writing)return;
    const out=card.querySelector('output');
-   if((clear||!remove.hidden)&&!window.bzConfirm((clear?'Remove':'Replace')+' MPPT '+i+'?'))return;
+   if((clear||!remove.hidden)&&!await window.bzConfirm((clear?'Remove':'Replace')+' MPPT '+i+'?'))return;
    writing=true;revision++;out.textContent='Saving…';
    const body=new URLSearchParams({slot:i,action:clear?'remove':'save'});
    if(!clear){body.set('address',form.elements.address.value);body.set('key',form.elements.key.value)}
@@ -78,6 +100,15 @@ async function refresh(){
  if(rev!==revision)return;
  byId('power').textContent=number(data?.power,'W');
  byId('yield').textContent=number(data?.yield_today,'kWh');
+ const pv=data?.solar;
+ schedule.disabled=!pv?.count;
+ schedule.textContent=pv?.scheduled?'Disable solar assistance':'Enable solar assistance';
+ schedule.dataset.next=pv?.scheduled?'0':'1';
+ byId('schedule-state').textContent=!pv?'Unavailable':!pv.scheduled?'Monitoring only':
+   pv.hold_limit_w==null?'Enabled · No active target hold':pv.hold_limit_w<=1?'Normal hold · No usable solar':
+   'Solar hold · Up to '+pv.hold_limit_w+' W for loads';
+ byId('shadow-charge').textContent=number(pv?.shadow_charge_w,'W');
+ byId('shadow-surplus').textContent=number(pv?.shadow_surplus_w,'W');
  let count=0,live=0;
  cards.forEach((c,n)=>{
    const r=data?.['mppt'+(n+1)], active=!!r?.configured;

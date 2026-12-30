@@ -51,7 +51,7 @@ unsigned Config::mask() const {
     return bits;
 }
 bool Config::valid() const {
-    if (version!=1) return false;
+    if (version!=1 || scheduled>1 || (scheduled && !mask())) return false;
     for (unsigned i=0;i<SLOTS;++i) {
         const auto &b=slot[i];
         if (!b.enabled()) {
@@ -130,6 +130,7 @@ Reading decode(const Binding &binding, const Packet &packet, Decrypt decrypt) {
         (a!=32767 && (a < -1200 || a>1200)) ||
         (watts!=65535 && watts>10000)) return r;
     r.state=data[0]; r.error=data[1];
+    r.counter=le(b+5);
     r.voltage_cv=v; r.current_da=a; r.yield_ckwh=le(data+6);
     r.watts=watts; r.load_da=le(data+10)&0x1ff;
     r.result=Result::GOOD;
@@ -139,12 +140,59 @@ bool Reading::fresh(int64_t now) const {
     return result==Result::GOOD && now>=received_us && now-received_us<STALE_US;
 }
 
+static int delivered(const Reading &r) {
+    // A local load on the MPPT can consume some of the panel output. Bound the
+    // battery contribution by both measured charge current and PV power.
+    if (r.result!=Result::GOOD || r.error!=0 || r.watts==65535 ||
+        r.voltage_cv<=0 || r.voltage_cv>8000 || r.current_da==32767) return -1;
+    if (r.state==0 && r.watts==0 && r.current_da<=0) return 0;
+    if (r.state!=3 && r.state!=4 && r.state!=5 && r.state!=6 && r.state!=252) return -1;
+    const int output=r.voltage_cv*int(r.current_da)/1000;
+    return output<0 ? 0 : output<r.watts ? output : r.watts;
+}
+
+void Monitor::accept(unsigned i, const Reading &sample) {
+    Reading &prev=slot[i];
+    Reading next=sample;
+    if (prev.result==Result::GOOD && next.result==Result::GOOD) {
+        const uint16_t delta=uint16_t(next.counter-prev.counter);
+        if (!delta) return; // repeated advertisements cannot keep old power alive
+        next.advancing=delta<32768 && next.received_us>prev.received_us &&
+            next.received_us-prev.received_us<CONTROL_US && delivered(prev)>=0;
+    }
+    prev=next;
+}
+
+Summary Monitor::summary(unsigned mask,int64_t now,bool scanning) const {
+    Summary s;
+    s.oldest_us=now;
+    int pv=0, energy=0, dc=0;
+    bool power_ok=mask!=0, energy_ok=mask!=0, safe=mask && scanning;
+    for (unsigned i=0;i<SLOTS;++i) if (mask & (1u<<i)) {
+        ++s.count;
+        const auto &r=slot[i];
+        if (!r.fresh(now)) { power_ok=energy_ok=safe=false; continue; }
+        ++s.online;
+        if (r.error && r.error!=255) ++s.faults;
+        if (r.watts==65535) power_ok=false; else pv+=r.watts;
+        if (r.yield_ckwh==65535) energy_ok=false; else energy+=r.yield_ckwh;
+        const int w=delivered(r);
+        if (!r.advancing || w<0 || now-r.received_us>=CONTROL_US) safe=false;
+        else dc+=w;
+        if (r.received_us<s.oldest_us) s.oldest_us=r.received_us;
+        if (r.voltage_cv<s.low_cv) s.low_cv=r.voltage_cv;
+        if (r.voltage_cv>s.high_cv) s.high_cv=r.voltage_cv;
+    }
+    if (power_ok) s.watts=pv;
+    if (energy_ok) s.yield_ckwh=energy;
+    if (safe) s.dc_w=dc;
+    return s;
+}
+
 size_t Monitor::json(unsigned mask, int64_t now, bool scanning, char *out, size_t cap) const {
     if (!out || !cap) return 0;
     Json j{out,cap};
     j.add("{\"scanning\":%s",scanning?"true":"false");
-    bool all_power=mask!=0, all_yield=mask!=0;
-    int power=0, yield=0;
     for (unsigned i=0;i<SLOTS;++i) {
         j.add(",\"mppt%u\":{",i+1);
         if (!(mask & (1u<<i))) { j.add("\"configured\":false,\"online\":false}"); continue; }
@@ -163,11 +211,10 @@ size_t Monitor::json(unsigned mask, int64_t now, bool scanning, char *out, size_
         j.number("error",ok && r.error!=255,r.error);
         if (ok && stage(r.state)) j.add(",\"stage\":\"%s\"}",stage(r.state));
         else j.add(",\"stage\":null}");
-        if (ok && r.watts!=65535) power+=r.watts; else all_power=false;
-        if (ok && r.yield_ckwh!=65535) yield+=r.yield_ckwh; else all_yield=false;
     }
-    j.number("power",all_power,power);
-    j.number("yield_today",all_yield,yield,100);
+    const auto s=summary(mask,now,scanning);
+    j.number("power",s.watts>=0,s.watts);
+    j.number("yield_today",s.yield_ckwh>=0,s.yield_ckwh,100);
     j.add("}");
     if (!j.remaining) { *out=0; return 0; }
     return size_t(j.p-out);
