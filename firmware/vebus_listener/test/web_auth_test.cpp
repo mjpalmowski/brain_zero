@@ -9,6 +9,7 @@
 
 #include "device_settings.h"
 #include "web.h"
+#include "console_auth.h"
 #include "mqtt_link.h"
 #include "factory_data.h"
 #include "firmware_ota.h"
@@ -18,6 +19,7 @@
 
 #include <setjmp.h>
 
+time_t auth_utc = 1800000000;
 namespace host {
 uint32_t now_ms = 100000;
 bool wifi_up = true;
@@ -162,6 +164,12 @@ struct Result {
     bool upload_ran = false;  // ... from the upload handler
     std::string body;
     std::map<std::string, std::string> headers;
+    std::vector<std::string> cookies;
+    std::string remembered() const {
+        for (const auto &line : cookies)
+            if (line.find("bz_remember=") == 0) return line.substr(0, line.find(';'));
+        return "";
+    }
     std::string location() const { const auto i = headers.find("Location"); return i == headers.end() ? "" : i->second; }
     std::string cookie() const {
         const auto i = headers.find("Set-Cookie");
@@ -212,6 +220,7 @@ Result request(HTTPMethod method, const std::string &path, const Fields &args = 
     r.code = s.reply.code;
     r.body = s.reply.body;
     r.headers = s.reply.headers;
+    r.cookies = s.reply.cookies;
     return r;
 }
 
@@ -248,7 +257,7 @@ bool refused(const Result &r) { return !r.ran && !r.upload_ran && (r.code == 401
 bool is_public(const std::string &path) {
     static const char *const PATHS[] = {
         "/brand/brain-zero.svg", "/brand/brain-zero-dark.svg", "/brand/brain-zero-icon.svg", "/brand/brand.css",
-        "/ui/settings.css", "/ui/language.js", "/ui/translate.js", "/login", "/logout", "/setup", "/api/onboarding"};
+        "/ui/settings.css", "/ui/language.js", "/ui/translate.js", "/login", "/logout", "/login/logout", "/setup", "/api/onboarding"};
     for (const char *p : PATHS)
         if (path == p) return true;
     return false;
@@ -633,6 +642,87 @@ void existing_password() {
     host::nvs["brain-ui/console"].assign(record, record + sizeof record);
 }
 
+void remembered_browser() {
+    const time_t start = auth_utc;
+    const Fields remember{{"password", PASSWORD}, {"remember", "1"}};
+    Preferences flash;
+    flash.begin("brain-ui", false);
+    auto reboot = [&] { host::now_ms = 1200; console_auth::begin(flash); };
+    auto open = [](const std::string &cookie, const std::string &next = "/configure") {
+        return request(HTTP_GET, "/login", {{"next", next}}, {{"Cookie", cookie}});
+    };
+    auto form = get("/login");
+    check(contains(form.body, "name=\"remember\"") && !contains(form.body, "value=\"1\" checked"), "remember is opt-in");
+    auto normal = post("/login", {{"password", PASSWORD}});
+    check(normal.cookies.size() == 1 && normal.remembered().empty(), "normal logins only issue the session");
+    auto a = post("/login", remember);
+    const std::string key = a.remembered();
+    check(a.code == 200 && a.cookies.size() == 2 && key.size() == 76 &&
+          contains(a.cookies.front(), "Path=/login; HttpOnly; SameSite=Strict; Max-Age=2592000"), "one month scoped cookie");
+    check(contains(a.headers["Set-Cookie"], "Max-Age=43200"), "short session bound unchanged");
+    const auto &bytes = host::nvs["brain-ui/browsers-v1"];
+    check(!bytes.empty() && std::string(bytes.begin(), bytes.end()).find(key.substr(12)) == std::string::npos,
+          "no plaintext credential in flash");
+    check(refused(get("/settings", key)), "long cookie alone cannot access private endpoints");
+    const auto state = bytes;
+    reboot();
+    check(refused(get("/settings", normal.cookie())) && refused(get("/settings", a.cookie())), "RAM sessions lost");
+    auth_utc = 0;
+    check(open(key).code == 200 && post("/login", remember).code == 503, "no clock, no remembered login");
+    check(post("/login", {{"password", PASSWORD}}).code == 200, "ordinary password login without sync");
+    auth_utc = start - 1;
+    check(open(key).code == 200, "clock before issue");
+    auth_utc = start + 1;
+    check(open(key + "0").code == 200 && open("bad_" + key).code == 200, "reject malformed cookies");
+    check(request(HTTP_GET, "/login", {}, {{"Cookie", key}, {"Sec-Fetch-Site", "cross-site"}}).cookie().empty(),
+          "cross-site cannot resume");
+    { From away(OUTSIDE); check(open(key).cookie().empty(), "outside cannot resume"); }
+    auto resumed = open("other=x; " + key + "; tail=1");
+    check(resumed.location() == "/configure" && resumed.cookie() != a.cookie() && !resumed.cookie().empty() &&
+          get("/settings", resumed.cookie()).code == 200, "reboot resumes a fresh short session into editor");
+    check(resumed.cookies.size() == 1 && state == bytes, "no NVS churn or sliding expiry");
+    check(open(key, "//other").location() == "/" && open(key, "/bad\r\nLocation: x").location() == "/",
+          "no external redirect or header injection");
+    check(post("/api/device/password", {{"password", SECOND}}, resumed.cookie()).code == 403,
+          "remembered session still requires the password for admin changes");
+    host::now_ms += 200000;
+    auto b = post("/login", remember);
+    check(!b.remembered().empty() && b.remembered() != key, "second browser separate");
+    auto logout = post("/login/logout", {}, key + "; " + resumed.cookie());
+    check(logout.code == 200 && logout.cookies.size() == 2 && contains(logout.cookies[0], "Max-Age=0") &&
+          contains(logout.cookies[1], "Max-Age=0"), "sign out clears both cookies");
+    check(refused(get("/settings", resumed.cookie())), "sign out invalidates sessions");
+    reboot();
+    check(open(key).code == 200 && open(b.remembered()).code == 303, "revocation persists, other phone unaffected");
+    auth_utc = start + 30 * 86400;
+    auto last = open(b.remembered());
+    check(!last.cookie().empty(), "last second within original 30 days");
+    ++auth_utc;
+    check(open(b.remembered()).code == 200 && refused(get("/settings", last.cookie())), "absolute expiry enforced");
+    host::nvs_fails = true;
+    auto fail = post("/login", remember);
+    check(fail.code == 503 && fail.cookies.empty(), "no cookies on failed persistence");
+    host::nvs_fails = false;
+    auto c = post("/login", remember);
+    post("/logout", {}, c.cookie());
+    reboot();
+    check(open(c.remembered()).code == 200, "legacy sign out also revokes linked device");
+    std::vector<Result> devices;
+    for (int i = 0; i < 5; ++i) { ++auth_utc; devices.push_back(post("/login", remember)); }
+    reboot();
+    check(open(devices.front().remembered()).code == 200 && open(devices[1].remembered()).code == 303,
+          "fifth device replaces oldest");
+    const auto stale = bytes;
+    check(console_auth::set_password(SECOND), "change password");
+    host::nvs["brain-ui/browsers-v1"] = stale;
+    reboot();
+    check(open(devices.back().remembered()).code == 200, "old NVS tokens rejected after password change");
+    auto d = post("/login", {{"password", SECOND}, {"remember", "1"}});
+    check(!d.remembered().empty() && console_auth::reset(), "reset password");
+    reboot();
+    check(open(d.remembered()).location() == "/setup", "reset goes to setup");
+}
+
 const char SETUP_SSID[] = "bz-setup-0001";
 
 void program_unit() {  // what provision_unit.py writes at 0x671000
@@ -836,7 +926,7 @@ int main(int argc, char **argv) {
     if (mode.compare(0, 7, "product") == 0 || qr) program_unit();
     if (mode == "product-configured") existing_password();
     if (mode == "planted-token") planted_token_seed();
-    if (mode == "existing-password") existing_password();
+    if (mode == "existing-password" || mode == "remember") existing_password();
     host::radio_fails = mode == "radio-fails";
     if (mode.compare(0, 6, "fault:") == 0) host::radio_fault = mode.substr(6);
     if (mode.compare(0,9,"ap-fault:") == 0) host::radio_fault = mode.substr(9);
@@ -855,7 +945,8 @@ int main(int argc, char **argv) {
     web::begin();
     mqtt_link::begin(ha::Settings());
 
-    if (mode == "discovery") { test_discovery();
+    if (mode == "remember") { remembered_browser();
+    } else if (mode == "discovery") { test_discovery();
     } else if (mode == "qr-setup") { qr_setup();
     } else if (mode.compare(0,9,"ap-fault:") == 0) {
         check(!host::radio_started && !host::ap_active, "AP does not start when key, width or initial country limits fail");

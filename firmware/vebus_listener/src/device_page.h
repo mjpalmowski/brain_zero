@@ -23,8 +23,9 @@ static const char DEVICE_FORMS_JS[] PROGMEM =
     "const password=f.elements.password,again=f.elements.confirm;" \
     "if(again&&again.value!==password.value){say('Passwords do not match');again.focus();return}" \
     "o.textContent='';b.disabled=true;" \
-    "try{const r=await fetch(f.getAttribute('action')," \
-    "{method:'POST',body:new URLSearchParams({password:password.value})});" \
+    "try{const body=new URLSearchParams({password:password.value});" \
+    "if(f.elements.remember?.checked)body.set('remember','1');" \
+    "const r=await fetch(f.getAttribute('action'),{method:'POST',body});" \
     "if(r.status===409){location.reload();return}" \
     "const j=await r.json();if(!j.ok)throw Error(j.error);" \
     "const next=new URLSearchParams(location.search).get('next')||'';" \
@@ -53,6 +54,7 @@ R"HTML(<main><h1>brain_zero</h1><section><h2>Remote Console</h2>
 <p class="note">This connection is not encrypted. Use it only on a private network whose users you trust.</p>
 <form id="login" method="post" action="/login">
 <label>Password<input type="password" name="password" maxlength="64" autocomplete="current-password" required autofocus></label>
+<label class="remember"><input type="checkbox" name="remember" value="1" autocomplete="off"> <span>Remember this device for 30 days</span></label>
 <button>Sign in</button><output id="login-message" role="alert"></output></form>
 </section></main>)HTML"
 CREDENTIAL_SCRIPT "</body></html>";

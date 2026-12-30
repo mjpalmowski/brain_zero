@@ -39,6 +39,12 @@ With a compatible build, sign in to the brain_zero dashboard on your home Wi-Fi.
 
 Discovery is optional and starts off. It needs a shared subnet with multicast enabled. Use a trusted private LAN. The controller serves HTTP locally. Discovery announces the brain_zero identity to other devices on that network. It does not grant them access to inverter data or settings. Turn it off again from **System**.
 
+On your own phone or computer, tick **Remember this device for 30 days** when signing in. This is optional. Use the same browser and controller address each time. An IP address and a .local name have separate cookies. If you leave the box unticked, the session ends after 12 hours or when the controller restarts.
+
+After a restart, allow the controller clock to synchronise and reopen Remote Console. A remembered browser can then return to the editor without retyping the password. Password sign-in still works offline. **User Admin → Sign out** removes this browser. Changing the console password forgets all browsers. Up to four browsers can be remembered at once. Adding a fifth replaces the oldest.
+
+The browser holds a separate HTTP-only cookie scoped to the login path. The controller saves a hash and the time of issue, and issues ordinary short sessions for console requests. Returning to the console does not extend the 30 days. Anyone using that browser can access the console, so leave the box unticked on shared devices. The same password checks still apply to protected actions.
+
 The shortcut opens a local browser. brain_zero reads the inverter over VE.Bus and enables the settings it recognises for that device. Some controls depend on the battery, grid profile and installed Assistants. Check the serial number and review every change. Only qualified installers should change grid or protection settings. A restart may interrupt AC output. Protected changes require fresh authorisation. The existing controller preflight can refuse writes.
 
 This is independent Farm-Mesh compatibility with VictronConnect. The discovery description supplies a local compatibility ID and GUI version hint. The controller runs brain_zero. The entry provides no VRM registration, native GX child devices or Venus OS services. Use brain_zero’s dashboard for telemetry. The ordinary Bluetooth installer and battery features remain available.

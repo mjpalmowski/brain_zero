@@ -40,7 +40,14 @@ form('password',async f=>{
   await api('/password',{current:f.current.value,password:f.password.value});
   $('password').reset();write('password','Password saved');
 });
-$('logout').onclick=async()=>{if(window.bzEndSession){await window.bzEndSession();return;}await fetch('/logout',{method:'POST',body:new URLSearchParams()});location.replace('/login')};
+$('logout').onclick=async()=>{
+  if(window.bzEndSession){await window.bzEndSession();return;}
+  try{
+    const r=await fetch('/login/logout',{method:'POST',body:new URLSearchParams()});
+    if(!r.ok)throw Error((await r.json()).error);
+    location.replace('/login');
+  }catch(error){write('password',error.message)}
+};
 form('token',async f=>{
   $('token-value').hidden=true;$('token-value').textContent='';
   const j=await api('/token',{current:f.current.value});

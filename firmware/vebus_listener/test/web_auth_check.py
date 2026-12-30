@@ -25,7 +25,7 @@ CJSON_C = os.environ.get("CJSON_C") or str(PACKAGES / "framework-espidf/componen
 SOURCES = ("web.cpp", "console_auth.cpp", "mcp_server.cpp", "mqtt_link.cpp", "ha_mqtt.cpp",
            "victron_telemetry.cpp", "factory_data.cpp", "security_log.cpp",
            "radio_guard.cpp")
-MODES = ("qr-setup", "ap-fault:ap-config-open", "ap-fault:ap-key-ignored", "ap-fault:ap-width-ignored", "ap-fault:ap-country-ignored", "lifecycle", "planted-token", "existing-password", "no-wifi", "radio-fails", "product-new", "product-saved-unclaimed", "product-configured",
+MODES = ("remember", "qr-setup", "ap-fault:ap-config-open", "ap-fault:ap-key-ignored", "ap-fault:ap-width-ignored", "ap-fault:ap-country-ignored", "lifecycle", "planted-token", "existing-password", "no-wifi", "radio-fails", "product-new", "product-saved-unclaimed", "product-configured",
            "discovery", "radio-restart", "fault:width-fails", "fault:width-ignored", "fault:width-reverts", "fault:width-unreadable",
          "fault:power-ignored", "fault:country-fails", "fault:start-fails")
 # SDK header names that the stubs answer.
@@ -95,9 +95,12 @@ def main():
         if installer:
             flags.extend(["-DBRAIN_ZERO_BLE", "-DBRAIN_ZERO_INSTALLER"])
         objects = []
+        clock = build / "auth_clock.h"
+        clock.write_text('#include <time.h>\nextern time_t auth_utc;\n#define time(ptr) (auth_utc)\n')
         for source in [Path(os.environ["RADIO_GUARD_SOURCE"]) if name == "radio_guard.cpp" and os.environ.get("RADIO_GUARD_SOURCE") else SRC / name for name in SOURCES] + [HERE / "web_auth_test.cpp"]:
             objects.append(build / (source.stem + ".o"))
-            must([CXX, *flags, "-c", source, "-o", objects[-1]])
+            clock_flags = ["-include", clock] if source.name == "console_auth.cpp" else []
+            must([CXX, *flags, *clock_flags, "-c", source, "-o", objects[-1]])
         objects.append(build / "cjson.o")
         must([CXX, "-x", "c", "-std=gnu99", "-I", CJSON_INCLUDE, "-c", CJSON_C, "-o", objects[-1]])
 

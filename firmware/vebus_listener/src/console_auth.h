@@ -16,5 +16,9 @@ bool reset();  // physical serial console only: back to setup, with everything l
 bool rotate_token(char (&token)[65]);
 Access access(const String &cookie, const String &authorization, uint32_t now);
 String sign_in(uint32_t now);
-void sign_out(const String &cookie, uint32_t now);
+// Only called after password verification. The second cookie is scoped to /login.
+bool browser_login(const String &cookie, uint32_t now, bool remember, String &session, String &device);
+String resume(const String &cookie, uint32_t now);
+bool sign_out(const String &cookie, uint32_t now);
+constexpr char FORGET[] = "bz_remember=; Path=/login; HttpOnly; SameSite=Strict; Max-Age=0";
 }

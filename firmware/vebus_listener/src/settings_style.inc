@@ -14,4 +14,5 @@ dl{display:grid;grid-template-columns:minmax(105px,auto) 1fr;gap:3px 10px;margin
 .advanced{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}.advanced summary{cursor:pointer;font-weight:600;padding-block:5px}.advanced[open]>summary{margin-bottom:8px}
 [hidden]{display:none!important}output{display:block;margin-top:6px;overflow-wrap:anywhere}#token-value{font:14px monospace;direction:ltr;user-select:all}
 form label.bz-password-toggle{display:inline-flex;align-items:center;gap:.45em;width:max-content;min-height:28px}
+form label.remember{display:flex;align-items:center;gap:.45em;min-height:32px;cursor:pointer}
 )CSS"

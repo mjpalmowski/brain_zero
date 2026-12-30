@@ -994,17 +994,37 @@ void handle_login() {
         security_log::add(security_log::Event::SIGN_IN_FAILED);
         console_error(401, "Incorrect password"); return;
     }
+    String session, device;
+    const bool remember = server.arg("remember") == "1";
+    if (!console_auth::browser_login(server.header("Cookie"), millis(), remember, session, device)) {
+        console_error(503, remember ? "Could not remember this device. Check the clock or untick the box."
+                                    : "Could not forget this device. Change the console password.");
+        return;
+    }
     security_log::add(security_log::Event::SIGNED_IN);
-    server.sendHeader("Set-Cookie", console_auth::sign_in(millis()));
+    if (device.length()) server.sendHeader("Set-Cookie", device);
+    server.sendHeader("Set-Cookie", session);
     console_ok();
 }
 void handle_logout() {
-    if (!same_origin()) { console_error(403, "Open the controller using its local address."); return; }
-    if (console_auth::access(server.header("Cookie"), "", millis()) == console_auth::Access::SESSION)
-        security_log::add(security_log::Event::SIGNED_OUT);
-    console_auth::sign_out(server.header("Cookie"), millis());
+    if (!firmware_host() || !same_origin()) { console_error(403, "Open the controller using its local address."); return; }
+    const String cookie = server.header("Cookie");
+    const bool signed_in = console_auth::access(cookie, "", millis()) == console_auth::Access::SESSION;
+    const bool forgotten = console_auth::sign_out(cookie, millis());
+    server.sendHeader("Set-Cookie", console_auth::FORGET);
     server.sendHeader("Set-Cookie", "bz_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
+    if (!forgotten) { console_error(503, "Could not forget this device. Change the console password."); return; }
+    if (signed_in) security_log::add(security_log::Event::SIGNED_OUT);
     console_ok();
+}
+// Only allow a local console path. Never reflect an arbitrary URL into Location.
+void redirect_after_login() {
+    const String next = server.arg("next");
+    const char *path = next.c_str();
+    const bool local = next.length() > 1 && next.length() < 64 && path[0] == '/' &&
+        path[1] >= 'a' && path[1] <= 'z' && next != "/login" &&
+        strspn(path, "/abcdefghijklmnopqrstuvwxyz-") == next.length();
+    redirect(local ? path : "/");
 }
 bool admin_password(ControlExchange &io) {
     if ((io.is_http() && !firmware_host())) { io.error(403, "Open the controller using its local address."); return false; }
@@ -2544,8 +2564,17 @@ void begin() {
     server.on("/ui/translate.js", HTTP_GET, [] { server.send(200, "application/javascript", ""); });
     server.on("/login", HTTP_GET, [] {
         if (!console_auth::enabled()) { redirect("/setup"); return; }
-        if (console_auth::access(server.header("Cookie"), "", millis()) == console_auth::Access::SESSION) {
-            redirect("/"); return;
+        const String cookie = server.header("Cookie");
+        if (firmware_host() && same_origin()) {
+            if (console_auth::access(cookie, "", millis()) == console_auth::Access::SESSION) {
+                redirect_after_login(); return;
+            }
+            const String session = console_auth::resume(cookie, millis());
+            if (session.length()) {
+                security_log::add(security_log::Event::SIGNED_IN);
+                server.sendHeader("Set-Cookie", session);
+                redirect_after_login(); return;
+            }
         }
         server.sendHeader("Cache-Control", "no-store");
         server.sendHeader("X-Frame-Options", "DENY");
@@ -2561,6 +2590,7 @@ void begin() {
     server.on("/setup", HTTP_POST, handle_setup);
     server.on("/api/onboarding", HTTP_GET, handle_onboarding_identity);
     server.on("/logout", HTTP_POST, handle_logout);
+    server.on("/login/logout", HTTP_POST, handle_logout);
     private_route("/system", HTTP_GET, handle_root);
     private_route("/settings", HTTP_GET, handle_root);
     private_route("/user-admin", HTTP_GET, handle_root);

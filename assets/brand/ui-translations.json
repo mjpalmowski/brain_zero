@@ -233,11 +233,13 @@
     "Controls and MQTT stay locked until you set a password.",
     "Copy this token now",
     "Could not confirm the trial firmware.",
+    "Could not forget this device. Change the console password.",
     "Could not open the inactive firmware slot.",
     "Could not reach brain_zero.",
     "Could not read a complete compatibility profile. {reason}",
     "Could not read a complete settings file. {reason}",
     "Could not read the GitHub update status.",
+    "Could not remember this device. Check the clock or untick the box.",
     "Could not save settings.",
     "Could not send your inverter data. Check your internet connection and try again.",
     "Could not verify the new build from this page. Check the controller’s address or use USB recovery.",
@@ -756,6 +758,7 @@
     "Release {tag} · {bytes} bytes.",
     "Reload the charger settings before saving",
     "Reload the firmware page and try again.",
+    "Remember this device for 30 days",
     "Remote Console",
     "Remote Console · brain_zero",
     "Remote current-limit adjustment is unavailable",
@@ -2842,7 +2845,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Laat ESS-skedules, netondersteuning, handbeheer en veranderinge aan gestoorde instellings toe.",
       "{message} Waiting for inverter operations to finish.": "{message} Wag totdat omskakelaarbedrywighede voltooi is.",
       "End": "Einde",
-      "Next day": "Volgende dag"
+      "Next day": "Volgende dag",
+      "Remember this device for 30 days": "Onthou hierdie toestel vir 30 dae",
+      "Could not remember this device. Check the clock or untick the box.": "Kon nie hierdie toestel onthou nie. Kontroleer die tyd of ontmerk die blokkie.",
+      "Could not forget this device. Change the console password.": "Kon nie hierdie toestel vergeet nie. Verander die konsolewagwoord."
     },
     "cs": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -4264,7 +4270,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Povolit plány ESS, podporu sítě, ruční ovládání a změny uložených nastavení.",
       "{message} Waiting for inverter operations to finish.": "{message} Čekání na dokončení operací střídače.",
       "End": "Konec",
-      "Next day": "Následující den"
+      "Next day": "Následující den",
+      "Remember this device for 30 days": "Zapamatovat si toto zařízení na 30 dní",
+      "Could not remember this device. Check the clock or untick the box.": "Zařízení se nepodařilo uložit. Zkontrolujte čas nebo zrušte zaškrtnutí políčka.",
+      "Could not forget this device. Change the console password.": "Zařízení se nepodařilo odebrat. Změňte heslo konzole."
     },
     "da": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -5686,7 +5695,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Tillad ESS-tidsplaner, netstøtte, manuel styring og ændringer af gemte indstillinger.",
       "{message} Waiting for inverter operations to finish.": "{message} Venter på, at inverterhandlinger afsluttes.",
       "End": "Slut",
-      "Next day": "Næste dag"
+      "Next day": "Næste dag",
+      "Remember this device for 30 days": "Husk denne enhed i 30 dage",
+      "Could not remember this device. Check the clock or untick the box.": "Enheden kunne ikke gemmes. Kontrollér uret, eller fjern markeringen.",
+      "Could not forget this device. Change the console password.": "Enheden kunne ikke fjernes. Skift adgangskoden til konsollen."
     },
     "de": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" Stroke-dasharray=\"0 100\"/>",
@@ -7108,7 +7120,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "ESS-Zeitpläne, Netzunterstützung, manuelle Steuerung und Änderungen an gespeicherten Einstellungen zulassen.",
       "{message} Waiting for inverter operations to finish.": "{message} Warten, bis Wechselrichtervorgänge abgeschlossen sind.",
       "End": "Ende",
-      "Next day": "Nächster Tag"
+      "Next day": "Nächster Tag",
+      "Remember this device for 30 days": "Dieses Gerät 30 Tage lang merken",
+      "Could not remember this device. Check the clock or untick the box.": "Das Gerät konnte nicht gespeichert werden. Prüfe die Uhrzeit oder entferne das Häkchen.",
+      "Could not forget this device. Change the console password.": "Das Gerät konnte nicht entfernt werden. Ändere das Passwort der Konsole."
     },
     "es": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" trazo-dasharray=\"0 100\"/>",
@@ -8530,7 +8545,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Permita los horarios ESS, el apoyo a la red, los controles manuales y los cambios en los ajustes guardados.",
       "{message} Waiting for inverter operations to finish.": "{message} Esperando a que terminen las operaciones del inversor.",
       "End": "Fin",
-      "Next day": "Día siguiente"
+      "Next day": "Día siguiente",
+      "Remember this device for 30 days": "Recordar este dispositivo durante 30 días",
+      "Could not remember this device. Check the clock or untick the box.": "No se ha podido recordar este dispositivo. Comprueba la hora o desmarca la casilla.",
+      "Could not forget this device. Change the console password.": "No se ha podido olvidar este dispositivo. Cambia la contraseña de la consola."
     },
     "fr": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" Stroke-dasharray=\"0 100\"/>",
@@ -9952,7 +9970,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Autoriser les programmes ESS, le soutien du réseau, les commandes manuelles et la modification des réglages enregistrés.",
       "{message} Waiting for inverter operations to finish.": "{message} En attente de la fin des opérations de l'onduleur.",
       "End": "Fin",
-      "Next day": "Jour suivant"
+      "Next day": "Jour suivant",
+      "Remember this device for 30 days": "Se souvenir de cet appareil pendant 30 jours",
+      "Could not remember this device. Check the clock or untick the box.": "Impossible de mémoriser cet appareil. Vérifiez l’heure ou décochez la case.",
+      "Could not forget this device. Change the console password.": "Impossible d’oublier cet appareil. Modifiez le mot de passe de la console."
     },
     "it": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" ictus-dasharray=\"0 100\"/>",
@@ -11374,7 +11395,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Consenti le programmazioni ESS, il supporto alla rete, i comandi manuali e le modifiche alle impostazioni salvate.",
       "{message} Waiting for inverter operations to finish.": "{message} In attesa del completamento delle operazioni dell'inverter.",
       "End": "Fine",
-      "Next day": "Giorno successivo"
+      "Next day": "Giorno successivo",
+      "Remember this device for 30 days": "Ricorda questo dispositivo per 30 giorni",
+      "Could not remember this device. Check the clock or untick the box.": "Impossibile memorizzare questo dispositivo. Controlla l’ora o deseleziona la casella.",
+      "Could not forget this device. Change the console password.": "Impossibile rimuovere questo dispositivo. Cambia la password della console."
     },
     "ja": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" ストローク-dasharray=\"0 100\"/>",
@@ -12796,7 +12820,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "ESS スケジュール、系統サポート、手動制御、保存された設定の変更を許可します。",
       "{message} Waiting for inverter operations to finish.": "{message} インバーターの操作が完了するのを待っています。",
       "End": "終了",
-      "Next day": "翌日"
+      "Next day": "翌日",
+      "Remember this device for 30 days": "この端末を30日間記憶する",
+      "Could not remember this device. Check the clock or untick the box.": "この端末を記憶できませんでした。時刻を確認するか、チェックを外してください。",
+      "Could not forget this device. Change the console password.": "この端末の登録を解除できませんでした。コンソールのパスワードを変更してください。"
     },
     "nl": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength = \"100\" stroke-dasharray = \"0 100\"/>",
@@ -14218,7 +14245,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Sta ESS-schema’s, netondersteuning, handmatige bediening en wijzigingen aan opgeslagen instellingen toe.",
       "{message} Waiting for inverter operations to finish.": "{message} Wachten tot omvormerbewerkingen zijn voltooid.",
       "End": "Einde",
-      "Next day": "Volgende dag"
+      "Next day": "Volgende dag",
+      "Remember this device for 30 days": "Dit apparaat 30 dagen onthouden",
+      "Could not remember this device. Check the clock or untick the box.": "Kan dit apparaat niet onthouden. Controleer de tijd of verwijder het vinkje.",
+      "Could not forget this device. Change the console password.": "Kan dit apparaat niet vergeten. Wijzig het wachtwoord van de console."
     },
     "pl": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" udar-dasharray=\"0 100\"/>",
@@ -15640,7 +15670,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Zezwól na harmonogramy ESS, wspomaganie sieci, sterowanie ręczne i zmianę zapisanych ustawień.",
       "{message} Waiting for inverter operations to finish.": "{message} Oczekiwanie na zakończenie operacji falownika.",
       "End": "Koniec",
-      "Next day": "Następny dzień"
+      "Next day": "Następny dzień",
+      "Remember this device for 30 days": "Zapamiętaj to urządzenie na 30 dni",
+      "Could not remember this device. Check the clock or untick the box.": "Nie udało się zapamiętać urządzenia. Sprawdź godzinę lub odznacz pole.",
+      "Could not forget this device. Change the console password.": "Nie udało się usunąć urządzenia. Zmień hasło konsoli."
     },
     "pt": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" acidente vascular cerebral-dasharray=\"0 100\"/>",
@@ -17062,7 +17095,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Permita os horários ESS, o apoio à rede, os comandos manuais e alterações às definições guardadas.",
       "{message} Waiting for inverter operations to finish.": "{message} Aguardando a conclusão das operações do inversor.",
       "End": "Fim",
-      "Next day": "Dia seguinte"
+      "Next day": "Dia seguinte",
+      "Remember this device for 30 days": "Memorizar este dispositivo durante 30 dias",
+      "Could not remember this device. Check the clock or untick the box.": "Não foi possível memorizar este dispositivo. Verifique a hora ou desmarque a caixa.",
+      "Could not forget this device. Change the console password.": "Não foi possível esquecer este dispositivo. Altere a palavra-passe da consola."
     },
     "ru": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\"stroke-dasharray=\"0 100\"/>",
@@ -18484,7 +18520,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Разрешить расписания ESS, поддержку сети, ручное управление и изменение сохранённых настроек.",
       "{message} Waiting for inverter operations to finish.": "{message} Ожидание завершения операций инвертора.",
       "End": "Конец",
-      "Next day": "Следующий день"
+      "Next day": "Следующий день",
+      "Remember this device for 30 days": "Запомнить это устройство на 30 дней",
+      "Could not remember this device. Check the clock or untick the box.": "Не удалось запомнить устройство. Проверьте время или снимите флажок.",
+      "Could not forget this device. Change the console password.": "Не удалось удалить устройство. Измените пароль консоли."
     },
     "ro": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -19906,7 +19945,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Permite programele ESS, sprijinul pentru rețea, comenzile manuale și modificarea setărilor salvate.",
       "{message} Waiting for inverter operations to finish.": "{message} Se așteaptă finalizarea operațiunilor invertorului.",
       "End": "Sfârșit",
-      "Next day": "Ziua următoare"
+      "Next day": "Ziua următoare",
+      "Remember this device for 30 days": "Ține minte acest dispozitiv timp de 30 de zile",
+      "Could not remember this device. Check the clock or untick the box.": "Dispozitivul nu a putut fi memorat. Verifică ora sau debifează caseta.",
+      "Could not forget this device. Change the console password.": "Dispozitivul nu a putut fi eliminat. Schimbă parola consolei."
     },
     "sv": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -21328,7 +21370,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Tillåt ESS-scheman, nätstöd, manuell styrning och ändringar av sparade inställningar.",
       "{message} Waiting for inverter operations to finish.": "{message} Väntar på att växelriktaråtgärder ska slutföras.",
       "End": "Slut",
-      "Next day": "Nästa dag"
+      "Next day": "Nästa dag",
+      "Remember this device for 30 days": "Kom ihåg den här enheten i 30 dagar",
+      "Could not remember this device. Check the clock or untick the box.": "Det gick inte att spara enheten. Kontrollera klockan eller avmarkera rutan.",
+      "Could not forget this device. Change the console password.": "Det gick inte att ta bort enheten. Ändra lösenordet till konsolen."
     },
     "th": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dashharray=\"0 100\"/>",
@@ -22750,7 +22795,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "อนุญาตให้ใช้ตารางเวลา ESS การช่วยจ่ายไฟให้กริด การควบคุมด้วยตนเอง และการเปลี่ยนการตั้งค่าที่บันทึกไว้",
       "{message} Waiting for inverter operations to finish.": "{message} กำลังรอให้การทำงานของอินเวอร์เตอร์เสร็จสิ้น",
       "End": "สิ้นสุด",
-      "Next day": "วันถัดไป"
+      "Next day": "วันถัดไป",
+      "Remember this device for 30 days": "จดจำอุปกรณ์นี้เป็นเวลา 30 วัน",
+      "Could not remember this device. Check the clock or untick the box.": "ไม่สามารถจดจำอุปกรณ์นี้ได้ โปรดตรวจสอบเวลาหรือเอาเครื่องหมายถูกออก",
+      "Could not forget this device. Change the console password.": "ไม่สามารถลบอุปกรณ์นี้ได้ โปรดเปลี่ยนรหัสผ่านคอนโซล"
     },
     "tr": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength = \"100\" vuruş-dasharray = \"0 100\"/>",
@@ -24172,7 +24220,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "ESS zamanlamalarına, şebeke desteğine, elle kontrole ve kayıtlı ayar değişikliklerine izin verin.",
       "{message} Waiting for inverter operations to finish.": "{message} İnvertör işlemlerinin tamamlanması bekleniyor.",
       "End": "Bitiş",
-      "Next day": "Ertesi gün"
+      "Next day": "Ertesi gün",
+      "Remember this device for 30 days": "Bu cihazı 30 gün boyunca hatırla",
+      "Could not remember this device. Check the clock or untick the box.": "Bu cihaz kaydedilemedi. Saati kontrol edin veya kutunun işaretini kaldırın.",
+      "Could not forget this device. Change the console password.": "Bu cihaz kaldırılamadı. Konsol parolasını değiştirin."
     },
     "uk": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>",
@@ -25594,7 +25645,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "Дозволити розклади ESS, підтримку мережі, ручне керування та зміну збережених налаштувань.",
       "{message} Waiting for inverter operations to finish.": "{message} Очікування завершення операцій інвертора.",
       "End": "Кінець",
-      "Next day": "Наступний день"
+      "Next day": "Наступний день",
+      "Remember this device for 30 days": "Запам’ятати цей пристрій на 30 днів",
+      "Could not remember this device. Check the clock or untick the box.": "Не вдалося запам’ятати пристрій. Перевірте час або зніміть позначку.",
+      "Could not forget this device. Change the console password.": "Не вдалося видалити пристрій. Змініть пароль консолі."
     },
     "zh_CN": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "“pathLength =“100”行程dasharray =“0 100”/>",
@@ -27016,7 +27070,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "允许执行 ESS 计划、提供电网支持、手动控制以及更改已保存的设置。",
       "{message} Waiting for inverter operations to finish.": "{message} 等待逆变器操作完成。",
       "End": "结束",
-      "Next day": "次日"
+      "Next day": "次日",
+      "Remember this device for 30 days": "记住此设备 30 天",
+      "Could not remember this device. Check the clock or untick the box.": "无法记住此设备。请检查时间或取消勾选。",
+      "Could not forget this device. Change the console password.": "无法移除此设备。请更改控制台密码。"
     },
     "ar": {
       "\" pathLength=\"100\" stroke-dasharray=\"0 100\"/>": "\" pathLength = \"100\" السكتة الدماغية-dasharray = \"0 100\"/>",
@@ -28438,7 +28495,10 @@
       "Allow ESS schedules, Grid Support, manual controls and stored settings changes.": "اسمح بجداول ESS ودعم الشبكة والتحكم اليدوي وتغيير الإعدادات المحفوظة.",
       "{message} Waiting for inverter operations to finish.": "{message} في انتظار اكتمال عمليات العاكس.",
       "End": "النهاية",
-      "Next day": "اليوم التالي"
+      "Next day": "اليوم التالي",
+      "Remember this device for 30 days": "تذكّر هذا الجهاز لمدة 30 يومًا",
+      "Could not remember this device. Check the clock or untick the box.": "تعذّر تذكّر هذا الجهاز. تحقّق من الوقت أو أزل علامة الاختيار.",
+      "Could not forget this device. Change the console password.": "تعذّرت إزالة هذا الجهاز. غيّر كلمة مرور وحدة التحكم."
     }
   },
   "source": "Venus OS nomenclature from venus-language-terms.json, with project terms and reviewed machine-assisted interface translations."

@@ -40,6 +40,7 @@ class WebServer {
         int code = 0;
         std::string type, body;
         std::map<std::string, std::string> headers;
+        std::vector<std::string> cookies;
     };
 
     static WebServer *instance;
@@ -91,7 +92,10 @@ class WebServer {
     unsigned upload_reads = 0;  // every upload handler starts by taking the chunk
     HTTPUpload &upload() { ++upload_reads; return current_upload; }
     WiFiClient &client() { return connection; }
-    void sendHeader(const char *k, const String &v, bool = false) { reply.headers[k] = v.s; }
+    void sendHeader(const char *k, const String &v, bool = false) {
+        if (!strcmp(k, "Set-Cookie")) reply.cookies.push_back(v.s);
+        reply.headers[k] = v.s;
+    }
     void send(int code, const char *type = "", const String &body = String()) {
         reply.code = code; reply.type = type ? type : ""; reply.body = body.s;
     }
